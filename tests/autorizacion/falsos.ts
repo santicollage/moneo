@@ -11,7 +11,6 @@ import type { Dependencias } from "../../src/server/shared/http/manejar";
 
 export const ESPACIO = "11111111-1111-4111-8111-111111111111";
 export const OTRO_ESPACIO = "22222222-2222-4222-8222-222222222222";
-export const AHORA_S = 1_800_000_000;
 
 export const SESIONES: Record<Exclude<Sujeto, "An">, Sesion> = {
   SE: { profileId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", amr: [], correo: "a@moneo.test" },
@@ -53,7 +52,6 @@ export function depsDe(
         llamadas.espacio++;
         return Promise.resolve(ROLES[p] !== undefined);
       },
-      ahoraS: () => AHORA_S,
     },
   };
 }

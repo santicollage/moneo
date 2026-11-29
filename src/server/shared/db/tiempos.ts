@@ -19,8 +19,8 @@ export const TIEMPOS_ROL = {
 } as const;
 
 /**
- * Opciones de `$transaction` interactiva. Solo `withSpaceLock` y `withInvitationLock` (F4-04,
- * `locks.ts`) abren transacciones: ellas son las que usan esto.
+ * Opciones de `$transaction` interactiva. Solo `locks.ts` abre transacciones (`withSpaceLock`,
+ * `withNewSpace`, `withSpaceRead` y, desde F5-01b, `withInvitationLock`): ellas usan esto.
  * `maxWait`: cuánto esperar una conexión del pool. `timeout`: duración máxima de toda la transacción.
  */
 export const OPCIONES_TRANSACCION = {
