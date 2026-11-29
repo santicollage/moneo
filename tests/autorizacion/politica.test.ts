@@ -9,11 +9,11 @@ import {
   type IdRuta,
   type Perfil,
 } from "../../src/contracts/shared/routes";
-import { aplicarPolitica, decidir, withPolicy } from "../../src/server/shared/auth/politica";
+import { aplicarPolitica, withPolicy } from "../../src/server/shared/auth/politica";
 import { verificadorActivo } from "../../src/server/shared/auth/sesion";
 import { manejar } from "../../src/server/shared/http/manejar";
 import { CUERPO_404 } from "../../src/server/shared/http/problem";
-import { AHORA_S, depsDe, depsManejar, ESPACIO, esperado } from "./falsos";
+import { depsDe, depsManejar, ESPACIO, esperado } from "./falsos";
 
 const metodo = (p: Perfil) =>
   p === "public" || p === "member" || p === "session" ? "GET" : "POST";
@@ -86,51 +86,6 @@ describe("404 uniforme (S-5, A-8)", () => {
 
   it("colaborador en ruta owner es 403 (sí es miembro: no hay nada que ocultar)", async () => {
     expect((await llamar("owner", "Co")).res.status).toBe(403);
-  });
-});
-
-describe("recovery_session (EN-10, T-12)", () => {
-  const hechos = (amr: { method: string; timestamp: number }[]) => ({
-    sesion: { profileId: "p", amr, correo: "p@moneo.test" },
-    rol: null,
-    tieneEspacio: false,
-    ahoraS: AHORA_S,
-  });
-  it("recovery de hace 14 min pasa; de hace 16 min, no", () => {
-    expect(
-      decidir("recovery_session", hechos([{ method: "recovery", timestamp: AHORA_S - 840 }])),
-    ).toBe("ok");
-    expect(
-      decidir("recovery_session", hechos([{ method: "recovery", timestamp: AHORA_S - 960 }])),
-    ).toBe("forbidden");
-  });
-  it("otro método (password, otp) no sirve aunque sea reciente", () => {
-    expect(decidir("recovery_session", hechos([{ method: "password", timestamp: AHORA_S }]))).toBe(
-      "forbidden",
-    );
-  });
-  it("timestamp en el futuro lejano o NaN no pasa", () => {
-    expect(
-      decidir("recovery_session", hechos([{ method: "recovery", timestamp: AHORA_S + 3600 }])),
-    ).toBe("forbidden");
-    expect(
-      decidir("recovery_session", hechos([{ method: "recovery", timestamp: Number.NaN }])),
-    ).toBe("forbidden");
-  });
-  it("de punta a punta: con amr reciente el manejador corre", async () => {
-    const { deps } = depsDe("SE", [{ method: "recovery", timestamp: AHORA_S - 60 }]);
-    const h = manejar(
-      { ruta: "/api/v1/prueba", metodo: "POST" },
-      aplicarPolitica("recovery_session", () => Promise.resolve(Response.json({})), deps),
-      depsManejar,
-    );
-    const res = await h(
-      new Request("https://app.test/api/v1/prueba", {
-        method: "POST",
-        headers: { origin: "https://app.test" },
-      }),
-    );
-    expect(res.status).toBe(200);
   });
 });
 

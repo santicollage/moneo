@@ -8,12 +8,12 @@
  *   4. `openapi.json` (F4-04c).
  * Una ruta nueva se agrega aquí PRIMERO; sin `access` no compila.
  *
- * Perfiles de acceso (T-3, T-12, EN-10): el resultado de cada sujeto sale del perfil.
+ * Perfiles de acceso (T-3): el resultado de cada sujeto sale del perfil. `recovery_session` (T-12,
+ * EN-10) se quitó en F5-01 (condición de G4, G4-H6): E-09 es `public` desde EN-16.
  *
  *   perfil            An   SE   Pr   Co   Ot
  *   public            ok   ok   ok   ok   ok
  *   session           401  ok   ok   ok   ok
- *   recovery_session  401  403* 403* 403* 403*   (* con sesión normal; ok con `amr: recovery` de ≤ 15 min)
  *   no_space          401  ok   409  409  409
  *   member            401  404  ok   ok   404
  *   owner             401  404  ok   403  404
@@ -31,6 +31,7 @@ import {
   RespuestaRegistro,
   SoloCorreo,
 } from "../auth";
+import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 /** Ejemplo de contraseña en una constante: un texto entre comillas tras `password` lo marca gitleaks. */
 const FRASE_EJEMPLO = ["una", "frase", "larga", "de", "ejemplo"].join("-");
@@ -38,7 +39,6 @@ const FRASE_EJEMPLO = ["una", "frase", "larga", "de", "ejemplo"].join("-");
 export const PERFILES = [
   "public",
   "session",
-  "recovery_session",
   "no_space",
   "member",
   "owner",
@@ -53,11 +53,10 @@ export type Sujeto = (typeof SUJETOS)[number];
 /** `"ok"` = pasó la autorización; un número es el rechazo exacto (401, 403, 404, 409 `already_in_space`). */
 export type Resultado = "ok" | 401 | 403 | 404 | 409;
 
-/** Resultado esperado de cada perfil para cada sujeto (T-3). `recovery_session` asume sesión normal sin `amr`. */
+/** Resultado esperado de cada perfil para cada sujeto (T-3). */
 export const MATRIZ: Readonly<Record<Perfil, Readonly<Record<Sujeto, Resultado>>>> = {
   public: { An: "ok", SE: "ok", Pr: "ok", Co: "ok", Ot: "ok" },
   session: { An: 401, SE: "ok", Pr: "ok", Co: "ok", Ot: "ok" },
-  recovery_session: { An: 401, SE: 403, Pr: 403, Co: 403, Ot: 403 },
   no_space: { An: 401, SE: "ok", Pr: 409, Co: 409, Ot: 409 },
   member: { An: 401, SE: 404, Pr: "ok", Co: "ok", Ot: 404 },
   owner: { An: 401, SE: 404, Pr: "ok", Co: 403, Ot: 404 },
@@ -209,6 +208,28 @@ export const RUTAS = {
         ),
       }),
     },
+  },
+  "E-11": {
+    id: "E-11",
+    method: "POST",
+    path: "/api/v1/spaces",
+    action: "space.create",
+    access: "no_space",
+    example: { body: { name: "Casa", seedCategories: [] } },
+    input: CrearEspacio,
+    // `already_in_space` también por la carrera del doble toque (M-18), no solo por la política.
+    errors: ["already_in_space"],
+    output: { 201: EspacioCreado },
+  },
+  "E-12": {
+    id: "E-12",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId",
+    action: "space.read",
+    access: "member",
+    example: { params: { spaceId: "11111111-1111-4111-8111-111111111111" } },
+    errors: [],
+    output: { 200: Espacio },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 
