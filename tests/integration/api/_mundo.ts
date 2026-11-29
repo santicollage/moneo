@@ -121,3 +121,38 @@ export async function buildWorld(p: PrismaClient): Promise<Mundo> {
     invitacionZ: iz.id,
   };
 }
+
+/** Persona nueva con sesión y sin espacio (p. ej. la «otra persona» de la carrera del caso 21). */
+export async function nuevaPersona(p: PrismaClient, nombre: string): Promise<Persona> {
+  const id = randomUUID();
+  await p.profile.create({ data: { id, displayName: nombre } });
+  return { id, sesion: { profileId: id, amr: [], correo: `${id}@moneo.test` } };
+}
+
+/**
+ * Invitación insertada por SQL con fechas a la medida (F5-01b): vencida, en el borde de 72 h, usada
+ * o revocada. `moneo_app` puede insertarla con esas columnas (INSERT de toda la fila); una
+ * invitación ABIERTA choca con `invitation_one_open_per_space` si el espacio ya tiene otra.
+ */
+export async function invitacionA(
+  p: PrismaClient,
+  spaceId: string,
+  por: Persona,
+  f: { creadaEn: Date; venceEn: Date; revocadaEn?: Date; aceptadaPor?: Persona },
+): Promise<{ id: string; token: string }> {
+  const token = randomBytes(32).toString("base64url");
+  const { id } = await p.invitation.create({
+    data: {
+      spaceId,
+      tokenHash: hashToken(token),
+      createdById: por.id,
+      createdAt: f.creadaEn,
+      expiresAt: f.venceEn,
+      revokedAt: f.revocadaEn ?? null,
+      acceptedAt: f.aceptadaPor ? f.creadaEn : null,
+      acceptedById: f.aceptadaPor?.id ?? null,
+    },
+    select: { id: true },
+  });
+  return { id, token };
+}

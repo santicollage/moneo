@@ -102,7 +102,7 @@ export function documentoOpenApi() {
       ...(def.input
         ? {
             requestBody: {
-              required: true,
+              required: def.bodyOptional !== true,
               content: { "application/json": { schema: def.input } },
             },
           }
