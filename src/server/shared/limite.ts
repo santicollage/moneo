@@ -14,6 +14,7 @@
  */
 import { createHmac } from "node:crypto";
 import { config } from "./config";
+import { ahora as relojApp } from "./reloj";
 import { borrarIntentos, incrementarIntento } from "./db/intentos";
 import { ErrorApi } from "./http/errores";
 
@@ -47,7 +48,8 @@ export type DependenciasLimite = {
 
 const porDefecto: DependenciasLimite = {
   llave: () => config().llaveIntentos,
-  ahora: () => Date.now(),
+  // El reloj de la app (F5-01b): las pruebas de la ventana de 15 min lo fijan con `fijarReloj`.
+  ahora: () => relojApp().getTime(),
   incrementar: (scope, hash, inicio) => incrementarIntento(scope, hash, inicio),
   borrar: (scope, hash) => borrarIntentos(scope, hash),
 };

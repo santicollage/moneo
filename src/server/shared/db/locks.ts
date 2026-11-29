@@ -1,7 +1,7 @@
 /**
  * Única puerta a una transacción en `src/server` (M-4, EN-5, ARQ-06, F5-01).
  *
- * Tres funciones y ninguna más (F5-01-D2):
+ * Cuatro funciones y ninguna más (F5-01-D7):
  *   - `withSpaceLock`: toda ESCRITURA sobre un espacio que ya existe. Su primera sentencia bloquea la
  *     fila del espacio y a la vez revalida la membresía del actor (M-4). 0 filas → 404, igual que
  *     `withPolicy`: si entre la política y el bloqueo te sacaron del espacio, la escritura no pasa.
@@ -9,7 +9,10 @@
  *     doble toque la resuelve el índice `membership_one_active_per_profile` (M-18).
  *   - `withSpaceRead`: lecturas de varias sentencias que deben ver una sola foto (H4 de F3-02):
  *     REPEATABLE READ y READ ONLY. No bloquea ni revalida: la autorización ya la hizo `withPolicy`.
- * `withInvitationLock` (EN-5, E-17) llega en F5-01b.
+ *   - `withInvitationLock`: solo E-17 (EN-5 con EN-27). Bloquea a la vez el espacio invitante y la
+ *     invitación, y la sentencia ES la validación del token: si dos personas aceptan a la vez, la
+ *     segunda espera y Postgres vuelve a evaluar el WHERE sobre la fila ya aceptada → 0 filas → 404.
+ * EN-5: estas son las DOS únicas sentencias de bloqueo de la app (M-4 y la de la invitación).
  *
  * Los tiempos (`maxWait`, `timeout`) son los de `tiempos.ts`. No se asume que el `timeout` de
  * Prisma suelte el bloqueo en la base: eso lo garantizan los tiempos del rol (`idle_in_transaction`
@@ -69,4 +72,32 @@ export async function withSpaceRead<T>(
     },
     { ...OPCIONES_TRANSACCION, isolationLevel: "RepeatableRead" },
   );
+}
+
+/** Lo que `withInvitationLock` entrega a `fn`: el espacio invitante y la invitación, ya bloqueados. */
+export type InvitacionBloqueada = { readonly spaceId: string; readonly invitationId: string };
+
+/**
+ * E-17 (EN-5 con EN-27). `ahora` viene del reloj de la app, calculado ANTES de abrir la transacción
+ * (EN-6): con `now()` de la base el borde de 72 h no se podría probar exacto. 0 filas (token
+ * inventado, vencido, usado, revocado o espacio borrado) → 404 genérico, sin correr `fn`.
+ */
+export async function withInvitationLock<T>(
+  tokenHash: Uint8Array<ArrayBuffer>,
+  ahora: Date,
+  fn: (tx: Tx, invitacion: InvitacionBloqueada) => Promise<T>,
+  cliente: ClienteTransacciones = db(),
+): Promise<T> {
+  return cliente.$transaction(async (tx) => {
+    const filas = await tx.$queryRaw<{ space_id: string; invitation_id: string }[]>`
+      SELECT s.id AS space_id, i.id AS invitation_id FROM space s
+      JOIN invitation i ON i.space_id = s.id AND i.token_hash = ${tokenHash}
+                       AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+                       AND i.expires_at > ${ahora}
+      WHERE s.deleted_at IS NULL
+      FOR UPDATE OF s, i`;
+    const fila = filas[0];
+    if (!fila) throw new ErrorApi("not_found");
+    return fn(tx, { spaceId: fila.space_id, invitationId: fila.invitation_id });
+  }, OPCIONES_TRANSACCION);
 }

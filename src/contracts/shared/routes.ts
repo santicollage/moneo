@@ -31,6 +31,14 @@ import {
   RespuestaRegistro,
   SoloCorreo,
 } from "../auth";
+import {
+  CuerpoVacio,
+  EntradaToken,
+  EstadoInvitacion,
+  InvitacionAceptada,
+  InvitacionCreada,
+  VistaPrevia,
+} from "../invitations";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 /** Ejemplo de contraseña en una constante: un texto entre comillas tras `password` lo marca gitleaks. */
@@ -82,6 +90,8 @@ export type DefinicionRuta = {
   };
   /** Esquema del cuerpo JSON (F4-05b). El manejador lo valida con `validar`; OpenAPI lo documenta. */
   readonly input?: z.ZodType;
+  /** El cuerpo puede faltar (vale como `{}`). Solo E-14 y E-15, que no reciben datos (F5-01b). */
+  readonly bodyOptional?: true;
   /** Códigos de error propios de la ruta (§1.6), además de los de la política y los de infraestructura. */
   readonly errors: readonly string[];
   /** Esquema de salida por estado (F4-04c los usa para OpenAPI). `null` = sin cuerpo (204). */
@@ -230,6 +240,69 @@ export const RUTAS = {
     example: { params: { spaceId: "11111111-1111-4111-8111-111111111111" } },
     errors: [],
     output: { 200: Espacio },
+  },
+  "E-13": {
+    id: "E-13",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/invitation",
+    action: "invitation.read",
+    access: "owner",
+    example: { params: { spaceId: "11111111-1111-4111-8111-111111111111" } },
+    errors: [],
+    output: { 200: EstadoInvitacion },
+  },
+  "E-14": {
+    id: "E-14",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/invitations",
+    action: "invitation.create",
+    access: "owner",
+    example: { params: { spaceId: "11111111-1111-4111-8111-111111111111" }, body: {} },
+    input: CuerpoVacio,
+    bodyOptional: true,
+    errors: ["space_full"],
+    output: { 201: InvitacionCreada },
+  },
+  "E-15": {
+    id: "E-15",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/invitations/:invitationId/revoke",
+    action: "invitation.revoke",
+    access: "owner",
+    example: {
+      params: {
+        spaceId: "11111111-1111-4111-8111-111111111111",
+        invitationId: "33333333-3333-4333-8333-333333333333",
+      },
+      body: {},
+    },
+    input: CuerpoVacio,
+    bodyOptional: true,
+    errors: [],
+    output: { 204: null },
+  },
+  "E-16": {
+    id: "E-16",
+    method: "POST",
+    path: "/api/v1/invitations/preview",
+    action: "invitation.preview",
+    access: "invitation_token",
+    example: { body: { token: "token-de-ejemplo" } },
+    input: EntradaToken,
+    // 404 genérico si el token no vale (UC-05 A1); 429 compartido con E-17 (F5-01-D5).
+    errors: ["not_found", "already_member", "too_many_attempts"],
+    output: { 200: VistaPrevia },
+  },
+  "E-17": {
+    id: "E-17",
+    method: "POST",
+    path: "/api/v1/invitations/accept",
+    action: "invitation.accept",
+    access: "invitation_token",
+    example: { body: { token: "token-de-ejemplo" } },
+    input: EntradaToken,
+    errors: ["not_found", "already_in_space", "already_member", "space_full", "too_many_attempts"],
+    output: { 200: InvitacionAceptada },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 
