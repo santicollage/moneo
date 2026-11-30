@@ -31,6 +31,7 @@ const ORIGEN = "http://localhost:3000";
 const FRASE = ["una", "frase", "de", "prueba", "larga"].join("-");
 const OTRA_FRASE = ["otra", "frase", "de", "prueba", "larga"].join("-");
 const CORREO = "ana@moneo.test";
+const INVITACION = ["invitacion", "de", "prueba"].join("-");
 
 function logFalso() {
   const avisos: { evento: string; campos: unknown }[] = [];
@@ -49,6 +50,7 @@ type Arreglo = {
   reiniciar?: (ambito: string, clave: string) => Promise<void>;
   perfil?: (id: string, nombre: string) => Promise<void>;
   cerrarOtras?: DependenciasCuenta["cerrarOtras"];
+  permitirPorInvitacion?: DependenciasCuenta["permitirPorInvitacion"];
 };
 
 function arreglo(a: Arreglo) {
@@ -57,6 +59,7 @@ function arreglo(a: Arreglo) {
   const intentos: string[] = [];
   const reinicios: string[] = [];
   const perfiles: [string, string][] = [];
+  const invitaciones: [string, string][] = [];
   const deps: Partial<DependenciasCuenta> = {
     cfg: () => CONFIG_AUTH,
     fetch: g.fetch,
@@ -80,8 +83,12 @@ function arreglo(a: Arreglo) {
       await a.perfil?.(id, nombre);
     },
     cerrarOtras: a.cerrarOtras ?? (() => Promise.resolve()),
+    permitirPorInvitacion: async (token, correo) => {
+      invitaciones.push([token, correo]);
+      return a.permitirPorInvitacion ? a.permitirPorInvitacion(token, correo) : true;
+    },
   };
-  return { deps, g, avisos, intentos, reinicios, perfiles };
+  return { deps, g, avisos, intentos, reinicios, perfiles, invitaciones };
 }
 
 function peticion(cuerpo: unknown, cookie?: string) {
@@ -168,17 +175,93 @@ describe("E-02 registro (S-7, UC-01 A1/A2, F4-05b-D2/D3)", () => {
     ).rejects.not.toBeInstanceOf(ErrorApi);
   });
 
-  it("invitationToken: 400 siempre hasta F5-01, sin llamar a Supabase", async () => {
+  it("sin invitationToken no se toca la lista permitida", async () => {
     const a = arreglo({ responder: usuarioSinSesion });
-    const e = await errorDe(
+    await registrar(peticion({ email: CORREO, password: FRASE, displayName: "Ana" }), a.deps);
+    expect(a.invitaciones).toEqual([]);
+  });
+
+  it("26/27 · con invitationToken: la lista se consulta ANTES de signUp con el token y el correo normalizado", async () => {
+    const orden: string[] = [];
+    const a = arreglo({
+      responder: () => {
+        orden.push("signup");
+        return usuarioSinSesion();
+      },
+      permitirPorInvitacion: () => {
+        orden.push("lista");
+        return Promise.resolve(true);
+      },
+    });
+    const r = await registrar(
+      peticion({
+        email: " Ana@Moneo.test ",
+        password: FRASE,
+        displayName: "Ana",
+        invitationToken: INVITACION,
+      }),
+      a.deps,
+    );
+    expect(r.status).toBe(202);
+    expect(a.invitaciones).toEqual([[INVITACION, CORREO]]);
+    expect(orden).toEqual(["lista", "signup"]);
+  });
+
+  it("27 · token válido o no: misma respuesta (estado, cabeceras y cuerpo) y signUp se llama igual", async () => {
+    const respuesta = async (ok: boolean) => {
+      const a = arreglo({
+        responder: () => (ok ? usuarioSinSesion() : errorGotrue(403, "signup_not_allowed")),
+        permitirPorInvitacion: () => Promise.resolve(ok),
+      });
+      const r = await registrar(
+        peticion({
+          email: CORREO,
+          password: FRASE,
+          displayName: "Ana",
+          invitationToken: INVITACION,
+        }),
+        a.deps,
+      );
+      expect(a.g.llamadas).toHaveLength(1);
+      return { status: r.status, headers: [...r.headers.entries()], cuerpo: await r.text() };
+    };
+    const valido = await respuesta(true);
+    expect(valido.status).toBe(202);
+    expect(await respuesta(false)).toEqual(valido);
+  });
+
+  it("la base falla al consultar la lista: 500 (no se finge éxito) y no se llama a signUp", async () => {
+    const a = arreglo({
+      responder: usuarioSinSesion,
+      permitirPorInvitacion: () => Promise.reject(new Error("base caída")),
+    });
+    await expect(
       registrar(
-        peticion({ email: CORREO, password: FRASE, displayName: "Ana", invitationToken: "t" }),
+        peticion({
+          email: CORREO,
+          password: FRASE,
+          displayName: "Ana",
+          invitationToken: INVITACION,
+        }),
         a.deps,
       ),
-    );
-    expect(e.codigo).toBe("invalid_request");
-    expect(e.extensiones?.errors).toEqual([{ field: "invitationToken", rule: "not_available" }]);
+    ).rejects.not.toBeInstanceOf(ErrorApi);
     expect(a.g.llamadas).toEqual([]);
+  });
+
+  it("invitationToken vacío o de más de 200 caracteres: 400 sin tocar la lista ni Supabase", async () => {
+    for (const invitationToken of ["", "t".repeat(201)]) {
+      const a = arreglo({ responder: usuarioSinSesion });
+      const e = await errorDe(
+        registrar(
+          peticion({ email: CORREO, password: FRASE, displayName: "Ana", invitationToken }),
+          a.deps,
+        ),
+      );
+      expect(e.codigo).toBe("invalid_request");
+      expect(a.invitaciones).toEqual([]);
+      expect(a.g.llamadas).toEqual([]);
+    }
   });
 
   it("DN-1: contraseña de 14 caracteres → 400 sin llamar a Supabase", async () => {

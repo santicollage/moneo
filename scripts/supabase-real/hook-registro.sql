@@ -1,4 +1,5 @@
 -- Moneo · F4-05b · Registro cerrado (S-7): catálogo del hook como el DUEÑO (postgres). SOLO LECTURA.
+-- F5-01c: también la función de la invitación (`signup_invite.allow_email`): solo moneo_app la ejecuta.
 -- Lo que se puede ver desde la base: la función, su forma y quién puede ejecutarla, y que moneo_app
 -- no llega al esquema. Que Auth TENGA el hook activado NO se ve aquí (es configuración del panel):
 -- eso lo prueba probar-registro-cerrado.ps1. Nunca imprime correos: solo cuántos hay.
@@ -12,6 +13,26 @@ f AS (
   SELECT p.oid, p.prosecdef, p.proconfig, p.proacl
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'signup_gate' AND p.proname = 'before_user_created'
+),
+fi AS (
+  SELECT p.oid, p.prosecdef, p.proconfig
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'signup_invite' AND p.proname = 'allow_email'
+),
+ejecutores_inv AS (
+  SELECT r.rolname FROM fi, pg_roles r
+   WHERE has_function_privilege(r.oid, fi.oid, 'EXECUTE')
+     AND NOT r.rolsuper AND r.rolname NOT IN ('postgres', 'supabase_admin')
+),
+fr AS (
+  SELECT p.oid, p.prosecdef, p.proconfig
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'signup_invite' AND p.proname = 'release_emails'
+),
+ejecutores_rel AS (
+  SELECT r.rolname FROM fr, pg_roles r
+   WHERE has_function_privilege(r.oid, fr.oid, 'EXECUTE')
+     AND NOT r.rolsuper AND r.rolname NOT IN ('postgres', 'supabase_admin')
 ),
 ejecutores AS (
   SELECT r.rolname FROM f, pg_roles r
@@ -33,6 +54,20 @@ c(chequeo, ok, detalle) AS (
          AND NOT has_schema_privilege('authenticated', 'signup_gate', 'USAGE'), '' UNION ALL
   SELECT 'RLS activo en allowed_email',
          (SELECT relrowsecurity FROM pg_class WHERE oid = 'signup_gate.allowed_email'::regclass), '' UNION ALL
+  SELECT 'invitación: allow_email existe, SECURITY DEFINER y search_path vacío',
+         coalesce((SELECT prosecdef AND proconfig @> ARRAY['search_path=""'] FROM fi), false), '' UNION ALL
+  SELECT 'invitación: solo moneo_app ejecuta allow_email',
+         (SELECT array_agg(rolname ORDER BY rolname) FROM ejecutores_inv) = ARRAY['moneo_app']::name[],
+         coalesce((SELECT string_agg(rolname, ',' ORDER BY rolname) FROM ejecutores_inv), '(nadie)') UNION ALL
+  SELECT 'invitación: release_emails existe, SECURITY DEFINER y search_path vacío',
+         coalesce((SELECT prosecdef AND proconfig @> ARRAY['search_path=""'] FROM fr), false), '' UNION ALL
+  SELECT 'invitación: solo moneo_app ejecuta release_emails',
+         (SELECT array_agg(rolname ORDER BY rolname) FROM ejecutores_rel) = ARRAY['moneo_app']::name[],
+         coalesce((SELECT string_agg(rolname, ',' ORDER BY rolname) FROM ejecutores_rel), '(nadie)') UNION ALL
+  SELECT 'invitación: allowed_email tiene invitation_id',
+         EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'signup_gate' AND table_name = 'allowed_email'
+                    AND column_name = 'invitation_id'), '' UNION ALL
   SELECT 'la lista no está vacía (si lo está, nadie se registra)',
          (SELECT count(*) FROM signup_gate.allowed_email) > 0,
          (SELECT count(*)::text || ' correos' FROM signup_gate.allowed_email)

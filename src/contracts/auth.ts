@@ -5,7 +5,8 @@
  * - Contraseña (DN-1): al menos 15 caracteres y como máximo 72 BYTES en UTF-8. bcrypt, que usa
  *   Supabase, solo mira los primeros 72 bytes: una tilde ocupa 2, así que 72 caracteres con tildes
  *   pasarían de 72 bytes y el final se ignoraría en silencio. Nunca se recorta ni se normaliza.
- * - `invitationToken` existe en el contrato, pero hasta F5-01 se rechaza con 400 (F4-05b-D3).
+ * - `invitationToken` (F5-01c): token de invitación en claro; si está vigente, E-02 agrega el correo
+ *   a la lista permitida. La respuesta es la misma con o sin token válido.
  */
 import { z } from "zod";
 
