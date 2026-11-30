@@ -108,9 +108,13 @@ describe("27 · token no vigente: false y la lista no cambia", () => {
     const w = await buildWorld(p);
     await enTransaccion(dueno, async (c) => {
       // La columna es TIMESTAMPTZ(3): guardar now() lo REDONDEA al ms y puede quedar
-      // hasta 0,5 ms en el futuro. Se trunca para que nunca supere a now().
+      // hasta 0,5 ms en el futuro. Se trunca para que nunca supere a now(). created_at se
+      // mueve atrás aparte: en una base rápida coincidiría con expires_at y violaría el CHECK.
       await c.query(
-        `UPDATE invitation SET expires_at = date_trunc('milliseconds', now()) WHERE id = $1`,
+        `UPDATE invitation
+            SET created_at = now() - interval '1 hour',
+                expires_at = date_trunc('milliseconds', now())
+          WHERE id = $1`,
         [w.invitacionZ],
       );
       const r = await c.query<{ ok: boolean }>(`SELECT signup_invite.allow_email($1, $2) AS ok`, [
