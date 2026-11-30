@@ -2,6 +2,8 @@
  * Registro, confirmación, login y recuperación (UC-01, UC-02, DN-1, DN-2, S-7, EN-10, F4-05b).
  *
  * E-02 registro      202 SIEMPRE: permitido, no permitido (lo rechaza el hook S-7), ya registrado.
+ *                    Con `invitationToken` (F5-01c): antes de `signUp`, la función de la base agrega
+ *                    el correo a la lista si el token está vigente; vigente o no, el resto es igual.
  * E-03 reenvío       202 siempre; pasado `resend:email` (3/h) no se llama a Supabase.
  * E-04 confirmación  `token_hash` del registro por POST (F4-05-D1) → cookie de sesión + perfil.
  * E-05 login         `login:ip` y `login:account` ANTES de llamar a Supabase (cuente o no el correo);
@@ -27,6 +29,7 @@ import {
   SoloCorreo,
 } from "@/contracts/auth";
 import { config } from "../config";
+import { permitirPorInvitacion } from "../db/lista-permitida";
 import { asegurarPerfil } from "../db/perfil";
 import { ErrorApi } from "../http/errores";
 import { ipCliente } from "../http/ip";
@@ -53,6 +56,8 @@ export type DependenciasCuenta = {
   fetch: typeof fetch;
   plazoMs: number;
   asegurarPerfil: (profileId: string, displayName: string) => Promise<void>;
+  /** F5-01c: rama de invitación de E-02 (función `signup_invite.allow_email`). */
+  permitirPorInvitacion: (token: string, correo: string) => Promise<boolean>;
   registrarIntento: typeof registrarIntento;
   exigirIntento: typeof exigirIntento;
   /** F4-05c: un login correcto borra los fallos de esa cuenta. */
@@ -68,6 +73,7 @@ const porDefecto: DependenciasCuenta = {
   fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
   plazoMs: PLAZO_AUTH_MS,
   asegurarPerfil: (p, n) => asegurarPerfil(p, n),
+  permitirPorInvitacion: (t, c) => permitirPorInvitacion(t, c),
   registrarIntento,
   exigirIntento,
   reiniciarIntentos,
@@ -149,13 +155,11 @@ function clienteSesionNueva(d: DependenciasCuenta) {
 export async function registrar(p: Peticion, deps: Partial<DependenciasCuenta> = {}) {
   const d = resolver(deps);
   const { email, password, displayName, invitationToken } = validar(Registro, await p.leerJson());
-  // F4-05b-D3: la rama de invitación llega con F5-01 (hash, 72 h, `withInvitationLock`). Hasta
-  // entonces se rechaza SIEMPRE, valga o no el token: no revela nada y no se ignora en silencio.
-  if (invitationToken !== undefined) {
-    throw new ErrorApi("invalid_request", {
-      errors: [{ field: "invitationToken", rule: "not_available" }],
-    });
-  }
+  // F5-01c: con token, la base decide si el correo entra a la lista (casos 26–27). El resultado NO
+  // cambia la respuesta: válido o no, se llama a `signUp` y se responde el mismo 202 (el hook S-7
+  // rechaza el correo que no quedó permitido). Un fallo de la base es un 500 (regla 3 de F4-05b).
+  // La persona NO queda en el espacio: tras confirmar, vuelve a abrir el enlace (EN-2, caso 28).
+  if (invitationToken !== undefined) await d.permitirPorInvitacion(invitationToken, email);
   const { error } = await clienteSinSesion(d.cfg(), fetchConPlazo(d)).auth.signUp({
     email,
     password,

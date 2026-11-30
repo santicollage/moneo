@@ -9,12 +9,15 @@
  *   4. Recuperación completa (F4-05b-D4): E-08 → correo → E-09 con el token_hash y la contraseña
  *      nueva → cierra las otras sesiones y deja dentro → la vieja ya no entra y la nueva sí; el
  *      enlace no sirve dos veces ni abre sesión por E-04.
+ *   5. F5-01c (casos 26 y 28): un correo que NO estaba en la lista se registra con un token de
+ *      invitación vigente → el hook lo deja pasar → confirma → tiene perfil y NO es miembro del
+ *      espacio (EN-2: vuelve a abrir el enlace y acepta con E-17).
  *
  * Usa las funciones de los Route Handlers (`cuenta.ts`) con el Supabase y el Postgres locales de
  * verdad; solo el contador de intentos y el perfil se conectan a mano como `moneo_app`.
  * Requisitos: los de `sesion-real.test.ts` más TEST_APP_DATABASE_URL.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { createRemoteJWKSet } from "jose";
 import { afterAll, describe, expect, it } from "vitest";
@@ -29,6 +32,7 @@ import {
 import { leerTokens, parseCookieHeader } from "@/server/shared/auth/cookie-sesion";
 import { crearVerificadorJwt } from "@/server/shared/auth/verificador-jwt";
 import { crearPrisma } from "@/server/shared/db/client";
+import { permitirPorInvitacion } from "@/server/shared/db/lista-permitida";
 import { asegurarPerfil } from "@/server/shared/db/perfil";
 import { incrementarIntento } from "@/server/shared/db/intentos";
 import { ErrorApi } from "@/server/shared/http/errores";
@@ -68,6 +72,7 @@ const deps: Partial<DependenciasCuenta> = {
   ip: () => randomUUID(), // cada llamada «desde otra IP»: el límite por IP no interfiere aquí
   log: crearLogger(() => {}),
   asegurarPerfil: (id, nombre) => asegurarPerfil(id, nombre, prisma),
+  permitirPorInvitacion: (t, c) => permitirPorInvitacion(t, c, prisma),
   registrarIntento: (a, c) =>
     registrarIntento(a, c, {
       llave: () => LLAVE,
@@ -209,5 +214,43 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     });
     const ref = await supa.auth.refreshSession({ refresh_token: t!.tokenRefresco! });
     expect(ref.error).not.toBeNull();
+  });
+
+  it("5. casos 26 y 28: registro con invitación → pasa el hook → confirma → NO es miembro (EN-2)", async () => {
+    // Espacio con cupo y una invitación abierta, creados como moneo_app (como E-11 y E-14).
+    const duena = randomUUID();
+    await prisma.profile.create({ data: { id: duena, displayName: "Eva" } });
+    const { id: espacio } = await prisma.space.create({
+      data: { kind: "shared", name: "Casa F5-01c", createdById: duena },
+      select: { id: true },
+    });
+    await prisma.membership.create({ data: { spaceId: espacio, profileId: duena, role: "owner" } });
+    const token = randomBytes(32).toString("base64url");
+    await prisma.invitation.create({
+      data: {
+        spaceId: espacio,
+        tokenHash: new Uint8Array(createHash("sha256").update(token).digest()),
+        createdById: duena,
+        expiresAt: new Date(Date.now() + 72 * 3_600_000),
+      },
+    });
+
+    const correo = nuevoCorreo("invitada"); // NO se llama a permitir(): lo agrega la invitación
+    const r = await registrar(
+      pet({ email: correo, password: frase(), displayName: "Invitada", invitationToken: token }),
+      deps,
+    );
+    expect(r.status).toBe(202);
+    expect(await usuariosConCorreo(correo), "el hook S-7 no dejó pasar el correo invitado").toBe(1);
+
+    const confirmado = await confirmar(
+      pet(await esperarEnlace(correo, "Confirma tu correo")),
+      deps,
+    );
+    const s = await verificar(conCookie(cookieDe(confirmado)));
+    expect((await perfilDe(s!.profileId))?.display_name).toBe("Invitada");
+    // Caso 28: confirmar no la mete en el espacio.
+    expect(await prisma.membership.count({ where: { profileId: s!.profileId } })).toBe(0);
+    expect(await prisma.membership.count({ where: { spaceId: espacio, endedAt: null } })).toBe(1);
   });
 });

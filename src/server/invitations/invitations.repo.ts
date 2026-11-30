@@ -8,8 +8,11 @@
  * `accepted_at`, `accepted_by_id` y `revoked_at` en `invitation`. En `invitation` nunca hay token en
  * claro: solo su SHA-256 (S-6); la auditoría tampoco lo guarda.
  * `ahora` siempre llega del reloj de la app (EN-6, EN-27), nunca `now()` de la base.
+ * Toda función que CIERRA una invitación (reemplazar, revocar, aceptar) libera después, en la misma
+ * transacción, los correos que entraron al registro con ella (H8, F5-01c-D4).
  */
 import type { SalidaEstadoInvitacion, SalidaVistaPrevia } from "@/contracts/invitations";
+import { liberarCorreos } from "../shared/db/lista-permitida";
 import type { Tx } from "../shared/db/locks";
 
 /** Una invitación que todavía sirve: sin usar, sin revocar y sin vencer. */
@@ -90,6 +93,10 @@ export async function revocarAbiertas(
   await tx.auditEvent.createMany({
     data: abiertas.map((a) => eventoRevocada(spaceId, actorId, a.id, ahora)),
   });
+  await liberarCorreos(
+    tx,
+    abiertas.map((a) => a.id),
+  );
 }
 
 export type DatosInvitacionNueva = {
@@ -149,6 +156,7 @@ export async function revocarInvitacion(
     data: eventoRevocada(spaceId, actorId, invitationId, ahora),
     select: { id: true },
   });
+  await liberarCorreos(tx, [invitationId]);
   return true;
 }
 
@@ -218,6 +226,7 @@ export async function aceptarInvitacion(
       },
     ],
   });
+  await liberarCorreos(tx, [invitationId]);
 }
 
 function eventoRevocada(spaceId: string, actorId: string, invitationId: string, ahora: Date) {
