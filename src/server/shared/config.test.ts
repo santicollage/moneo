@@ -41,6 +41,7 @@ describe("RNF-SEG-11 configuración validada", () => {
       version: undefined,
       llaveIntentos: LLAVE,
       sentry: undefined,
+      invarianteTx: false,
       supabase: {
         url: SUPA_LOCAL,
         clavePublica: PUBLICA,
@@ -49,6 +50,16 @@ describe("RNF-SEG-11 configuración validada", () => {
       },
       cookiesSeguras: false,
     });
+  });
+
+  it("D2 de F5-02: MONEO_INVARIANTE_TX es opcional (falta → apagada, sin config_invalid); 1 la enciende; otro valor se rechaza", () => {
+    expect(cargarConfig(base).invarianteTx).toBe(false);
+    expect(cargarConfig({ ...base, MONEO_INVARIANTE_TX: "0" }).invarianteTx).toBe(false);
+    expect(cargarConfig({ ...base, MONEO_INVARIANTE_TX: "" }).invarianteTx).toBe(false);
+    expect(cargarConfig({ ...base, MONEO_INVARIANTE_TX: "1" }).invarianteTx).toBe(true);
+    expect(problemas({ ...base, MONEO_INVARIANTE_TX: "true" })).toEqual([
+      "MONEO_INVARIANTE_TX: debe ser 0 o 1 (o no estar definida)",
+    ]);
   });
 
   it("F4-05a: clave heredada anon aceptada; https → cookies seguras", () => {

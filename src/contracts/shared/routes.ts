@@ -39,7 +39,20 @@ import {
   InvitacionCreada,
   VistaPrevia,
 } from "../invitations";
+import {
+  AjusteCreado,
+  AjusteSinCambio,
+  AjustarSaldo,
+  CrearCuenta,
+  Cuenta,
+  EditarCuenta,
+  ListaCuentas,
+  SoloVersion,
+} from "../accounts";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
+
+const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
+const CUENTA_EJEMPLO = "44444444-4444-4444-8444-444444444444";
 
 /** Ejemplo de contraseña en una constante: un texto entre comillas tras `password` lo marca gitleaks. */
 const FRASE_EJEMPLO = ["una", "frase", "larga", "de", "ejemplo"].join("-");
@@ -303,6 +316,116 @@ export const RUTAS = {
     input: EntradaToken,
     errors: ["not_found", "already_in_space", "already_member", "space_full", "too_many_attempts"],
     output: { 200: InvitacionAceptada },
+  },
+  "E-18": {
+    id: "E-18",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/accounts",
+    action: "account.list",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO } },
+    errors: [],
+    output: { 200: ListaCuentas },
+  },
+  "E-19": {
+    id: "E-19",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId",
+    action: "account.read",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO } },
+    errors: [],
+    output: { 200: Cuenta },
+  },
+  "E-20": {
+    id: "E-20",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/accounts",
+    action: "account.create",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO },
+      body: {
+        name: "Nu",
+        type: "wallet",
+        holder: { kind: "shared" },
+        openedOn: "2026-12-01",
+        openingBalance: "800.00",
+      },
+    },
+    input: CrearCuenta,
+    errors: ["date_out_of_range", "invalid_reference"],
+    output: { 201: Cuenta },
+  },
+  "E-21": {
+    id: "E-21",
+    method: "PATCH",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId",
+    action: "account.update",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO },
+      body: { name: "Nu Ahorros", version: 1 },
+    },
+    input: EditarCuenta,
+    errors: ["version_conflict", "resource_archived"],
+    output: { 200: Cuenta },
+  },
+  "E-22": {
+    id: "E-22",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId/archive",
+    action: "account.archive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict", "has_balance"],
+    output: { 200: Cuenta },
+  },
+  "E-23": {
+    id: "E-23",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId/unarchive",
+    action: "account.unarchive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict", "holder_inactive"],
+    output: { 200: Cuenta },
+  },
+  "E-24": {
+    id: "E-24",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId/delete",
+    action: "account.delete",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict", "has_movements"],
+    output: { 204: null },
+  },
+  "E-25": {
+    id: "E-25",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId/balance-adjustment",
+    action: "account.adjust_balance",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, accountId: CUENTA_EJEMPLO },
+      body: { targetBalance: "500.00", expectedBalance: "480.00" },
+    },
+    input: AjustarSaldo,
+    errors: ["resource_archived", "balance_changed", "amount_out_of_range"],
+    output: { 200: AjusteSinCambio, 201: AjusteCreado },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 

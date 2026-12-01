@@ -32,6 +32,9 @@ export default defineConfig({
           name: "integration",
           environment: "node",
           include: ["tests/integration/**/*.test.ts"],
+          // D2 de F5-02: la comprobación de saldos dentro de la transacción (CT-08) va encendida en toda
+          // escritura de las pruebas. En producción está apagada; en staging la enciende Santiago.
+          env: { MONEO_INVARIANTE_TX: "1" },
           // Comparten una base de datos: un archivo a la vez.
           fileParallelism: false,
           testTimeout: 30_000,

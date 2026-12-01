@@ -17,3 +17,13 @@ export function fijarReloj(reloj: (() => Date) | undefined): void {
 export function ahora(): Date {
   return fijo ? fijo() : new Date();
 }
+
+/** «Hoy» en America/Bogota como `YYYY-MM-DD` (RN-15, M-19). Siempre sobre un `Date` del reloj de la app. */
+export function fechaBogota(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
