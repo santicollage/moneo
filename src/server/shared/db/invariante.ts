@@ -13,12 +13,24 @@
  * la propia consulta bloqueara todas las escrituras, sería en producción. Se revisa en G6.
  * Nada de esto se registra: ni montos ni ids salen en el error.
  */
-import { ErrorApi } from "../http/errores";
 import type { Tx } from "./locks";
 
 /** Se lee del entorno en cada llamada: las pruebas lo encienden y apagan sin recargar la configuración. */
 export function invarianteActivo(env: Record<string, string | undefined> = process.env): boolean {
   return env.MONEO_INVARIANTE_TX?.trim() === "1";
+}
+
+/**
+ * Un invariante roto es un error INESPERADO a propósito (C2 de F5-02): `manejar()` lo vuelve 500
+ * `internal` y lo reporta a Sentry por el camino de siempre (un `ErrorApi` se trata como esperado y
+ * no se reportaría). El nombre de la clase es lo único que viaja (`errorCode`); ni el mensaje ni
+ * el log llevan montos, ids ni las dos sumas.
+ */
+export class ErrorInvarianteSaldos extends Error {
+  constructor() {
+    super("invariante_saldos");
+    this.name = "ErrorInvarianteSaldos";
+  }
 }
 
 export type SumasInvariante = { readonly sumaSaldos: bigint; readonly esperado: bigint };
@@ -53,12 +65,12 @@ export async function sumasDelInvariante(tx: Tx, spaceId: string): Promise<Sumas
        - COALESCE((SELECT SUM(CASE WHEN kind = 'expense' THEN amount_cents
                                     WHEN kind = 'refund' THEN -amount_cents ELSE 0 END) FROM vivos), 0))::bigint AS esperado`;
   const f = filas[0];
-  if (!f) throw new ErrorApi("internal");
+  if (!f) throw new ErrorInvarianteSaldos();
   return { sumaSaldos: f.suma_saldos, esperado: f.esperado };
 }
 
-/** Lanza `ErrorApi("internal")` si no cuadra: la transacción de `withSpaceLock` se deshace. */
+/** Lanza `ErrorInvarianteSaldos` si no cuadra: la transacción de `withSpaceLock` se deshace. */
 export async function verificarInvariante(tx: Tx, spaceId: string): Promise<void> {
   const { sumaSaldos, esperado } = await sumasDelInvariante(tx, spaceId);
-  if (sumaSaldos !== esperado) throw new ErrorApi("internal");
+  if (sumaSaldos !== esperado) throw new ErrorInvarianteSaldos();
 }
