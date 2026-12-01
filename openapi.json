@@ -3628,7 +3628,7 @@
         }
       }
     },
-    "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment": {
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustments": {
       "post": {
         "operationId": "E-25",
         "summary": "account.adjust_balance",
