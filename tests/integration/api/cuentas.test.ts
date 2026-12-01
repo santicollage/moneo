@@ -16,7 +16,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { PrismaClient } from "@/server/shared/db/generated/client";
 import { fijarVerificador, type Sesion } from "@/server/shared/auth/sesion";
 import { withSpaceLock, withSpaceRead } from "@/server/shared/db/locks";
-import { sumasDelInvariante } from "@/server/shared/db/invariante";
+import { ErrorInvarianteSaldos, sumasDelInvariante } from "@/server/shared/db/invariante";
+import { manejar } from "@/server/shared/http/manejar";
+import { crearLogger } from "@/server/shared/log";
 import { ErrorApi } from "@/server/shared/http/errores";
 import { CUERPO_404 } from "@/server/shared/http/problem";
 import { fijarReloj } from "@/server/shared/reloj";
@@ -1181,9 +1183,61 @@ describe("F5-02 invariante dentro de la transacción · CT-08, D2", () => {
     const err = await withSpaceLock(quien(m.ana.id), m.X, (tx) => corromper(m, tx), p).catch(
       (e: unknown) => e,
     );
-    expect(err).toBeInstanceOf(ErrorApi);
-    expect((err as ErrorApi).codigo).toBe("internal");
+    // Inesperado a propósito (C2): un ErrorApi no se reportaría a Sentry.
+    expect(err).toBeInstanceOf(ErrorInvarianteSaldos);
+    expect(err).not.toBeInstanceOf(ErrorApi);
     expect(await huella(m.X)).toBe(antes); // ni la cuenta borrada ni la transferencia quedaron
+  });
+
+  it("CT-08 [c35] C2: el invariante roto sale por manejar() como el 500 canónico, SE REPORTA a Sentry (con solo el nombre de la clase) y no deja nada escrito ni en el log", async () => {
+    m = await buildWorld(p);
+    const antes = await huella(m.X);
+    const lineas: string[] = [];
+    const reportar = vi.fn();
+    const h = manejar(
+      { ruta: "/api/v1/spaces/:spaceId/accounts", metodo: "POST" },
+      async () => {
+        await withSpaceLock(quien(m.ana.id), m.X, (tx) => corromper(m, tx), p);
+        return Response.json({});
+      },
+      {
+        appOrigin: () => ORIGEN,
+        log: crearLogger((l) => lineas.push(l)),
+        nuevoId: () => "id-fijo",
+        reportar,
+      },
+    );
+    const res = await h(
+      new Request(`${ORIGEN}/api/v1/spaces/x/accounts`, {
+        method: "POST",
+        headers: { origin: ORIGEN },
+      }),
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      type: "urn:moneo:problem:internal",
+      title: "Error interno",
+      status: 500,
+      code: "internal",
+      requestId: "id-fijo",
+    });
+    expect(reportar).toHaveBeenCalledTimes(1);
+    const [err, datos] = reportar.mock.calls[0] as [Error, Record<string, string>];
+    expect(err).toBeInstanceOf(ErrorInvarianteSaldos);
+    expect(err.message).toBe("invariante_saldos");
+    expect(datos).toEqual({
+      requestId: "id-fijo",
+      ruta: "/api/v1/spaces/:spaceId/accounts",
+      errorCode: "ErrorInvarianteSaldos",
+      metodo: "POST",
+    });
+    // Ni montos ni ids: el log y el reporte no llevan las sumas (500 centavos) ni los UUID del mundo.
+    const todo = (lineas.join(" ") + JSON.stringify(datos) + err.message).replace(
+      /"status":500/g,
+      "",
+    );
+    expect(todo).not.toMatch(/500|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(await huella(m.X)).toBe(antes);
   });
 
   it("CT-08 [c35]: con MONEO_INVARIANTE_TX apagada (0 o ausente) la comprobación NO se ejecuta: la misma corrupción se confirma", async () => {
@@ -1494,7 +1548,7 @@ describe("F5-02 revisión · invariante con historia real, orden de reglas y 422
       },
       p,
     ).catch((e: unknown) => e);
-    expect((err as ErrorApi).codigo).toBe("internal");
+    expect(err).toBeInstanceOf(ErrorInvarianteSaldos);
     expect(await huella(m.X)).toBe(antes);
   });
 
