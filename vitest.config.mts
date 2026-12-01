@@ -19,7 +19,7 @@ export default defineConfig({
       include: ["src/domain/**"],
       exclude: ["**/*.test.ts"],
       reporter: ["text"],
-      thresholds: { lines: 90, branches: 90 },
+      thresholds: { lines: 90, branches: 90, perFile: true },
     },
     projects: [
       {

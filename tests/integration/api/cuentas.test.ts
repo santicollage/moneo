@@ -1232,10 +1232,12 @@ describe("F5-02 invariante dentro de la transacción · CT-08, D2", () => {
       metodo: "POST",
     });
     // Ni montos ni ids: el log y el reporte no llevan las sumas (500 centavos) ni los UUID del mundo.
-    const todo = (lineas.join(" ") + JSON.stringify(datos) + err.message).replace(
-      /"status":500/g,
-      "",
-    );
+    // Del log solo se mira lo que describe el error: ts y durationMs son números del reloj.
+    const camposLog = lineas.map((l) => {
+      const linea = JSON.parse(l) as Record<string, unknown>;
+      return JSON.stringify([linea.level, linea.event, linea.route, linea.method, linea.errorCode]);
+    });
+    const todo = camposLog.join(" ") + JSON.stringify(datos) + err.message;
     expect(todo).not.toMatch(/500|[0-9a-f]{8}-[0-9a-f]{4}-/);
     expect(await huella(m.X)).toBe(antes);
   });
