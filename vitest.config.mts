@@ -12,6 +12,15 @@ const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
 
 export default defineConfig({
   test: {
+    // T-11 (F5-02 C3): cobertura de `src/domain` ≥ 90 % en líneas y ramas. Solo la mide `pnpm test`
+    // (`--coverage`); el umbral es global a la corrida, así que `test:integration` no la activa.
+    coverage: {
+      provider: "v8",
+      include: ["src/domain/**"],
+      exclude: ["**/*.test.ts"],
+      reporter: ["text"],
+      thresholds: { lines: 90, branches: 90 },
+    },
     projects: [
       {
         resolve: { alias },
