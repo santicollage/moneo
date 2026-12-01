@@ -66,6 +66,8 @@ export type Config = {
   /** Llave del HMAC de `rate_limit_counter.key_hash` (RNF-PRI-01: nunca el correo ni la IP en claro). */
   llaveIntentos: string;
   sentry: ConfigSentry | undefined;
+  /** `MONEO_INVARIANTE_TX=1`: `withSpaceLock` comprueba CT-08 antes del commit (pruebas y staging, no prod). */
+  invarianteTx: boolean;
   supabase: ConfigSupabase;
   /** Cookies de sesión con `Secure`: siempre que APP_ORIGIN sea https. */
   cookiesSeguras: boolean;
@@ -80,6 +82,8 @@ const esquema = z
     VERCEL_GIT_COMMIT_SHA: z.string().optional(),
     RATE_LIMIT_HASH_KEY: z.string({ error: "falta" }).min(1, { error: "falta" }),
     SENTRY_DSN: z.string().optional(),
+    /** D2 de F5-02: comprobación del invariante de saldos dentro de la transacción. Opcional; apagada por defecto. */
+    MONEO_INVARIANTE_TX: z.string().optional(),
     SUPABASE_URL: z.string({ error: "falta" }).min(1, { error: "falta" }),
     SUPABASE_PUBLISHABLE_KEY: z.string({ error: "falta" }).min(1, { error: "falta" }),
   })
@@ -208,6 +212,11 @@ export function cargarConfig(env: Record<string, string | undefined>): Config {
     else sentry = r;
   }
 
+  const invarianteTx = e.MONEO_INVARIANTE_TX?.trim();
+  if (invarianteTx !== undefined && invarianteTx !== "" && !["0", "1"].includes(invarianteTx)) {
+    problemas.push("MONEO_INVARIANTE_TX: debe ser 0 o 1 (o no estar definida)");
+  }
+
   const supa = leerUrl(e.SUPABASE_URL);
   if (!supa || !["http:", "https:"].includes(supa.protocol)) {
     problemas.push("SUPABASE_URL: debe ser una URL http(s)");
@@ -232,6 +241,7 @@ export function cargarConfig(env: Record<string, string | undefined>): Config {
         : undefined,
     llaveIntentos: e.RATE_LIMIT_HASH_KEY,
     sentry,
+    invarianteTx: invarianteTx === "1",
     supabase: {
       url: e.SUPABASE_URL,
       clavePublica: e.SUPABASE_PUBLISHABLE_KEY,

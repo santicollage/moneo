@@ -10,7 +10,13 @@
  *   Z (con cupo):  Eva (Pr) y su invitación abierta, para E-16/E-17 con SE y Ot.
  *   Dani:          con sesión y sin espacio (SE).
  *
- * Cuentas, categorías, asignaciones y movimientos de X llegan con su rebanada (F5-02 a F5-05).
+ * Cuentas (F5-02), todas con saldo inicial 0 y apertura 2026-01-01; los saldos de cada prueba se fijan
+ * con `movimiento()` (D1: E-29 llega en F5-04, así que ingresos, gastos, reembolsos y transferencias
+ * se insertan por SQL como `moneo_app`):
+ *   X:  «Nequi Ana» (`wallet`, Ana), «Bancolombia Beto» (`savings`, Beto), «Tarjeta Beto»
+ *       (`credit_card`, Beto) y «Conjunta» (`checking`, compartida).
+ *   Y:  «Caja Carla» (`cash`, Carla).
+ * Categorías, asignaciones y el resto de movimientos llegan con su rebanada (F5-03 a F5-05).
  * Un estado que la API de v1 no produce (membresía terminada) se inserta con este mismo cliente: el
  * INSERT de `moneo_app` lo permite; la fábrica lo marca en un comentario donde lo use.
  */
@@ -19,6 +25,7 @@ import { crearPrisma } from "@/server/shared/db/client";
 import type { PrismaClient } from "@/server/shared/db/generated/client";
 import type { Sesion } from "@/server/shared/auth/sesion";
 import { crearLogger } from "@/server/shared/log";
+import { fechaBogota } from "@/server/shared/reloj";
 
 export const URL_APP = (() => {
   const url = process.env.TEST_APP_DATABASE_URL;
@@ -53,6 +60,13 @@ export type Mundo = {
   tokenZ: string;
   invitacionX: string;
   invitacionZ: string;
+  cuentas: {
+    nequiAna: string;
+    bancoBeto: string;
+    tarjetaBeto: string;
+    conjunta: string;
+    cajaCarla: string;
+  };
 };
 
 /** SHA-256 del token (S-6): lo mismo que guardará E-14. */
@@ -106,6 +120,41 @@ export async function buildWorld(p: PrismaClient): Promise<Mundo> {
   const ix = await invitacion(X, ana);
   const iz = await invitacion(Z, eva);
 
+  const cuentas = {
+    nequiAna: randomUUID(),
+    bancoBeto: randomUUID(),
+    tarjetaBeto: randomUUID(),
+    conjunta: randomUUID(),
+    cajaCarla: randomUUID(),
+  };
+  const filaCuenta = (
+    id: string,
+    spaceId: string,
+    name: string,
+    type: "wallet" | "savings" | "credit_card" | "checking" | "cash",
+    titular: Persona | null,
+  ) => ({
+    id,
+    spaceId,
+    name,
+    type,
+    holderKind: titular ? ("member" as const) : ("shared" as const),
+    holderProfileId: titular?.id ?? null,
+    openedOn: new Date("2026-01-01T00:00:00.000Z"),
+    openingBalanceCents: 0n,
+    createdById: (titular ?? ana).id,
+    updatedById: (titular ?? ana).id,
+  });
+  await p.account.createMany({
+    data: [
+      filaCuenta(cuentas.nequiAna, X, "Nequi Ana", "wallet", ana),
+      filaCuenta(cuentas.bancoBeto, X, "Bancolombia Beto", "savings", beto),
+      filaCuenta(cuentas.tarjetaBeto, X, "Tarjeta Beto", "credit_card", beto),
+      filaCuenta(cuentas.conjunta, X, "Conjunta", "checking", null),
+      filaCuenta(cuentas.cajaCarla, Y, "Caja Carla", "cash", carla),
+    ],
+  });
+
   return {
     ana,
     beto,
@@ -119,7 +168,94 @@ export async function buildWorld(p: PrismaClient): Promise<Mundo> {
     tokenZ: iz.token,
     invitacionX: ix.id,
     invitacionZ: iz.id,
+    cuentas,
   };
+}
+
+/**
+ * D1 de F5-02: ingresos, gastos, reembolsos y transferencias se insertan POR SQL como `moneo_app`.
+ * E-29 (la API de movimientos) llega en F5-04; hasta entonces este ayudante es la única forma de
+ * tener historia en una cuenta. El único movimiento que crea la API en este paso es el ajuste (E-25).
+ * Gastos y reembolsos necesitan categoría (CHECK): se crea una por llamada, con nombre al azar.
+ */
+export type MovimientoPrueba = {
+  kind: "income" | "expense" | "refund" | "transfer" | "balance_adjustment";
+  /** Cuenta de origen (`account_id`). */
+  cuenta: string;
+  /** Destino de una transferencia (`counter_account_id`). */
+  contra?: string;
+  /** Centavos, siempre > 0. */
+  monto: bigint;
+  /** Solo para `balance_adjustment`. */
+  direction?: "inflow" | "outflow";
+  anulado?: boolean;
+  /** `YYYY-MM-DD`; por defecto hoy en Bogotá. */
+  fecha?: string;
+};
+
+export async function movimiento(
+  p: PrismaClient,
+  spaceId: string,
+  autor: Persona,
+  mv: MovimientoPrueba,
+): Promise<string> {
+  const direction =
+    mv.kind === "transfer"
+      ? null
+      : mv.kind === "expense"
+        ? "outflow"
+        : mv.kind === "balance_adjustment"
+          ? (mv.direction ?? "inflow")
+          : "inflow";
+  let categoryId: string | null = null;
+  if (mv.kind === "expense" || mv.kind === "refund") {
+    const nombre = `Cat ${randomUUID().slice(0, 8)}`;
+    ({ id: categoryId } = await p.category.create({
+      data: {
+        spaceId,
+        group: "needs",
+        name: nombre,
+        nameKey: nombre.toLowerCase(),
+        createdById: autor.id,
+        updatedById: autor.id,
+      },
+      select: { id: true },
+    }));
+  }
+  const { id } = await p.movement.create({
+    data: {
+      spaceId,
+      kind: mv.kind,
+      direction,
+      amountCents: mv.monto,
+      accountId: mv.cuenta,
+      counterAccountId: mv.contra ?? null,
+      categoryId,
+      occurredOn: new Date(`${mv.fecha ?? fechaBogota(new Date())}T00:00:00.000Z`),
+      createdById: autor.id,
+      updatedById: autor.id,
+      voidedAt: mv.anulado ? new Date() : null,
+      voidedById: mv.anulado ? autor.id : null,
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** Deja la cuenta con `centavos` de saldo agregando un ingreso (o un gasto si es negativo). */
+export async function fijarSaldo(
+  p: PrismaClient,
+  spaceId: string,
+  autor: Persona,
+  cuenta: string,
+  centavos: bigint,
+): Promise<void> {
+  if (centavos === 0n) return;
+  await movimiento(p, spaceId, autor, {
+    kind: centavos > 0n ? "income" : "expense",
+    cuenta,
+    monto: centavos > 0n ? centavos : -centavos,
+  });
 }
 
 /** Persona nueva con sesión y sin espacio (p. ej. la «otra persona» de la carrera del caso 21). */

@@ -22,12 +22,25 @@ export function sinComentarios(codigo: string): string {
   return codigo.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 }
 
+/** Un manejador exportado: `export const GET = manejar({ ruta, metodo }, withPolicy("E-xx", …))`. */
+export type ManejadorExportado = {
+  exportado: string;
+  ruta: string;
+  metodo: string;
+  politica: string;
+};
+
 export type InfoRuta = {
   /** Ids pasados a `withPolicy("E-xx", …)`. */
   politicas: string[];
   ruta: string | null;
   metodo: string | null;
   usaManejar: boolean;
+  /**
+   * Cada `export const MÉTODO = manejar({ ruta, metodo }, withPolicy("E-xx" …` del archivo (F5-02: una
+   * misma ruta puede tener GET y POST en un solo `route.ts`). Cada uno se contrasta con el registro.
+   */
+  manejadores: ManejadorExportado[];
 };
 
 export function analizarRouteHandler(codigo: string): InfoRuta {
@@ -37,6 +50,11 @@ export function analizarRouteHandler(codigo: string): InfoRuta {
     ruta: /\bruta:\s*["'`]([^"'`]+)["'`]/.exec(c)?.[1] ?? null,
     metodo: /\bmetodo:\s*["'](GET|POST|PATCH|PUT)["']/.exec(c)?.[1] ?? null,
     usaManejar: /\bmanejar\(/.test(c),
+    manejadores: [
+      ...c.matchAll(
+        /export\s+const\s+(\w+)\s*=\s*manejar\(\s*\{\s*ruta:\s*["'`]([^"'`]+)["'`]\s*,\s*metodo:\s*["'](\w+)["']\s*,?\s*\}\s*,\s*withPolicy\(\s*["'](E-\d{2})["']/g,
+      ),
+    ].map((m) => ({ exportado: m[1]!, ruta: m[2]!, metodo: m[3]!, politica: m[4]! })),
   };
 }
 

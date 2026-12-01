@@ -5,6 +5,7 @@
  *   - `withSpaceLock`: toda ESCRITURA sobre un espacio que ya existe. Su primera sentencia bloquea la
  *     fila del espacio y a la vez revalida la membresía del actor (M-4). 0 filas → 404, igual que
  *     `withPolicy`: si entre la política y el bloqueo te sacaron del espacio, la escritura no pasa.
+ *     Al final de `fn` corre, si `MONEO_INVARIANTE_TX=1`, la comprobación de saldos (F5-02, D2).
  *   - `withNewSpace`: la creación de un espacio (E-11). No hay fila que bloquear; la carrera del
  *     doble toque la resuelve el índice `membership_one_active_per_profile` (M-18).
  *   - `withSpaceRead`: lecturas de varias sentencias que deben ver una sola foto (H4 de F3-02):
@@ -21,6 +22,7 @@
 import { randomUUID } from "node:crypto";
 import { ErrorApi } from "../http/errores";
 import { db } from "./client";
+import { invarianteActivo, verificarInvariante } from "./invariante";
 import type { Prisma, PrismaClient } from "./generated/client";
 import { OPCIONES_TRANSACCION } from "./tiempos";
 
@@ -47,7 +49,10 @@ export async function withSpaceLock<T>(
       WHERE s.id = ${spaceId}::uuid AND s.deleted_at IS NULL
       FOR UPDATE OF s`;
     if (filas.length === 0) throw new ErrorApi("not_found");
-    return fn(tx);
+    const resultado = await fn(tx);
+    // D2 de F5-02 (CT-08): antes del commit, y solo con `MONEO_INVARIANTE_TX=1` (pruebas y staging).
+    if (invarianteActivo()) await verificarInvariante(tx, spaceId);
+    return resultado;
   }, OPCIONES_TRANSACCION);
 }
 

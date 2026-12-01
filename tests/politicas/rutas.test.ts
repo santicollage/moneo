@@ -23,13 +23,20 @@ describe("route.ts ↔ registro de rutas", () => {
   it.each(archivosRuta)("%s usa manejar + withPolicy con un id del registro", (archivo) => {
     const info = analizarRouteHandler(leer(archivo));
     expect(info.usaManejar, "falta manejar(...)").toBe(true);
-    expect(info.politicas, "falta withPolicy('E-xx', …)").toHaveLength(1);
-    const def = RUTAS[info.politicas[0] as keyof typeof RUTAS] as
-      (typeof RUTAS)[keyof typeof RUTAS] | undefined;
-    expect(def, `${info.politicas[0]} no está en el registro`).toBeDefined();
-    expect(info.ruta).toBe(def!.path);
-    expect(info.metodo).toBe(def!.method);
-    expect(patronDe(archivo)).toBe(def!.path);
+    expect(info.politicas.length, "falta withPolicy('E-xx', …)").toBeGreaterThan(0);
+    // Cada `withPolicy` pertenece a un `export const MÉTODO = manejar(…)` y ninguno se queda sin analizar.
+    expect(info.manejadores.map((m) => m.politica)).toEqual(info.politicas);
+    for (const h of info.manejadores) {
+      const def = RUTAS[h.politica as keyof typeof RUTAS] as
+        (typeof RUTAS)[keyof typeof RUTAS] | undefined;
+      expect(def, `${h.politica} no está en el registro`).toBeDefined();
+      expect(h.ruta).toBe(def!.path);
+      expect(h.metodo).toBe(def!.method);
+      expect(h.exportado, `${h.politica}: el export debe llamarse como su método`).toBe(
+        def!.method,
+      );
+      expect(patronDe(archivo)).toBe(def!.path);
+    }
   });
 
   it("toda ruta del registro tiene su route.ts", () => {
@@ -54,6 +61,14 @@ describe("route.ts ↔ registro de rutas", () => {
   it("el detector sí atrapa una ruta sin withPolicy (prueba del propio control)", () => {
     const mala = `export const GET = manejar({ ruta: "/api/v1/x", metodo: "GET" }, async () => Response.json({}));`;
     expect(analizarRouteHandler(mala).politicas).toEqual([]);
+    const dos = `export const GET = manejar({ ruta: "/api/v1/x", metodo: "GET" }, withPolicy("E-18", async () => Response.json({})));
+export const POST = manejar({ ruta: "/api/v1/x", metodo: "POST" }, withPolicy("E-20", async () => Response.json({})));`;
+    expect(
+      analizarRouteHandler(dos).manejadores.map((h) => [h.exportado, h.metodo, h.politica]),
+    ).toEqual([
+      ["GET", "GET", "E-18"],
+      ["POST", "POST", "E-20"],
+    ]);
     const comentada = `// withPolicy("E-01", …)\n${mala}`;
     expect(analizarRouteHandler(comentada).politicas).toEqual([]);
   });
