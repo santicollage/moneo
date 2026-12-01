@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  agregados,
   saldoDeCuenta,
   totalesDeSaldos,
   type CuentaConSaldo,
@@ -21,6 +22,7 @@ import {
 } from "@/domain/cuentas";
 import { formatCents } from "@/contracts/shared/money";
 import { listarCuentas as listarRepo } from "@/server/accounts/accounts.repo";
+import { sumasDelInvariante } from "@/server/shared/db/invariante";
 import { withSpaceRead } from "@/server/shared/db/locks";
 import { clientePrueba } from "./_mundo";
 
@@ -47,8 +49,9 @@ async function sembrar(h: Historia) {
   const beto = randomUUID();
   await p.profile.createMany({
     data: [
-      { id: ana, displayName: "Ana" },
-      { id: beto, displayName: "Beto" },
+      // Zoe se inserta primero pero va después por nombre: el orden de `byHolder` no es el de inserción.
+      { id: ana, displayName: "Zoe" },
+      { id: beto, displayName: "Abel" },
     ],
   });
   const { id: spaceId } = await p.space.create({
@@ -140,8 +143,8 @@ async function comparar(h: Historia): Promise<void> {
     });
   }
   const dominio = totalesDeSaldos(conSaldo, [
-    { profileId: ana, displayName: "Ana" },
-    { profileId: beto, displayName: "Beto" },
+    { profileId: ana, displayName: "Zoe" },
+    { profileId: beto, displayName: "Abel" },
   ]);
 
   // El servicio arma total y byHolder con las filas de SQL: debe coincidir con el dominio puro.
@@ -160,6 +163,24 @@ async function comparar(h: Historia): Promise<void> {
   expect(salida.totals.byHolder.map((x) => x.balance)).toEqual(
     dominio.byHolder.map((x) => formatCents(x.balanceCents)),
   );
+  // [c9-c] El ORDEN y el titular de cada fila coinciden: miembros por nombre y compartida al final.
+  expect(salida.totals.byHolder.map((x) => x.holder)).toEqual(
+    dominio.byHolder.map((x) => x.holder),
+  );
+  expect(
+    salida.totals.byHolder.map((x) => (x.holder.kind === "member" ? x.holder.displayName : "-")),
+  ).toEqual(["Abel", "Zoe", "-"]);
+
+  // [c9-a] La comprobación SQL de la transacción coincide con el dominio: las aperturas de TODAS las
+  // cuentas no borradas (también las archivadas) cuentan en E, y Σ saldos = E − Σ(gastos − reembolsos).
+  const agr = agregados(
+    h.cuentas.map((c, i) => ({ id: ids[i]!, openingBalanceCents: c.opening, deleted: false })),
+    legado,
+  );
+  const sql = await withSpaceRead(spaceId, (tx) => sumasDelInvariante(tx, spaceId), p);
+  expect(sql.esperado).toBe(agr.entradaCents - agr.gastosNetosCents);
+  expect(sql.sumaSaldos).toBe(conSaldo.reduce((t, c) => t + c.balanceCents, 0n));
+  expect(sql.sumaSaldos).toBe(sql.esperado);
 }
 
 const mov = (p: Partial<MovH> & Pick<MovH, "kind" | "cuenta">): MovH => ({
@@ -182,6 +203,31 @@ describe("F5-02 [c9] diferencial de saldos SQL ↔ dominio", () => {
         mov({ kind: "transfer", cuenta: 0, contra: 1, amountCents: 300n }),
         mov({ kind: "transfer", cuenta: 1, contra: 0, amountCents: 300n }),
         mov({ kind: "income", cuenta: 2, amountCents: 77n }),
+      ],
+    });
+  });
+
+  it("ejemplo fijo [c9-a]: cuenta archivada con apertura 500 y ajuste −500: su saldo es 0 y su apertura SIGUE contando en E", async () => {
+    await comparar({
+      cuentas: [
+        { opening: 50_000n, holder: 0, archivada: true },
+        { opening: 1_000n, holder: 1, archivada: false },
+      ],
+      movimientos: [
+        mov({ kind: "balance_adjustment", cuenta: 0, direction: "outflow", amountCents: 50_000n }),
+      ],
+    });
+  });
+
+  it("ejemplo fijo [c9-b]: un closing_adjustment insertado por SQL cuenta en el saldo y en E", async () => {
+    await comparar({
+      cuentas: [
+        { opening: 10_000n, holder: 0, archivada: false },
+        { opening: 0n, holder: 2, archivada: false },
+      ],
+      movimientos: [
+        mov({ kind: "closing_adjustment", cuenta: 0, direction: "outflow", amountCents: 2_500n }),
+        mov({ kind: "closing_adjustment", cuenta: 1, direction: "inflow", amountCents: 900n }),
       ],
     });
   });
