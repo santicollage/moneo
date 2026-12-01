@@ -64,7 +64,7 @@ beforeAll(async () => {
     archivar: await import(`${base}/[accountId]/archive/route`),
     desarchivar: await import(`${base}/[accountId]/unarchive/route`),
     borrar: await import(`${base}/[accountId]/delete/route`),
-    ajustar: await import(`${base}/[accountId]/balance-adjustment/route`),
+    ajustar: await import(`${base}/[accountId]/balance-adjustments/route`),
   };
   p = clientePrueba();
 }, 60_000);
@@ -133,6 +133,10 @@ function llamar(
   );
 }
 
+/** La URL de E-25 sale del registro, no se arma a mano. */
+const rutaAjuste = (spaceId: string, accountId: string) =>
+  RUTAS["E-25"].path.replace(":spaceId", spaceId).replace(":accountId", accountId);
+
 const base = (spaceId: string) => `/api/v1/spaces/${spaceId}/accounts`;
 const listar = (s: Quien, X: string) => llamar(s, R.lista.GET, "GET", base(X), { spaceId: X });
 const crear = (s: Quien, X: string, d: unknown) =>
@@ -155,14 +159,7 @@ const desarchivar = (s: Quien, X: string, id: string, d: unknown) =>
 const borrar = (s: Quien, X: string, id: string, d: unknown) =>
   llamar(s, R.borrar.POST, "POST", `${base(X)}/${id}/delete`, { spaceId: X, accountId: id }, d);
 const ajustar = (s: Quien, X: string, id: string, d: unknown) =>
-  llamar(
-    s,
-    R.ajustar.POST,
-    "POST",
-    `${base(X)}/${id}/balance-adjustment`,
-    { spaceId: X, accountId: id },
-    d,
-  );
+  llamar(s, R.ajustar.POST, "POST", rutaAjuste(X, id), { spaceId: X, accountId: id }, d);
 
 const centavos = (pesos: number) => BigInt(Math.round(pesos * 100));
 const hoyReal = () =>
@@ -1024,7 +1021,7 @@ describe("F5-02 concurrencia real · dos peticiones esperando el mismo bloqueo",
       conQuien(
         R.ajustar.POST,
         "POST",
-        `${base(m.X)}/${id}/balance-adjustment`,
+        rutaAjuste(m.X, id),
         { spaceId: m.X, accountId: id },
         {
           targetBalance: "500.00",
@@ -1047,7 +1044,7 @@ describe("F5-02 concurrencia real · dos peticiones esperando el mismo bloqueo",
       conQuien(
         R.ajustar.POST,
         "POST",
-        `${base(m.X)}/${id}/balance-adjustment`,
+        rutaAjuste(m.X, id),
         { spaceId: m.X, accountId: id },
         {
           targetBalance: objetivo,
@@ -1079,7 +1076,7 @@ describe("F5-02 concurrencia real · dos peticiones esperando el mismo bloqueo",
     const ajusta = conQuien(
       R.ajustar.POST,
       "POST",
-      `${base(m.X)}/${id}/balance-adjustment`,
+      rutaAjuste(m.X, id),
       { spaceId: m.X, accountId: id },
       {
         targetBalance: "100.00",
@@ -1264,7 +1261,7 @@ function pedidoDe(id: string, X: string, cuenta: string, etiqueta: string): Pedi
     "E-25": {
       handler: R.ajustar.POST,
       metodo: "POST",
-      ruta: `${b}/${cuenta}/balance-adjustment`,
+      ruta: rutaAjuste(X, cuenta),
       datos: { targetBalance: "10.00", expectedBalance: "0.00" },
       exito: 201,
     },

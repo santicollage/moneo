@@ -416,7 +416,7 @@ export const RUTAS = {
   "E-25": {
     id: "E-25",
     method: "POST",
-    path: "/api/v1/spaces/:spaceId/accounts/:accountId/balance-adjustment",
+    path: "/api/v1/spaces/:spaceId/accounts/:accountId/balance-adjustments",
     action: "account.adjust_balance",
     access: "member",
     example: {
