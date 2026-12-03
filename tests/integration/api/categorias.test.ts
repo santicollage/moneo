@@ -292,6 +292,8 @@ describe("F5-03 nombre y validación · M-9, RN-22", () => {
     ["solo espacios", "   "],
     ["41 caracteres", "a".repeat(41)],
     ["con un carácter de control", "Sal\u0000ud"],
+    ["con un salto de línea", "Sal\nud"],
+    ["con un tabulador", "Sal\tud"],
   ];
 
   it.each(NOMBRES_MALOS)(
@@ -313,6 +315,24 @@ describe("F5-03 nombre y validación · M-9, RN-22", () => {
       expect(await huella(m.X)).toBe(antes);
     },
   );
+
+  it("Validación [c3]: el borde de 40 caracteres SÍ pasa (también con espacios a los lados, que se recortan antes de medir)", async () => {
+    m = await buildWorld(p);
+    const ana = m.ana.sesion;
+    const justo = "a".repeat(40);
+    const cat = await crearCat(ana, m.X, { name: `  ${justo}  `, group: "needs" });
+    expect(cat.status).toBe(201);
+    expect((await cuerpo<CatJ>(cat)).name).toBe(justo);
+    const sub = await crearSub(ana, m.X, m.categorias.mercado, { name: "b".repeat(40) });
+    expect(sub.status).toBe(201);
+    const ren = await editarCat(ana, m.X, m.categorias.gatos, { name: "c".repeat(40), version: 1 });
+    expect(ren.status).toBe(200);
+    const renSub = await renombrarSub(ana, m.X, m.subcategorias.aseo, {
+      name: "d".repeat(40),
+      version: 1,
+    });
+    expect(renSub.status).toBe(200);
+  });
 
   it("Validación [c3]: grupo desconocido y campos extra (archived, spaceId, version en crear) → 400 y no crean nada", async () => {
     m = await buildWorld(p);
@@ -555,11 +575,30 @@ describe("F5-03 archivar y desarchivar categorías · E-35, E-36 · RN-21", () =
       where: { spaceId: m.X, entity: "category", entityId: gatos, action: "archive" },
     });
     expect(cat.actorId).toBe(m.ana.id);
+    expect(cat.changes).toMatchObject({ archived: [false, true], version: [1, 2] });
     const asig = await p.auditEvent.findFirstOrThrow({
       where: { spaceId: m.X, entity: "allocation", entityId: celdas[0]!.id },
     });
     expect(asig.action).toBe("create");
     expect(asig.changes).toMatchObject({ amount_cents: [null, "-7000"] });
+  });
+
+  it("EN-6 / RN-15 [c12]: el periodo actual es el de Bogotá, no el de UTC: con el reloj en 2026-12-01 03:00 UTC (30 de noviembre en Bogotá) la asignación de −70 queda en noviembre", async () => {
+    m = await buildWorld(p);
+    const gatos = m.categorias.gatos;
+    await historiaDel12(m, gatos);
+    fijarReloj(() => new Date("2026-12-01T03:00:00.000Z"));
+    const res = await archivarCat(m.ana.sesion, m.X, gatos, { version: 1 });
+    expect(res.status).toBe(200);
+    expect((await cuerpo<CatJ>(res)).returnedToUnassigned).toBe("70.00");
+    const celdas = await p.allocation.findMany({
+      where: { categoryId: gatos },
+      orderBy: { period: "asc" },
+    });
+    expect(celdas.map((c) => [c.period.toISOString().slice(0, 10), c.amountCents])).toEqual([
+      [OCT, centavos(100)],
+      [NOV, centavos(-70)],
+    ]);
   });
 
   it("RN-21 celda existente [c13]: Gatos con A(nov) 50 ya escrita y D(nov) 70 → la celda de noviembre pasa a −20 con version + 1 (UPDATE … WHERE version, nunca upsert) y la auditoría allocation/update lleva [«5000», «-2000»]", async () => {
@@ -710,6 +749,10 @@ describe("F5-03 archivar y desarchivar categorías · E-35, E-36 · RN-21", () =
     // 1) caso 12: A(oct) 100, G(oct) 30 → 70.
     await asignacion(p, m.X, m.ana, m.categorias.gatos, OCT, centavos(100));
     await gasto(m.categorias.gatos, 30, "2026-10-10");
+    // …y lo POSTERIOR al periodo no cuenta: un gasto el primer día de diciembre y la asignación de diciembre
+    // (el CHECK de la base deja insertarlos porque «hoy» real ya es diciembre de 2026 o después).
+    await gasto(m.categorias.gatos, 999, "2026-12-01");
+    await asignacion(p, m.X, m.ana, m.categorias.gatos, DIC, centavos(555));
     // 2) caso 16: A(oct) 100, G(oct) 150, A(nov) 80 → 30.
     await asignacion(p, m.X, m.ana, m.categorias.motos, OCT, centavos(100));
     await asignacion(p, m.X, m.ana, m.categorias.motos, NOV, centavos(80));
@@ -840,6 +883,10 @@ describe("F5-03 subcategorías · E-37 a E-40 · UC-18, RN-22", () => {
   it("E-38 [c22]: renombrar Proteína a «Carnes» → 200 con version + 1; a «aseo» → 409 name_taken; con version vieja → 409 version_conflict", async () => {
     m = await buildWorld(p);
     const ana = m.ana.sesion;
+    // Renombrar a su propia clave (misma fila) no choca consigo misma.
+    const propia = await renombrarSub(ana, m.X, m.subcategorias.aseo, { name: "ASEO", version: 1 });
+    expect(propia.status).toBe(200);
+    expect(await cuerpo<SubJ>(propia)).toMatchObject({ name: "ASEO", version: 2 });
     const ok = await renombrarSub(ana, m.X, m.subcategorias.proteina, {
       name: "Carnes",
       version: 1,
@@ -1082,9 +1129,8 @@ describe("F5-03 concurrencia real · dos peticiones esperando el mismo bloqueo",
         { spaceId: m.X, categoryId: gatos },
         { version: 1 },
       );
-    const t0 = Date.now();
+    // El plazo de la espera (3 s, menor que el lock_timeout de 5 s) lo pone `carrera()`: aquí no se mide tiempo.
     const res = await carrera(p, m, [pedir(), pedir()], { p0: m.ana.sesion, p1: m.beto.sesion });
-    expect(Date.now() - t0).toBeLessThan(5_000);
     expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
     const perdedora = res.find((r) => r.status === 409)!;
     expect((await cuerpo<ProblemaJ>(perdedora)).code).toBe("version_conflict");
@@ -1108,9 +1154,7 @@ describe("F5-03 concurrencia real · dos peticiones esperando el mismo bloqueo",
         { spaceId: m.X },
         { name: "Salud", group: "needs" },
       );
-    const t0 = Date.now();
     const res = await carrera(p, m, [pedir(), pedir()], { p0: m.ana.sesion, p1: m.beto.sesion });
-    expect(Date.now() - t0).toBeLessThan(5_000);
     expect(res.map((r) => r.status).sort()).toEqual([201, 409]);
     expect((await cuerpo<ProblemaJ>(res.find((r) => r.status === 409)!)).code).toBe("name_taken");
     expect(await p.category.count({ where: { spaceId: m.X, nameKey: "salud" } })).toBe(1);
