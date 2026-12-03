@@ -49,10 +49,22 @@ import {
   ListaCuentas,
   SoloVersion,
 } from "../accounts";
+import {
+  Categoria,
+  CategoriaArchivada,
+  CrearCategoria,
+  CrearSubcategoria,
+  EditarCategoria,
+  ListaCategorias,
+  RenombrarSubcategoria,
+  Subcategoria,
+} from "../categories";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
 const CUENTA_EJEMPLO = "44444444-4444-4444-8444-444444444444";
+const CATEGORIA_EJEMPLO = "55555555-5555-4555-8555-555555555555";
+const SUBCATEGORIA_EJEMPLO = "66666666-6666-4666-8666-666666666666";
 
 /** Ejemplo de contraseña en una constante: un texto entre comillas tras `password` lo marca gitleaks. */
 const FRASE_EJEMPLO = ["una", "frase", "larga", "de", "ejemplo"].join("-");
@@ -426,6 +438,130 @@ export const RUTAS = {
     input: AjustarSaldo,
     errors: ["resource_archived", "balance_changed", "amount_out_of_range"],
     output: { 200: AjusteSinCambio, 201: AjusteCreado },
+  },
+  "E-32": {
+    id: "E-32",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/categories",
+    action: "category.list",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO },
+    },
+    errors: [],
+    output: { 200: ListaCategorias },
+  },
+  "E-33": {
+    id: "E-33",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/categories",
+    action: "category.create",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO },
+      body: { name: "Salud", group: "needs" },
+    },
+    input: CrearCategoria,
+    errors: ["name_taken"],
+    output: { 201: Categoria },
+  },
+  "E-34": {
+    id: "E-34",
+    method: "PATCH",
+    path: "/api/v1/spaces/:spaceId/categories/:categoryId",
+    action: "category.update",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, categoryId: CATEGORIA_EJEMPLO },
+      body: { name: "Salud y bienestar", version: 1 },
+    },
+    input: EditarCategoria,
+    errors: ["name_taken", "version_conflict", "resource_archived"],
+    output: { 200: Categoria },
+  },
+  "E-35": {
+    id: "E-35",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/categories/:categoryId/archive",
+    action: "category.archive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, categoryId: CATEGORIA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["negative_available", "version_conflict"],
+    output: { 200: CategoriaArchivada },
+  },
+  "E-36": {
+    id: "E-36",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/categories/:categoryId/unarchive",
+    action: "category.unarchive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, categoryId: CATEGORIA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict"],
+    output: { 200: Categoria },
+  },
+  "E-37": {
+    id: "E-37",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/categories/:categoryId/subcategories",
+    action: "subcategory.create",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, categoryId: CATEGORIA_EJEMPLO },
+      body: { name: "Frutas" },
+    },
+    input: CrearSubcategoria,
+    errors: ["name_taken", "resource_archived"],
+    output: { 201: Subcategoria },
+  },
+  "E-38": {
+    id: "E-38",
+    method: "PATCH",
+    path: "/api/v1/spaces/:spaceId/subcategories/:subcategoryId",
+    action: "subcategory.update",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, subcategoryId: SUBCATEGORIA_EJEMPLO },
+      body: { name: "Carnes", version: 1 },
+    },
+    input: RenombrarSubcategoria,
+    errors: ["name_taken", "version_conflict", "resource_archived"],
+    output: { 200: Subcategoria },
+  },
+  "E-39": {
+    id: "E-39",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/subcategories/:subcategoryId/archive",
+    action: "subcategory.archive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, subcategoryId: SUBCATEGORIA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict", "resource_archived"],
+    output: { 200: Subcategoria },
+  },
+  "E-40": {
+    id: "E-40",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/subcategories/:subcategoryId/unarchive",
+    action: "subcategory.unarchive",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, subcategoryId: SUBCATEGORIA_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["version_conflict", "resource_archived"],
+    output: { 200: Subcategoria },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 

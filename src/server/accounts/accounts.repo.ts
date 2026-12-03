@@ -221,7 +221,11 @@ export async function actualizarCuenta(
     changes.type = [antes.type, cambios.type];
   }
   if (cambios.archived !== undefined) changes.archived = [antes.archived, cambios.archived];
-  if (cambios.deleted) changes.deleted = [false, true];
+  if (cambios.deleted) {
+    changes.deleted = [false, true];
+    // CT-07: borrar una cuenta archivada también limpia `archived_at` (CHECK de exclusión); la historia lo dice.
+    if (antes.archived) changes.archived = [true, false];
+  }
   await auditar(tx, spaceId, actorId, "account", antes.id, accion, changes);
   return true;
 }

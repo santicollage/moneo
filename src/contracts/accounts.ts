@@ -36,7 +36,7 @@ export const TitularSalida = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("shared") }),
 ]);
 
-const Dinero = z.string().regex(/^-?(0|[1-9]\d*)\.\d{2}$/);
+export const Dinero = z.string().regex(/^-?(0|[1-9]\d*)\.\d{2}$/);
 
 export const Cuenta = z.strictObject({
   id: z.uuid(),

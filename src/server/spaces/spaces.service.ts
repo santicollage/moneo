@@ -6,6 +6,7 @@
  */
 import type { EntradaCrearEspacio, SalidaEspacio } from "@/contracts/spaces";
 import type { Actor } from "../shared/auth/politica";
+import { insertarSemilla } from "../categories/categories.repo";
 import { withNewSpace, withSpaceRead } from "../shared/db/locks";
 import { esViolacionUnica } from "../shared/db/violaciones";
 import { ErrorApi } from "../shared/http/errores";
@@ -21,7 +22,8 @@ export type Transacciones = {
 const porDefecto: Transacciones = { withNewSpace, withSpaceRead };
 
 /**
- * E-11. `withPolicy` (`no_space`) ya rechazó a quien tenía espacio; la carrera del doble toque
+ * E-11. La semilla de categorías (S8) se crea en la MISMA transacción: si falla algo, no queda ni el espacio,
+ * ni la membresía, ni ninguna categoría. `withPolicy` (`no_space`) ya rechazó a quien tenía espacio; la carrera del doble toque
  * (dos peticiones que pasan la política a la vez) la resuelve el índice de M-18 → 409, no un 500.
  */
 export async function crearEspacio(
@@ -32,6 +34,7 @@ export async function crearEspacio(
   try {
     return await t.withNewSpace(async (tx, spaceId) => {
       await insertarEspacio(tx, spaceId, { creadorId: actor.profileId, nombre: entrada.name });
+      await insertarSemilla(tx, spaceId, actor.profileId, entrada.seedCategories);
       return { spaceId };
     });
   } catch (e) {

@@ -3,9 +3,9 @@
  *
  * - Nombre: sin espacios a los lados, 1 a 60 caracteres (`space.name` es VARCHAR(60), §1.5).
  *   `"   "` no es un nombre (caso 2 de F5-01).
- * - `seedCategories`: la lista de `SeedKey` se llena en F5-03 (S8). Hasta entonces el campo existe
- *   y solo acepta `[]`: un espacio creado antes de F5-03 queda sin categorías sugeridas (decidido
- *   por el autor el 2026-11-28).
+ * - `seedCategories`: claves de la semilla de categorías (S8, F5-03). Cada clave crea una categoría con sus
+ *   subcategorías; el orden de la lista no importa y una clave repetida o desconocida es 400. `[]` crea
+ *   un espacio sin categorías. El contenido de la semilla vive en `src/domain/categorias/semilla.ts`.
  * - Los cuerpos son estrictos: `kind`, `id` o cualquier campo desconocido → 400 (§1.3). La clase
  *   del espacio la pone el servidor y no hay ruta que la cambie (UC-03).
  */
@@ -19,12 +19,35 @@ export const NombreEspacio = z
   .max(60)
   .regex(/^[^\p{Cc}]*$/u);
 
-/** F5-03 reemplaza esto por `z.enum([...])` con las claves de la semilla corta (S8). */
-export const SeedKey = z.string().max(0);
+/** Las 20 claves de `semilla.ts` (una prueba comprueba que son las mismas). */
+export const SeedKey = z.enum([
+  "food",
+  "housing",
+  "transport",
+  "health",
+  "clothing",
+  "education",
+  "family_pets",
+  "debts",
+  "eating_out",
+  "shopping",
+  "subscriptions",
+  "leisure",
+  "giving",
+  "emergency_fund",
+  "short_term_goals",
+  "long_term_goals",
+  "fixed_income",
+  "equities",
+  "real_estate",
+  "retirement_other",
+]);
 
 export const CrearEspacio = z.strictObject({
   name: NombreEspacio,
-  seedCategories: z.array(SeedKey).max(0),
+  seedCategories: z
+    .array(SeedKey)
+    .refine((claves) => new Set(claves).size === claves.length, { error: "duplicate_keys" }),
 });
 export type EntradaCrearEspacio = z.output<typeof CrearEspacio>;
 
