@@ -89,9 +89,21 @@ describe("D1 · una sola definición de D(c, p)", () => {
 });
 
 describe("EN-8 · la celda de asignación nunca con upsert", () => {
-  it("ningún archivo de src/server usa upsert ni ON CONFLICT", () => {
-    const con = servidor.filter(([, c]) => /\.upsert\(|ON\s+CONFLICT/i.test(c)).map(([a]) => a);
+  // `intentos.ts` y `perfil.ts` sí usan upsert, pero no de asignaciones: la regla es de la celda (EN-8).
+  const UPSERT_DE_ASIGNACION =
+    /allocation\s*\.\s*upsert\(|INSERT\s+INTO\s+"?allocation"?[^;]*ON\s+CONFLICT/i;
+
+  it("ningún archivo de src/server escribe allocation con upsert ni con INSERT … ON CONFLICT", () => {
+    const con = servidor.filter(([, c]) => UPSERT_DE_ASIGNACION.test(c)).map(([a]) => a);
     expect(con).toEqual([]);
+  });
+
+  it("el detector sí atrapa un upsert de allocation (prueba del propio control)", () => {
+    expect(UPSERT_DE_ASIGNACION.test("await tx.allocation.upsert({})")).toBe(true);
+    expect(
+      UPSERT_DE_ASIGNACION.test("INSERT INTO allocation (a) VALUES (1) ON CONFLICT DO NOTHING"),
+    ).toBe(true);
+    expect(UPSERT_DE_ASIGNACION.test("await tx.profile.upsert({})")).toBe(false);
   });
 });
 
