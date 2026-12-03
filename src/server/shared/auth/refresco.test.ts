@@ -1,5 +1,5 @@
 // F4-05a · EN-11, R54: el proxy refresca solo con ≤ 60 s, una vez, y deja cookies HttpOnly con solo tokens.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claims, cookiesDeSesion, firmar, llaves } from "../../../../tests/autorizacion/jwt";
 import {
   CONFIG_AUTH,
@@ -13,6 +13,18 @@ import { leerTokens } from "./cookie-sesion";
 import { debeRefrescar, MARGEN_REFRESCO_S, refrescarSiHaceFalta } from "./refresco";
 
 const ahoraS = () => Math.floor(Date.now() / 1000);
+
+// T-11 [c35]: el borde de ±60 s se mide contra el reloj; si el segundo cambiaba entre armar el token y
+// refrescar, «61 s» pasaba a «60 s» y la prueba fallaba al azar. Solo se congela `Date` (los plazos
+// reales de las pruebas de tiempo límite siguen con los temporizadores de verdad), a mitad de un segundo.
+const INSTANTE = new Date("2027-03-04T05:06:07.500Z");
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(INSTANTE);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function escenario(
   quedanS: number,
@@ -133,6 +145,7 @@ describe("F4-05a refrescarSiHaceFalta", () => {
   });
 
   it("Supabase no responde → fallo en ≤ el plazo, sin cookies y sin seguir reintentando", async () => {
+    vi.useRealTimers(); // mide un plazo real: con `Date` congelado la resta daría siempre 0
     const inicio = Date.now();
     const { r, g } = await escenario(30, () => Promise.reject(new TypeError("fetch failed")));
     expect(r).toEqual({ estado: "fallo", errorCode: "refresh_timeout" });

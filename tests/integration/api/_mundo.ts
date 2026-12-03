@@ -16,7 +16,9 @@
  *   X:  «Nequi Ana» (`wallet`, Ana), «Bancolombia Beto» (`savings`, Beto), «Tarjeta Beto»
  *       (`credit_card`, Beto) y «Conjunta» (`checking`, compartida).
  *   Y:  «Caja Carla» (`cash`, Carla).
- * Categorías, asignaciones y el resto de movimientos llegan con su rebanada (F5-03 a F5-05).
+ * Categorías (F5-03): en X, «Mercado» (needs; subcategorías «Proteína» y «Aseo»), «Gatos» (needs), «Motos»
+ *   (wants) y «Ropa» (wants); en Y, «Hogar» (needs; subcategoría «Luz»). Todas con version 1 y sin asignaciones.
+ * Asignaciones y el resto de movimientos llegan con su rebanada (F5-04 y F5-05); mientras, `asignacion()`.
  * Un estado que la API de v1 no produce (membresía terminada) se inserta con este mismo cliente: el
  * INSERT de `moneo_app` lo permite; la fábrica lo marca en un comentario donde lo use.
  */
@@ -67,6 +69,8 @@ export type Mundo = {
     conjunta: string;
     cajaCarla: string;
   };
+  categorias: { mercado: string; gatos: string; motos: string; ropa: string; hogar: string };
+  subcategorias: { proteina: string; aseo: string; luz: string };
 };
 
 /** SHA-256 del token (S-6): lo mismo que guardará E-14. */
@@ -155,6 +159,61 @@ export async function buildWorld(p: PrismaClient): Promise<Mundo> {
     ],
   });
 
+  const categorias = {
+    mercado: randomUUID(),
+    gatos: randomUUID(),
+    motos: randomUUID(),
+    ropa: randomUUID(),
+    hogar: randomUUID(),
+  };
+  const filaCategoria = (
+    id: string,
+    spaceId: string,
+    name: string,
+    group: "needs" | "wants",
+    autor: Persona,
+  ) => ({
+    id,
+    spaceId,
+    name,
+    group,
+    nameKey: name.toLowerCase(),
+    createdById: autor.id,
+    updatedById: autor.id,
+  });
+  await p.category.createMany({
+    data: [
+      filaCategoria(categorias.mercado, X, "Mercado", "needs", ana),
+      filaCategoria(categorias.gatos, X, "Gatos", "needs", ana),
+      filaCategoria(categorias.motos, X, "Motos", "wants", ana),
+      filaCategoria(categorias.ropa, X, "Ropa", "wants", ana),
+      filaCategoria(categorias.hogar, Y, "Hogar", "needs", carla),
+    ],
+  });
+  const subcategorias = { proteina: randomUUID(), aseo: randomUUID(), luz: randomUUID() };
+  const filaSub = (
+    id: string,
+    spaceId: string,
+    categoryId: string,
+    name: string,
+    autor: Persona,
+  ) => ({
+    id,
+    spaceId,
+    categoryId,
+    name,
+    nameKey: name.toLowerCase(),
+    createdById: autor.id,
+    updatedById: autor.id,
+  });
+  await p.subcategory.createMany({
+    data: [
+      filaSub(subcategorias.proteina, X, categorias.mercado, "Proteína", ana),
+      filaSub(subcategorias.aseo, X, categorias.mercado, "Aseo", ana),
+      filaSub(subcategorias.luz, Y, categorias.hogar, "Luz", carla),
+    ],
+  });
+
   return {
     ana,
     beto,
@@ -169,6 +228,8 @@ export async function buildWorld(p: PrismaClient): Promise<Mundo> {
     invitacionX: ix.id,
     invitacionZ: iz.id,
     cuentas,
+    categorias,
+    subcategorias,
   };
 }
 
@@ -191,6 +252,8 @@ export type MovimientoPrueba = {
   anulado?: boolean;
   /** `YYYY-MM-DD`; por defecto hoy en Bogotá. */
   fecha?: string;
+  /** Solo gastos y reembolsos: la categoría a la que se imputan. Sin ella se crea una al azar. */
+  categoria?: string;
 };
 
 export async function movimiento(
@@ -208,7 +271,8 @@ export async function movimiento(
           ? (mv.direction ?? "inflow")
           : "inflow";
   let categoryId: string | null = null;
-  if (mv.kind === "expense" || mv.kind === "refund") {
+  if ((mv.kind === "expense" || mv.kind === "refund") && mv.categoria) categoryId = mv.categoria;
+  else if (mv.kind === "expense" || mv.kind === "refund") {
     const nombre = `Cat ${randomUUID().slice(0, 8)}`;
     ({ id: categoryId } = await p.category.create({
       data: {
@@ -256,6 +320,32 @@ export async function fijarSaldo(
     cuenta,
     monto: centavos > 0n ? centavos : -centavos,
   });
+}
+
+/**
+ * Asignación A(c, p) insertada POR SQL como `moneo_app`: E-42 (la API de asignaciones) llega en F5-05.
+ * `periodo` es el primer día del mes (`YYYY-MM-01`) y no puede ser futuro respecto al `now()` de la base.
+ */
+export async function asignacion(
+  p: PrismaClient,
+  spaceId: string,
+  autor: Persona,
+  categoryId: string,
+  periodo: string,
+  centavos: bigint,
+): Promise<string> {
+  const { id } = await p.allocation.create({
+    data: {
+      spaceId,
+      categoryId,
+      period: new Date(`${periodo}T00:00:00.000Z`),
+      amountCents: centavos,
+      createdById: autor.id,
+      updatedById: autor.id,
+    },
+    select: { id: true },
+  });
+  return id;
 }
 
 /** Persona nueva con sesión y sin espacio (p. ej. la «otra persona» de la carrera del caso 21). */

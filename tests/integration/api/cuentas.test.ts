@@ -704,6 +704,25 @@ describe("F5-02 editar, archivar, desarchivar, borrar · E-21 a E-24", () => {
     expect([fila.deletedAt === null, fila.archivedAt === null]).toEqual([false, true]);
   });
 
+  it("CT-07 [c34]: borrar una cuenta archivada deja en audit_event deleted: [false, true] Y archived: [true, false] (el borrado limpia archived_at y la historia lo dice)", async () => {
+    m = await buildWorld(p);
+    const id = m.cuentas.conjunta;
+    expect((await archivar(m.ana.sesion, m.X, id, { version: 1 })).status).toBe(200);
+    expect((await borrar(m.ana.sesion, m.X, id, { version: 2 })).status).toBe(204);
+    const evento = await p.auditEvent.findFirstOrThrow({
+      where: { spaceId: m.X, entityId: id, action: "delete" },
+    });
+    expect(evento.changes).toMatchObject({ deleted: [false, true], archived: [true, false] });
+    // Una cuenta activa que se borra NO inventa un cambio de archived.
+    const activa = m.cuentas.cajaCarla;
+    expect((await borrar(m.carla.sesion, m.Y, activa, { version: 1 })).status).toBe(204);
+    const sin = await p.auditEvent.findFirstOrThrow({
+      where: { spaceId: m.Y, entityId: activa, action: "delete" },
+    });
+    expect(sin.changes).toMatchObject({ deleted: [false, true] });
+    expect(sin.changes).not.toHaveProperty("archived");
+  });
+
   it.each([
     ["(a) un gasto", "gasto"],
     ["(b) SOLO un movimiento anulado", "anulado"],
