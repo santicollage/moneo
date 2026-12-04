@@ -530,7 +530,7 @@ describe("F5-01b E-16 y E-17: ver y aceptar", () => {
     const carrera = Promise.all([pedir("dani"), pedir("fer")]);
     try {
       // Plazo menor que el `lock_timeout` del rol (5 s): si no, la espera daría 503 y no 404.
-      await hasta(async () => (await esperandoInvitacion()) >= 2, 3_000);
+      await hasta(async () => (await esperandoInvitacion()) >= 2, 2_000);
     } finally {
       soltar();
       await bloqueo;

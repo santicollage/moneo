@@ -337,3 +337,25 @@ describe("solo lectura de un movimiento (F5-04)", () => {
     );
   });
 });
+
+describe("RN-14 [F5-04 c14] tarjeta de crédito: el saldo negativo es deuda y una transferencia entrante la paga", () => {
+  const tarjeta = "tarjeta";
+  const banco = "banco";
+  const apertura = -pesos(300_000);
+  it("apertura −300.000 y un gasto de 110.000 → −410.000", () => {
+    expect(saldoDeCuenta(apertura, tarjeta, [gasto(tarjeta, pesos(110_000))])).toBe(
+      -pesos(410_000),
+    );
+  });
+  it("una transferencia entrante de 410.000 deja la tarjeta en 0 y descuenta del origen", () => {
+    const movimientos = [
+      gasto(tarjeta, pesos(110_000)),
+      transferencia(banco, tarjeta, pesos(410_000)),
+    ];
+    expect(saldoDeCuenta(apertura, tarjeta, movimientos)).toBe(0n);
+    expect(saldoDeCuenta(pesos(500_000), banco, movimientos)).toBe(pesos(90_000));
+  });
+  it("anular el gasto devuelve la deuda a −300.000 (lo anulado no cuenta)", () => {
+    expect(saldoDeCuenta(apertura, tarjeta, [gasto(tarjeta, pesos(110_000), true)])).toBe(apertura);
+  });
+});

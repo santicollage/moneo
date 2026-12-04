@@ -980,7 +980,7 @@ async function esperandoA(pid: number): Promise<number> {
 /**
  * Dos (o más) peticiones realmente simultáneas: una conexión retiene el bloqueo del espacio, se lanzan
  * las peticiones, se espera —medido en la base, por pid— a que TODAS estén esperando ese bloqueo, y
- * solo entonces se suelta. Sin sleeps fijos; el plazo (3 s) es menor que el `lock_timeout` (5 s).
+ * solo entonces se suelta. Sin sleeps fijos; el plazo (2 s, R83) es menor que el `lock_timeout` (5 s).
  */
 async function carrera(
   mundo: Mundo,
@@ -1006,7 +1006,7 @@ async function carrera(
   fijarVerificador((req) => Promise.resolve(sesiones[req.headers.get("x-quien") ?? ""] ?? null));
   const todas = Promise.all(pedidos.map((f, i) => f(`p${i}`)));
   try {
-    await hasta(async () => (await esperandoA(pid)) >= pedidos.length, 3_000);
+    await hasta(async () => (await esperandoA(pid)) >= pedidos.length, 2_000);
   } finally {
     soltar();
     await bloqueo;
