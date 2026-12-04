@@ -152,10 +152,13 @@ describe("F4-03d tiempos del rol", () => {
       expect(ms!).toBeLessThan(TIEMPOS_ROL.idleInTransactionMs + 1_000);
 
       // El cliente se entera del FATAL con su propio ritmo: se espera el evento con un tope, no un sueño.
+      let tope: NodeJS.Timeout | undefined;
       const recibido = await Promise.race([
         fatal,
-        new Promise<string>((r) => setTimeout(() => r("sin-evento"), 3_000)),
-      ]);
+        new Promise<string>((r) => {
+          tope = setTimeout(() => r("sin-evento"), 3_000);
+        }),
+      ]).finally(() => clearTimeout(tope));
       expect(recibido).toBe(CODIGOS_TIEMPO.inactivoEnTransaccion);
       await expect(inactiva.query("SELECT 1")).rejects.toBeDefined();
     } finally {
