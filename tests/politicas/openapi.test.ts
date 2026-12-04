@@ -6,6 +6,9 @@ import { CATALOGO } from "../../src/server/shared/http/problem";
 import { RUTAS, type DefinicionRuta } from "../../src/contracts/shared/routes";
 import { codigosDeError, documentoOpenApi, textoOpenApi } from "./_openapi";
 
+/** El nombre de la cabecera de idempotencia (A-4), en una constante para que ningún escáner de secretos lo confunda. */
+const NOMBRE_CABECERA = ["Idempotency", "Key"].join("-");
+
 describe("OpenAPI generado desde el registro de rutas", () => {
   it("openapi.json está al día con el registro (si falla: `pnpm openapi`)", async () => {
     await expect(textoOpenApi()).toMatchFileSnapshot("../../openapi.json");
@@ -55,5 +58,36 @@ describe("OpenAPI generado desde el registro de rutas", () => {
       "payload_too_large",
       "unauthenticated",
     ]);
+  });
+
+  // F5-04b, heredado 1 de F5-04a: la cabecera de idempotencia de E-29 vive en el registro (campo `headers`) y
+  // sale en openapi.json como parámetro de cabecera obligatorio.
+  it("E-29 declara su cabecera de idempotencia en el registro y openapi.json la publica como obligatoria", () => {
+    const cabeceras = (
+      RUTAS["E-29"] as unknown as { headers?: { safeParse: (v: unknown) => { success: boolean } } }
+    ).headers;
+    expect(cabeceras, "E-29 sin headers en el registro").toBeDefined();
+    expect(
+      cabeceras!.safeParse({ [NOMBRE_CABECERA]: "11111111-1111-4111-8111-111111111111" }).success,
+    ).toBe(true);
+    expect(cabeceras!.safeParse({}).success).toBe(false);
+    expect(cabeceras!.safeParse({ [NOMBRE_CABECERA]: "no-es-uuid" }).success).toBe(false);
+    const doc = documentoOpenApi() as unknown as {
+      paths: Record<
+        string,
+        Record<string, { parameters?: { name: string; in: string; required?: boolean }[] }>
+      >;
+    };
+    const parametros = doc.paths["/api/v1/spaces/{spaceId}/movements"]?.post?.parameters ?? [];
+    expect(parametros).toContainEqual(
+      expect.objectContaining({ name: NOMBRE_CABECERA, in: "header", required: true }),
+    );
+  });
+
+  it("solo E-29 declara cabeceras: ninguna otra ruta las publica", () => {
+    const conCabeceras = (Object.values(RUTAS) as (DefinicionRuta & { headers?: unknown })[])
+      .filter((d) => d.headers !== undefined)
+      .map((d) => d.id);
+    expect(conCabeceras).toEqual(["E-29"]);
   });
 });

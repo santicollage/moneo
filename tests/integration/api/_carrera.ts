@@ -2,7 +2,7 @@
  * Dos (o más) peticiones realmente simultáneas contra el mismo espacio (patrón de `cuentas.test.ts`,
  * F5-02): una conexión retiene el bloqueo del espacio, se lanzan las peticiones, se espera —medido en la
  * base, por pid— a que TODAS estén esperando ese bloqueo y solo entonces se suelta. Sin sleeps fijos; el
- * plazo (3 s) es menor que el `lock_timeout` (5 s).
+ * plazo (2 s, R83: ninguna prueba retiene un bloqueo más de 2 s reales) es menor que el `lock_timeout` (5 s).
  */
 import type { PrismaClient } from "@/server/shared/db/generated/client";
 import { fijarVerificador, type Sesion } from "@/server/shared/auth/sesion";
@@ -42,7 +42,10 @@ export async function carrera(
   mundo: Mundo,
   pedidos: ((quien: string) => Promise<Response>)[],
   sesiones: Record<string, Sesion>,
+  /** R83: abre las conexiones de las peticiones ANTES de tomar el bloqueo, para que los 2 s midan solo la espera. */
+  calentar?: () => Promise<unknown>,
 ): Promise<Response[]> {
+  await calentar?.();
   let soltar!: () => void;
   const retenido = new Promise<void>((r) => (soltar = r));
   let entro!: (pid: number) => void;
@@ -62,7 +65,7 @@ export async function carrera(
   fijarVerificador((req) => Promise.resolve(sesiones[req.headers.get("x-quien") ?? ""] ?? null));
   const todas = Promise.all(pedidos.map((f, i) => f(`p${i}`)));
   try {
-    await hasta(async () => (await esperandoA(p, pid)) >= pedidos.length, 3_000);
+    await hasta(async () => (await esperandoA(p, pid)) >= pedidos.length, 2_000);
   } finally {
     soltar();
     await bloqueo;
@@ -70,17 +73,18 @@ export async function carrera(
   return todas;
 }
 
-/** Una petición POST con la sesión del encabezado `x-quien` (la que fija `carrera`). */
+/** Una petición (POST por defecto; PATCH para E-30) con la sesión del encabezado `x-quien` (la que fija `carrera`). */
 export function conQuien(
   handler: Manejador,
   ruta: string,
   params: Record<string, string>,
   datos: unknown,
+  metodo: "POST" | "PATCH" = "POST",
 ) {
   return (quien: string) =>
     handler(
       new Request(`${ORIGEN_CARRERA}${ruta}`, {
-        method: "POST",
+        method: metodo,
         headers: {
           origin: ORIGEN_CARRERA,
           "content-type": "application/json",
