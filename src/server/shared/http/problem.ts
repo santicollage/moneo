@@ -63,6 +63,8 @@ export type ExtensionesProblema = {
   shortfall?: string;
   preview?: unknown;
   archivedId?: string;
+  /** Solo `idempotency_key_reused` (EN-28): el movimiento ya guardado con esa clave. */
+  movementId?: string;
 };
 
 /** Segundos de `Retry-After` por código. */

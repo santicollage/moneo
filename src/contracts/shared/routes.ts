@@ -59,6 +59,7 @@ import {
   RenombrarSubcategoria,
   Subcategoria,
 } from "../categories";
+import { EntryContext, MovimientoCreado, NuevoMovimiento } from "../movements";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
@@ -438,6 +439,42 @@ export const RUTAS = {
     input: AjustarSaldo,
     errors: ["resource_archived", "balance_changed", "amount_out_of_range"],
     output: { 200: AjusteSinCambio, 201: AjusteCreado },
+  },
+  "E-28": {
+    id: "E-28",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/movement-entry-context",
+    action: "movement.entry_context",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO } },
+    errors: [],
+    output: { 200: EntryContext },
+  },
+  "E-29": {
+    id: "E-29",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/movements",
+    action: "movement.create",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO },
+      body: {
+        kind: "expense",
+        amount: "23500.00",
+        accountId: CUENTA_EJEMPLO,
+        categoryId: CATEGORIA_EJEMPLO,
+        occurredOn: "2026-12-01",
+      },
+    },
+    input: NuevoMovimiento,
+    // La cabecera `Idempotency-Key` (UUID) es obligatoria; 201 la primera vez y 200 (con `Idempotent-Replayed: true`) si se repite.
+    errors: [
+      "idempotency_key_missing",
+      "invalid_reference",
+      "date_out_of_range",
+      "idempotency_key_reused",
+    ],
+    output: { 200: MovimientoCreado, 201: MovimientoCreado },
   },
   "E-32": {
     id: "E-32",

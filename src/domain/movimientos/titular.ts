@@ -1,12 +1,18 @@
-/** STUB de F5-04a (commit de pruebas en rojo). */
+/**
+ * Titular de un movimiento (F5-04a, UC-11 A8, UC-13): el de la cuenta de `account_id` (en una transferencia,
+ * la de origen), nunca el de quien lo registra.
+ */
 export type TitularMovimiento =
   | { readonly kind: "member"; readonly profileId: string; readonly displayName: string }
   | { readonly kind: "shared" };
 
-export const titularDeCuenta: (c: {
+export function titularDeCuenta(c: {
   readonly holderKind: "member" | "shared";
   readonly holderProfileId: string | null;
   readonly holderDisplayName: string | null;
-}) => TitularMovimiento = () => {
-  throw new Error("no implementado (F5-04a)");
-};
+}): TitularMovimiento {
+  if (c.holderKind === "member" && c.holderProfileId !== null) {
+    return { kind: "member", profileId: c.holderProfileId, displayName: c.holderDisplayName ?? "" };
+  }
+  return { kind: "shared" };
+}
