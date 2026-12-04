@@ -92,10 +92,14 @@ export function documentoOpenApi() {
       summary: def.action,
       "x-moneo-action": def.action,
       "x-moneo-access": def.access,
-      ...(params.length > 0
+      ...(params.length > 0 || def.headers
         ? {
             requestParams: {
-              path: z.object(Object.fromEntries(params.map((p) => [p, z.uuid()]))),
+              ...(params.length > 0
+                ? { path: z.object(Object.fromEntries(params.map((p) => [p, z.uuid()]))) }
+                : {}),
+              // Las cabeceras de la ruta (hoy solo `Idempotency-Key` de E-29) salen como parámetros `in: header`.
+              ...(def.headers ? { header: def.headers } : {}),
             },
           }
         : {}),

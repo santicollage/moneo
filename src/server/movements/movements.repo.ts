@@ -3,8 +3,9 @@
  *
  * Firma `(tx, spaceId, …)` sin excepciones: cada consulta filtra por el `spaceId` que recibe, y por el id
  * del recurso cuando hay uno (segunda capa contra el IDOR: lo de otro espacio no se encuentra). En esta
- * orden `moneo_app` solo INSERTA en `movement` y `audit_event` (`seguridad.md` §6.3): nada de UPDATE ni de
- * DELETE. La clave de idempotencia se BUSCA aquí, bajo el bloqueo del espacio; el UNIQUE
+ * orden F5-04a `moneo_app` solo INSERTA en `movement`; F5-04b agrega UPDATE (editar y anular) solo en las columnas
+ * que permite `prisma/permisos-moneo_app.json` (`seguridad.md` §6.3): nunca `kind`, `client_request_id` ni `created_*`;
+ * `audit_event` sigue siendo solo INSERT. La clave de idempotencia se BUSCA aquí, bajo el bloqueo del espacio; el UNIQUE
  * `movement_space_id_created_by_id_client_request_id_key` queda como red y su violación es un 500 (EN-28).
  */
 import { randomUUID } from "node:crypto";
@@ -145,6 +146,95 @@ export async function leerMovimiento(
      WHERE m.space_id = ${spaceId}::uuid AND m.id = ${movementId}::uuid`;
   const f = filas[0];
   return f ? aFila(f) : null;
+}
+
+export type CambiosEscritura = {
+  readonly amountCents?: bigint;
+  readonly accountId?: string;
+  readonly counterAccountId?: string;
+  readonly categoryId?: string;
+  readonly subcategoryId?: string | null;
+  /** `YYYY-MM-DD`. */
+  readonly occurredOn?: string;
+  readonly note?: string | null;
+};
+
+/**
+ * UC-15 / E-30: escribe SOLO los campos que cambiaron, con `version` como guarda (A-3), sube la versión y deja el
+ * evento `update` con `[antes, después]` de lo que cambió (montos como texto de centavos, claves en camelCase).
+ * `false` si no hay un movimiento de este espacio con esa versión (bajo el bloqueo no debería pasar: el servicio
+ * lo trata como `version_conflict`).
+ */
+export async function actualizarMovimiento(
+  tx: Tx,
+  spaceId: string,
+  antes: FilaMovimiento,
+  cambios: CambiosEscritura,
+  actorId: string,
+): Promise<boolean> {
+  const { count } = await tx.movement.updateMany({
+    where: { id: antes.id, spaceId, version: antes.version, voidedAt: null },
+    data: {
+      ...(cambios.amountCents !== undefined ? { amountCents: cambios.amountCents } : {}),
+      ...(cambios.accountId !== undefined ? { accountId: cambios.accountId } : {}),
+      ...(cambios.counterAccountId !== undefined
+        ? { counterAccountId: cambios.counterAccountId }
+        : {}),
+      ...(cambios.categoryId !== undefined ? { categoryId: cambios.categoryId } : {}),
+      ...(cambios.subcategoryId !== undefined ? { subcategoryId: cambios.subcategoryId } : {}),
+      ...(cambios.occurredOn !== undefined
+        ? { occurredOn: new Date(`${cambios.occurredOn}T00:00:00.000Z`) }
+        : {}),
+      ...(cambios.note !== undefined ? { note: cambios.note } : {}),
+      updatedById: actorId,
+      version: { increment: 1 },
+    },
+  });
+  if (count === 0) return false;
+  const anterior: Record<string, unknown> = {
+    amountCents: antes.amountCents.toString(),
+    accountId: antes.account.id,
+    counterAccountId: antes.counterAccount?.id ?? null,
+    categoryId: antes.category?.id ?? null,
+    subcategoryId: antes.subcategory?.id ?? null,
+    occurredOn: antes.occurredOn,
+    note: antes.note,
+  };
+  const nuevo: Record<string, unknown> = {
+    ...cambios,
+    ...(cambios.amountCents !== undefined ? { amountCents: cambios.amountCents.toString() } : {}),
+  };
+  const changes: Record<string, [unknown, unknown]> = {};
+  for (const campo of Object.keys(nuevo)) changes[campo] = [anterior[campo], nuevo[campo]];
+  await auditar(tx, spaceId, actorId, "movement", antes.id, "update", changes);
+  return true;
+}
+
+/**
+ * UC-15 anular: `voided_at`, `voided_by_id`, `updated_by_id` y `version + 1` con `version` como guarda; el movimiento
+ * NO se borra. Auditoría `void` con `voidedById: [null, actor]`. `false` si no hay un movimiento vivo con esa versión.
+ */
+export async function anularMovimiento(
+  tx: Tx,
+  spaceId: string,
+  antes: FilaMovimiento,
+  actorId: string,
+  ahora: Date,
+): Promise<boolean> {
+  const { count } = await tx.movement.updateMany({
+    where: { id: antes.id, spaceId, version: antes.version, voidedAt: null },
+    data: {
+      voidedAt: ahora,
+      voidedById: actorId,
+      updatedById: actorId,
+      version: { increment: 1 },
+    },
+  });
+  if (count === 0) return false;
+  await auditar(tx, spaceId, actorId, "movement", antes.id, "void", {
+    voidedById: [null, actorId],
+  });
+  return true;
 }
 
 /**

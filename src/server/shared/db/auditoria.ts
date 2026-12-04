@@ -6,7 +6,7 @@
 import type { Tx } from "./locks";
 
 export type EntidadAuditada = "category" | "subcategory" | "allocation" | "movement";
-export type AccionAuditada = "create" | "update" | "archive" | "unarchive";
+export type AccionAuditada = "create" | "update" | "void" | "archive" | "unarchive";
 
 export async function auditar(
   tx: Tx,
