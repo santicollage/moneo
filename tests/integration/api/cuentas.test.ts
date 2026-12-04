@@ -987,6 +987,9 @@ async function carrera(
   pedidos: ((quien: string) => Promise<Response>)[],
   sesiones: Record<string, Sesion>,
 ): Promise<Response[]> {
+  // R83: se abren las conexiones de las rutas ANTES de tomar el bloqueo (lecturas inocuas en paralelo), para que
+  // los 2 s del plazo midan solo la espera del bloqueo y no el arranque de las conexiones.
+  await Promise.all(pedidos.map(() => listar(mundo.ana.sesion, mundo.X)));
   let soltar!: () => void;
   const retenido = new Promise<void>((r) => (soltar = r));
   let entro!: (pid: number) => void;

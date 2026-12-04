@@ -499,6 +499,9 @@ describe("F5-01b E-16 y E-17: ver y aceptar", () => {
   it("UC-05 / EN-5 (caso 21): Dani y Fer aceptan el token de Z a la vez → uno 200 y otro 404; Z queda con 2", async () => {
     m = await buildWorld(p);
     const fer = await nuevaPersona(p, "Fer");
+    // R83: se abren las conexiones de la ruta ANTES de tomar el bloqueo (dos lecturas inocuas en paralelo), para que
+    // los 2 s del plazo midan solo la espera del bloqueo y no el arranque de las conexiones.
+    await Promise.all([leerEspacio(m.eva.sesion, m.Z), leerEspacio(m.eva.sesion, m.Z)]);
     // Se retiene el bloqueo de Z para que las DOS aceptaciones queden esperando en la base a la vez:
     // así la segunda pasa sí o sí por la reevaluación del WHERE tras el commit de la primera.
     let soltar!: () => void;
