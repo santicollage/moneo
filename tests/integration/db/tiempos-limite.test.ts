@@ -75,7 +75,7 @@ describe("F4-03d tiempos del rol", () => {
       expect(r.rows).toHaveLength(1);
       expect(r.rows[0]!.state).toBe("idle in transaction (aborted)");
       const ms = r.rows[0]!.ms;
-      // Diagnóstico de R79: quitar cuando se cierre R79
+      // Diagnóstico de tiempos (R79): se ve con --reporter=default --disableConsoleIntercept
       console.log(
         "R79",
         JSON.stringify({
@@ -134,10 +134,15 @@ describe("F4-03d tiempos del rol", () => {
         }
         ms = r.rows[0]!.ms;
         return true;
-      }, TIEMPOS_ROL.idleInTransactionMs + 3_000).catch(() => {
-        throw new Error("la base no cerró la conexión inactiva dentro del plazo (R44)");
+      }, TIEMPOS_ROL.idleInTransactionMs + 3_000).catch((err: unknown) => {
+        // Solo el plazo vencido de hasta() es «la base no cerró»; cualquier otro error (p. ej. un
+        // fallo de SQL de dueno) se relanza tal cual.
+        if (err instanceof Error && err.message === "la condición no se cumplió a tiempo") {
+          throw new Error("la base no cerró la conexión inactiva dentro del plazo (R44)");
+        }
+        throw err;
       });
-      // Diagnóstico de R79: quitar cuando se cierre R79
+      // Diagnóstico de tiempos (R79): se ve con --reporter=default --disableConsoleIntercept
       console.log(
         "R79",
         JSON.stringify({
