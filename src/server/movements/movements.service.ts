@@ -8,30 +8,52 @@
  * → insertar con su auditoría → `categoryAfter` con `disponibleCategoria` dentro de la MISMA transacción,
  * después de insertar (A-13). Las reglas viven en `src/domain/movimientos`; aquí solo se traducen a códigos
  * del catálogo. Nada de esto registra montos ni nombres: los errores llevan código y, a lo sumo, un campo.
+ *
+ * F5-04b agrega E-27 (leer, `withSpaceRead`), E-30 (editar) y E-31 (anular), las dos con `withSpaceLock`. Orden de
+ * E-30 bajo el bloqueo (EN-28.5): 404 → ajuste (`not_editable`, A-15) → esquema del `kind` guardado y origen ≠
+ * destino (400) → `version_conflict` (A-3) → `already_voided` → «sin cambio» (200, sin escribir) → referencia
+ * GUARDADA archivada (409, RN-21) → referencias NUEVAS y subcategoría de la categoría resultante (422, A-10, RN-08)
+ * → fecha resultante (422, RN-20, M-20) → escribir con su auditoría → `categoryAfter` después de escribir (A-13).
  */
 import {
+  camposCambiados,
+  esAjuste,
   fechaEnRango,
+  fusionar,
   mismoCuerpo,
+  origenIgualDestino,
   periodoDe,
   primeraReferenciaInvalida,
+  primeraReferenciaInvalidaEnEdicion,
+  referenciaGuardadaArchivada,
   sentidoDe,
   titularDeCuenta,
+  type CambiosMovimiento,
+  type CampoEditable,
   type CampoReferencia,
   type CuerpoMovimiento,
 } from "@/domain/movimientos";
 import { soloLectura } from "@/domain/cuentas";
-import type {
-  EntradaNuevoMovimiento,
-  SalidaCategoryAfter,
-  SalidaEntryContext,
-  SalidaMovimiento,
-  SalidaMovimientoCreado,
+import {
+  EditarMovimiento,
+  esquemaEdicionDe,
+  type EdicionDeTipo,
+  type EntradaNuevoMovimiento,
+  type SalidaCategoryAfter,
+  type SalidaEntryContext,
+  type SalidaMovimiento,
+  type SalidaMovimientoAnulado,
+  type SalidaMovimientoCreado,
+  type SalidaMovimientoEditado,
+  type TipoEditable,
 } from "@/contracts/movements";
+import type { EntradaSoloVersion } from "@/contracts/accounts";
 import { formatCents } from "@/contracts/shared/money";
 import { disponibleCategoria } from "../plan/plan.repo";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
 import { ErrorApi } from "../shared/http/errores";
+import { validar } from "../shared/http/validar";
 import { ahora as relojApp, fechaBogota } from "../shared/reloj";
 import * as repo from "./movements.repo";
 
@@ -257,4 +279,201 @@ export async function contextoRegistro(
     })),
     recents: recientes.map((r) => ({ categoryId: r.categoryId, subcategoryId: r.subcategoryId })),
   };
+}
+
+// ───────────────────────────── F5-04b: E-27, E-30, E-31 ─────────────────────────────
+
+/** E-27: un movimiento del espacio (anulados incluidos). Uno que no está en este espacio es el 404 canónico (CT-01). */
+export async function obtenerMovimiento(
+  actor: Actor,
+  movementId: string,
+  d: Dependencias = porDefecto,
+): Promise<SalidaMovimiento> {
+  const fila = await d.withSpaceRead(espacioDe(actor), (tx, spaceId) =>
+    repo.leerMovimiento(tx, spaceId, movementId),
+  );
+  if (!fila) throw new ErrorApi("not_found");
+  return aSalida(fila);
+}
+
+/** Los cambios del cuerpo ya validado por tipo, con los nombres internos (en una transferencia: origen y destino). */
+function cambiosDe(kind: TipoEditable, e: EdicionDeTipo): CambiosMovimiento {
+  const c = e as Record<string, unknown>;
+  const definidos = <T extends object>(o: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  return definidos({
+    amountCents: c.amount,
+    occurredOn: c.occurredOn,
+    note: c.note,
+    ...(kind === "transfer"
+      ? { accountId: c.fromAccountId, counterAccountId: c.toAccountId }
+      : { accountId: c.accountId }),
+    ...(kind === "expense" || kind === "refund"
+      ? { categoryId: c.categoryId, subcategoryId: c.subcategoryId }
+      : {}),
+  });
+}
+
+/** Lo que de verdad se escribe: solo los campos que cambiaron, con el valor del resultado. */
+function escrituraDe(
+  resultado: CuerpoMovimiento,
+  cambiados: readonly CampoEditable[],
+): repo.CambiosEscritura {
+  const e: { -readonly [K in keyof repo.CambiosEscritura]: repo.CambiosEscritura[K] } = {};
+  for (const campo of cambiados) {
+    switch (campo) {
+      case "amountCents":
+        e.amountCents = resultado.amountCents;
+        break;
+      case "accountId":
+        e.accountId = resultado.accountId;
+        break;
+      case "counterAccountId":
+        e.counterAccountId = resultado.counterAccountId!;
+        break;
+      case "categoryId":
+        e.categoryId = resultado.categoryId!;
+        break;
+      case "subcategoryId":
+        e.subcategoryId = resultado.subcategoryId;
+        break;
+      case "occurredOn":
+        e.occurredOn = resultado.occurredOn;
+        break;
+      case "note":
+        e.note = resultado.note;
+        break;
+    }
+  }
+  return e;
+}
+
+/** RN-21: el 409 con el `field` de la primera referencia GUARDADA archivada, o nada. */
+function exigirGuardadasActivas(f: repo.FilaMovimiento): void {
+  const archivada = referenciaGuardadaArchivada({
+    kind: f.kind,
+    accountArchived: f.account.archived,
+    counterArchived: f.counterAccount?.archived === true,
+    categoryArchived: f.category?.archived === true,
+  });
+  if (archivada) throw new ErrorApi("resource_archived", { field: archivada });
+}
+
+/**
+ * E-30 (UC-15). `crudo` es el cuerpo JSON: el esquema permisivo lo valida ANTES del bloqueo y el del `kind`
+ * guardado, bajo el bloqueo, con la misma forma de 400 (`errors: [{ field, rule }]`).
+ */
+export async function editarMovimiento(
+  actor: Actor,
+  movementId: string,
+  crudo: unknown,
+  d: Dependencias = porDefecto,
+): Promise<SalidaMovimientoEditado> {
+  const hoy = fechaBogota(d.ahora());
+  const periodoActual = periodoDe(hoy);
+  const spaceId = espacioDe(actor);
+  validar(EditarMovimiento, crudo);
+  return d.withSpaceLock(actor, spaceId, async (tx) => {
+    const fila = await repo.leerMovimiento(tx, spaceId, movementId);
+    if (!fila) throw new ErrorApi("not_found");
+    // A-15: un ajuste no se edita, antes de mirar los campos.
+    if (esAjuste(fila.kind)) throw new ErrorApi("not_editable");
+    const kind = fila.kind as TipoEditable;
+    const entrada = validar(esquemaEdicionDe(kind), crudo);
+    const cambios = cambiosDe(kind, entrada);
+    const guardado = cuerpoDeFila(fila);
+    const resultado = fusionar(guardado, cambios);
+    // c38: origen = destino sobre el RESULTADO fusionado, aunque solo venga uno de los dos campos.
+    if (origenIgualDestino(resultado)) {
+      throw new ErrorApi("invalid_request", {
+        errors: [{ field: "toAccountId", rule: "same_account" }],
+      });
+    }
+    if (entrada.version !== fila.version) throw new ErrorApi("version_conflict");
+    if (fila.voided) throw new ErrorApi("already_voided");
+    const cambiados = camposCambiados(guardado, cambios);
+    // A-3: nada cambia → 200 con lo actual, sin escribir (ni versión ni auditoría).
+    if (cambiados.length === 0)
+      return respuestaEditada(tx, spaceId, fila, undefined, periodoActual);
+    exigirGuardadasActivas(fila);
+
+    const cuentas = [
+      resultado.accountId,
+      ...(resultado.counterAccountId ? [resultado.counterAccountId] : []),
+    ];
+    const foto = await repo.cargarReferencias(tx, spaceId, cuentas, resultado.categoryId);
+    const invalida = primeraReferenciaInvalidaEnEdicion(resultado, cambiados, foto);
+    if (invalida) throw new ErrorApi("invalid_reference", { field: invalida });
+    const aperturas = cuentas.map((id) => foto.cuentas.get(id)!.openedOn);
+    if (!fechaEnRango(resultado.occurredOn, hoy, aperturas)) {
+      throw new ErrorApi("date_out_of_range", { field: "occurredOn" });
+    }
+
+    if (
+      !(await repo.actualizarMovimiento(
+        tx,
+        spaceId,
+        fila,
+        escrituraDe(resultado, cambiados),
+        actor.profileId,
+      ))
+    ) {
+      throw new ErrorApi("version_conflict");
+    }
+    const nueva = await repo.leerMovimiento(tx, spaceId, movementId);
+    if (!nueva) throw new Error("movimiento recién editado sin fila legible");
+    const anterior = cambiados.includes("categoryId") ? fila.category : null;
+    return respuestaEditada(tx, spaceId, nueva, anterior?.id, periodoActual);
+  });
+}
+
+/** `categoryAfter` de la categoría resultante y, si cambió, `previousCategoryAfter` de la anterior: los dos DESPUÉS de escribir. */
+async function respuestaEditada(
+  tx: Tx,
+  spaceId: string,
+  fila: repo.FilaMovimiento,
+  categoriaAnteriorId: string | undefined,
+  periodoActual: { mes: string; primerDia: string },
+): Promise<SalidaMovimientoEditado> {
+  const despues = await categoryAfter(tx, spaceId, fila, periodoActual);
+  const previa =
+    categoriaAnteriorId === undefined
+      ? undefined
+      : {
+          categoryId: categoriaAnteriorId,
+          period: periodoActual.mes,
+          available: formatCents(
+            await disponibleCategoria(tx, spaceId, categoriaAnteriorId, periodoActual.primerDia),
+          ),
+        };
+  return {
+    movement: aSalida(fila),
+    ...(despues ? { categoryAfter: despues } : {}),
+    ...(previa ? { previousCategoryAfter: previa } : {}),
+  };
+}
+
+/** E-31 (UC-15 anular). Los ajustes también se anulan; el movimiento no se borra. */
+export async function anularMovimiento(
+  actor: Actor,
+  movementId: string,
+  entrada: EntradaSoloVersion,
+  d: Dependencias = porDefecto,
+): Promise<SalidaMovimientoAnulado> {
+  const ahora = d.ahora();
+  const periodoActual = periodoDe(fechaBogota(ahora));
+  const spaceId = espacioDe(actor);
+  return d.withSpaceLock(actor, spaceId, async (tx) => {
+    const fila = await repo.leerMovimiento(tx, spaceId, movementId);
+    if (!fila) throw new ErrorApi("not_found");
+    if (entrada.version !== fila.version) throw new ErrorApi("version_conflict");
+    if (fila.voided) throw new ErrorApi("already_voided");
+    exigirGuardadasActivas(fila);
+    if (!(await repo.anularMovimiento(tx, spaceId, fila, actor.profileId, ahora))) {
+      throw new ErrorApi("version_conflict");
+    }
+    const nueva = await repo.leerMovimiento(tx, spaceId, movementId);
+    if (!nueva) throw new Error("movimiento recién anulado sin fila legible");
+    return respuesta(tx, spaceId, nueva, periodoActual);
+  });
 }

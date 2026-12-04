@@ -59,13 +59,23 @@ import {
   RenombrarSubcategoria,
   Subcategoria,
 } from "../categories";
-import { EntryContext, MovimientoCreado, NuevoMovimiento } from "../movements";
+import {
+  CabecerasIdempotencia,
+  EditarMovimiento,
+  EntryContext,
+  Movimiento,
+  MovimientoAnulado,
+  MovimientoCreado,
+  MovimientoEditado,
+  NuevoMovimiento,
+} from "../movements";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
 const CUENTA_EJEMPLO = "44444444-4444-4444-8444-444444444444";
 const CATEGORIA_EJEMPLO = "55555555-5555-4555-8555-555555555555";
 const SUBCATEGORIA_EJEMPLO = "66666666-6666-4666-8666-666666666666";
+const MOVIMIENTO_EJEMPLO = "77777777-7777-4777-8777-777777777777";
 
 /** Ejemplo de contraseña en una constante: un texto entre comillas tras `password` lo marca gitleaks. */
 const FRASE_EJEMPLO = ["una", "frase", "larga", "de", "ejemplo"].join("-");
@@ -116,6 +126,11 @@ export type DefinicionRuta = {
   };
   /** Esquema del cuerpo JSON (F4-05b). El manejador lo valida con `validar`; OpenAPI lo documenta. */
   readonly input?: z.ZodType;
+  /**
+   * Cabeceras de la petición (objeto Zod con una clave por cabecera). Solo E-29 (`Idempotency-Key`, F5-04b).
+   * No cambia la forma de `input`, que sigue siendo el cuerpo.
+   */
+  readonly headers?: z.ZodType;
   /** El cuerpo puede faltar (vale como `{}`). Solo E-14 y E-15, que no reciben datos (F5-01b). */
   readonly bodyOptional?: true;
   /** Códigos de error propios de la ruta (§1.6), además de los de la política y los de infraestructura. */
@@ -468,6 +483,7 @@ export const RUTAS = {
     },
     input: NuevoMovimiento,
     // La cabecera `Idempotency-Key` (UUID) es obligatoria; 201 la primera vez y 200 (con `Idempotent-Replayed: true`) si se repite.
+    headers: CabecerasIdempotencia,
     errors: [
       "idempotency_key_missing",
       "invalid_reference",
@@ -475,6 +491,51 @@ export const RUTAS = {
       "idempotency_key_reused",
     ],
     output: { 200: MovimientoCreado, 201: MovimientoCreado },
+  },
+  "E-27": {
+    id: "E-27",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/movements/:movementId",
+    action: "movement.read",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO, movementId: MOVIMIENTO_EJEMPLO } },
+    errors: [],
+    output: { 200: Movimiento },
+  },
+  "E-30": {
+    id: "E-30",
+    method: "PATCH",
+    path: "/api/v1/spaces/:spaceId/movements/:movementId",
+    action: "movement.update",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, movementId: MOVIMIENTO_EJEMPLO },
+      body: { version: 1, amount: "150.00" },
+    },
+    input: EditarMovimiento,
+    errors: [
+      "version_conflict",
+      "resource_archived",
+      "not_editable",
+      "already_voided",
+      "invalid_reference",
+      "date_out_of_range",
+    ],
+    output: { 200: MovimientoEditado },
+  },
+  "E-31": {
+    id: "E-31",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/movements/:movementId/void",
+    action: "movement.void",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, movementId: MOVIMIENTO_EJEMPLO },
+      body: { version: 1 },
+    },
+    input: SoloVersion,
+    errors: ["already_voided", "resource_archived", "version_conflict"],
+    output: { 200: MovimientoAnulado },
   },
   "E-32": {
     id: "E-32",

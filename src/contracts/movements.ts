@@ -10,10 +10,13 @@
  *   cuerpo: no necesita la base).
  * - Salida: `categoryAfter = { categoryId, period, available }` solo en gasto y reembolso, SIN `status`
  *   (EN-28.3: lo agrega F5-05).
+ * - E-30 (F5-04b, EN-28.5) valida en DOS niveles: `EditarMovimiento` (permisivo, antes del bloqueo: forma y al
+ *   menos un campo) y, bajo el bloqueo y con el `kind` guardado, el esquema estricto de ese tipo
+ *   (`esquemaEdicionDe`). `kind` nunca viaja; en una transferencia los campos son `fromAccountId` y `toAccountId`.
  */
 import { z } from "zod";
 import { normalizarNota } from "@/domain/movimientos/nota";
-import { Dinero, TitularSalida } from "./accounts";
+import { Dinero, TitularSalida, Version } from "./accounts";
 import { Grupo } from "./categories";
 import { PositiveMoney } from "./shared/money";
 
@@ -86,6 +89,77 @@ export type EntradaNuevoMovimiento = z.output<typeof NuevoMovimiento>;
 /** `Idempotency-Key` (A-4): un UUID. */
 export const ClaveIdempotencia = z.uuid();
 
+/** Nombre de la cabecera de idempotencia (A-4): una sola constante para la ruta, el registro y OpenAPI. */
+export const CABECERA_IDEMPOTENCIA = ["Idempotency", "Key"].join("-");
+/** La cabecera como esquema de `DefinicionRuta.headers` (la publica `openapi.json`). */
+export const CabecerasIdempotencia = z.object({
+  [CABECERA_IDEMPOTENCIA]: ClaveIdempotencia.meta({
+    description:
+      "UUID generado por el cliente; la misma clave y el mismo cuerpo devuelven el mismo movimiento.",
+  }),
+});
+
+// ───────────────────────────── E-30: editar ─────────────────────────────
+
+const Cambios = {
+  amount: PositiveMoney.optional(),
+  occurredOn: Fecha.optional(),
+  note: Nota.optional(),
+};
+const IdOpcional = z.uuid().optional();
+const SubcategoriaOCero = z.uuid().nullable().optional();
+
+/** Nivel 1 (antes del bloqueo): todos los campos editables de cualquier tipo, y al menos uno además de `version`. */
+export const EditarMovimiento = z
+  .strictObject({
+    version: Version,
+    ...Cambios,
+    accountId: IdOpcional,
+    fromAccountId: IdOpcional,
+    toAccountId: IdOpcional,
+    categoryId: IdOpcional,
+    subcategoryId: SubcategoriaOCero,
+  })
+  .refine(
+    (v) => Object.entries(v).some(([campo, valor]) => campo !== "version" && valor !== undefined),
+    {
+      error: "empty_patch",
+    },
+  );
+export type EntradaEditarMovimiento = z.output<typeof EditarMovimiento>;
+
+/** Nivel 2 (bajo el bloqueo), uno por tipo editable. Un campo de otro tipo es 400 (campo desconocido). */
+const EdicionIngreso = z.strictObject({ version: Version, ...Cambios, accountId: IdOpcional });
+const EdicionGastoOReembolso = z.strictObject({
+  version: Version,
+  ...Cambios,
+  accountId: IdOpcional,
+  categoryId: IdOpcional,
+  subcategoryId: SubcategoriaOCero,
+});
+const EdicionTransferencia = z.strictObject({
+  version: Version,
+  ...Cambios,
+  fromAccountId: IdOpcional,
+  toAccountId: IdOpcional,
+});
+
+export type TipoEditable = "income" | "expense" | "refund" | "transfer";
+export type EdicionDeTipo = z.output<
+  typeof EdicionIngreso | typeof EdicionGastoOReembolso | typeof EdicionTransferencia
+>;
+export function esquemaEdicionDe(kind: TipoEditable) {
+  switch (kind) {
+    case "income":
+      return EdicionIngreso;
+    case "expense":
+    case "refund":
+      return EdicionGastoOReembolso;
+    case "transfer":
+      return EdicionTransferencia;
+  }
+}
+
 // ───────────────────────────── salidas ─────────────────────────────
 
 const Referencia = z.strictObject({ id: z.uuid(), name: z.string() });
@@ -134,6 +208,21 @@ export const MovimientoCreado = z.strictObject({
   categoryAfter: CategoryAfter.optional(),
 });
 export type SalidaMovimientoCreado = z.output<typeof MovimientoCreado>;
+
+/**
+ * E-30 (F5-04b-D1): `categoryAfter` es la categoría RESULTANTE (siempre objeto, como en E-29 y E-31) y
+ * `previousCategoryAfter` la ANTERIOR, solo si la edición cambió `categoryId`. Ambos ausentes en ingreso y transferencia.
+ */
+export const MovimientoEditado = z.strictObject({
+  movement: Movimiento,
+  categoryAfter: CategoryAfter.optional(),
+  previousCategoryAfter: CategoryAfter.optional(),
+});
+export type SalidaMovimientoEditado = z.output<typeof MovimientoEditado>;
+
+/** E-31: el movimiento anulado y, en gasto y reembolso, `categoryAfter` (misma forma que E-29). */
+export const MovimientoAnulado = MovimientoCreado;
+export type SalidaMovimientoAnulado = SalidaMovimientoCreado;
 
 /** E-28. */
 export const EntryContext = z.strictObject({
