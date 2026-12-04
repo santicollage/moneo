@@ -940,11 +940,22 @@ describe("F5-04a referencias, fechas y archivados al crear (A-10, RN-06, RN-15, 
     expect(ok.status).toBe(201);
     expect((await cuerpo<CreadoJ>(ok)).categoryAfter?.period).toBe("2026-11");
     expect((await cuerpo<ContextoJ>(await contexto(m.ana.sesion, m.X))).today).toBe("2026-11-20");
-    // Y el primer minuto del mes en Bogotá (01-dic 00:00 = 05:00 UTC) ya es diciembre.
-    fijarReloj(() => new Date("2026-12-01T05:00:00.000Z"));
+    // Frontera de mes: 04:59 UTC del 1-dic es 23:59 del 30-nov en Bogotá → todavía noviembre.
+    fijarReloj(() => new Date("2026-12-01T04:59:00.000Z"));
     const dic = await crear(m.ana.sesion, m.X, gasto({ occurredOn: "2026-12-01" }));
-    expect(dic.status).toBe(201);
-    expect((await cuerpo<CreadoJ>(dic)).categoryAfter?.period).toBe("2026-12");
+    expect(dic.status).toBe(422);
+    expect(await cuerpo<ProblemaJ>(dic)).toMatchObject({
+      code: "date_out_of_range",
+      field: "occurredOn",
+    });
+    const nov = await crear(m.ana.sesion, m.X, gasto({ occurredOn: "2026-11-30" }));
+    expect(nov.status).toBe(201);
+    expect((await cuerpo<CreadoJ>(nov)).categoryAfter?.period).toBe("2026-11");
+    // Un minuto después (05:00 UTC) ya es diciembre en Bogotá.
+    fijarReloj(() => new Date("2026-12-01T05:00:00.000Z"));
+    const dic2 = await crear(m.ana.sesion, m.X, gasto({ occurredOn: "2026-12-01" }));
+    expect(dic2.status).toBe(201);
+    expect((await cuerpo<CreadoJ>(dic2)).categoryAfter?.period).toBe("2026-12");
   });
 
   it("RN-15 [c23] (I): con el reloj en 2026-11-20, la fecha 2026-11-21 → 422 date_out_of_range (la base la aceptaría: lo decide el servicio); 2026-11-20 → 201", async () => {
