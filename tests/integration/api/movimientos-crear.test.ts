@@ -645,7 +645,7 @@ describe("F5-04a crear gasto, ingreso y reembolso (UC-11, UC-12, RN-08, RN-09, R
     const dAntes = await todasLasD(NOVIEMBRE);
     const dCelularAntes = await dSql(m.X, celular, NOVIEMBRE);
     const tr = await crear(m.beto.sesion, m.X, {
-      kind: "transfer",
+      kind: "transfer" as const,
       amount: "410000.00",
       fromAccountId: m.cuentas.bancoBeto,
       toAccountId: tarjeta,
@@ -676,7 +676,7 @@ describe("F5-04a transferencias (UC-13, RN-10, M-20, D1 de F5-02)", () => {
     const j = await cuerpo<CreadoJ>(res);
     expect(j).not.toHaveProperty("categoryAfter");
     expect(j.movement).toMatchObject({
-      kind: "transfer",
+      kind: "transfer" as const,
       amount: "300.00",
       account: { id: m.cuentas.nequiAna, name: "Nequi Ana" },
       toAccount: { id: m.cuentas.bancoBeto, name: "Bancolombia Beto" },
@@ -792,7 +792,7 @@ describe("F5-04a transferencias (UC-13, RN-10, M-20, D1 de F5-02)", () => {
         },
       });
     const entrada = {
-      kind: "transfer",
+      kind: "transfer" as const,
       amount: 30000n as never,
       fromAccountId: m.cuentas.nequiAna,
       toAccountId: m.cuentas.bancoBeto,
@@ -1219,7 +1219,7 @@ describe("F5-04a idempotencia (A-4, CT-04, M-11, §4)", () => {
       actor,
       clave,
       {
-        kind: "expense",
+        kind: "expense" as const,
         amount: 20000n as never,
         accountId: m.cuentas.nequiAna,
         categoryId: m.categorias.mercado,

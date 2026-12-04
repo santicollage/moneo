@@ -1,4 +1,9 @@
-/** STUB de F5-04a (commit de pruebas en rojo). */
+/**
+ * Referencias de un movimiento nuevo (A-10, RN-08, UC-18, F5-04a). TypeScript puro: decide sobre una
+ * «foto» de las cuentas y la categoría que el repositorio leyó bajo el bloqueo del espacio, para poder
+ * reutilizarlo en el generador de F5-04c. Una referencia inexistente, de otro espacio, archivada o (una
+ * cuenta) borrada es lo mismo: no sirve, y el servicio responde con el mismo cuerpo en los tres casos.
+ */
 import type { TipoMovimientoNuevo } from "./reglas";
 
 export type CampoReferencia =
@@ -22,9 +27,27 @@ export type EntradaReferencias = {
   readonly subcategoryId: string | null;
 };
 
-export const primeraReferenciaInvalida: (
+const cuentaValida = (f: FotoReferencias, id: string): boolean => {
+  const c = f.cuentas.get(id);
+  return c !== undefined && !c.archived;
+};
+
+/**
+ * La primera referencia que no sirve, en el orden de la tabla de comportamiento: cuenta (o cuenta de origen),
+ * cuenta de destino, categoría y subcategoría. Que la subcategoría no sea de esa categoría es el mismo
+ * campo (`subcategoryId`) y el mismo cuerpo que una subcategoría inexistente o archivada.
+ */
+export function primeraReferenciaInvalida(
   e: EntradaReferencias,
   f: FotoReferencias,
-) => CampoReferencia | null = () => {
-  throw new Error("no implementado (F5-04a)");
-};
+): CampoReferencia | null {
+  const origen: CampoReferencia = e.kind === "transfer" ? "fromAccountId" : "accountId";
+  if (!cuentaValida(f, e.accountId)) return origen;
+  if (e.counterAccountId !== null && !cuentaValida(f, e.counterAccountId)) return "toAccountId";
+  if (e.categoryId !== null && (f.categoria === null || f.categoria.archived)) return "categoryId";
+  if (e.subcategoryId !== null) {
+    const sub = f.categoria?.subcategorias.get(e.subcategoryId);
+    if (sub === undefined || sub.archived) return "subcategoryId";
+  }
+  return null;
+}
