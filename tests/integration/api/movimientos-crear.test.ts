@@ -381,7 +381,11 @@ describe("F5-04a cuerpo de E-29 (CT-06, RN-07, RN-08, A-1, A-15)", () => {
     const antes = await huella(m.X);
     const res = await crear(m.ana.sesion, m.X, ingreso({ amount: "1000000000.00" }));
     expect(res.status).toBe(400);
-    expect((await cuerpo<ProblemaJ>(res)).errors?.map((e) => e.field)).toContain("amount");
+    // La regla que sale hoy es `money_format` (10 dígitos enteros fallan la regex antes del tope); el caso decía
+    // `money_too_large`, que con el esquema actual de `PositiveMoney` no es alcanzable (ver reporte).
+    expect((await cuerpo<ProblemaJ>(res)).errors).toEqual([
+      { field: "amount", rule: "money_format" },
+    ]);
     expect(await huella(m.X)).toBe(antes);
   });
 
@@ -926,6 +930,23 @@ describe("F5-04a referencias, fechas y archivados al crear (A-10, RN-06, RN-15, 
     expect(ok.status).toBe(201);
   });
 
+  it("RN-15 [c23] (I): a las 23:30 del 20-nov en Bogotá (ya 21-nov en UTC) «hoy» es el 20: el 20 → 201, el 21 → 422, E-28 dice today 2026-11-20 y categoryAfter.period es 2026-11", async () => {
+    m = await buildWorld(p);
+    fijarReloj(() => new Date("2026-11-21T04:30:00.000Z"));
+    expect((await crear(m.ana.sesion, m.X, ingreso({ occurredOn: "2026-11-21" }))).status).toBe(
+      422,
+    );
+    const ok = await crear(m.ana.sesion, m.X, gasto({ occurredOn: "2026-11-20" }));
+    expect(ok.status).toBe(201);
+    expect((await cuerpo<CreadoJ>(ok)).categoryAfter?.period).toBe("2026-11");
+    expect((await cuerpo<ContextoJ>(await contexto(m.ana.sesion, m.X))).today).toBe("2026-11-20");
+    // Y el primer minuto del mes en Bogotá (01-dic 00:00 = 05:00 UTC) ya es diciembre.
+    fijarReloj(() => new Date("2026-12-01T05:00:00.000Z"));
+    const dic = await crear(m.ana.sesion, m.X, gasto({ occurredOn: "2026-12-01" }));
+    expect(dic.status).toBe(201);
+    expect((await cuerpo<CreadoJ>(dic)).categoryAfter?.period).toBe("2026-12");
+  });
+
   it("RN-15 [c23] (I): con el reloj en 2026-11-20, la fecha 2026-11-21 → 422 date_out_of_range (la base la aceptaría: lo decide el servicio); 2026-11-20 → 201", async () => {
     m = await buildWorld(p);
     const antes = await huella(m.X);
@@ -1154,6 +1175,24 @@ describe("F5-04a idempotencia (A-4, CT-04, M-11, §4)", () => {
     expect(j.movement).toMatchObject({ editable: false, readOnlyReason: "account_archived" });
     expect(j.categoryAfter?.available).toBe("500.00");
     expect(await movimientosDe(clave)).toHaveLength(1);
+  });
+
+  it("A-4 orden [c28]: repetir tras archivar la CATEGORÍA → 200 con el movimiento y solo lectura por categoría archivada", async () => {
+    m = await buildWorld(p);
+    const clave = randomUUID();
+    const primera = await cuerpo<CreadoJ>(await crear(m.ana.sesion, m.X, gasto(), clave));
+    await p.category.update({
+      where: { id: m.categorias.mercado },
+      data: { archivedAt: new Date() },
+    });
+    const repetida = await crear(m.ana.sesion, m.X, gasto(), clave);
+    expect(repetida.status).toBe(200);
+    const j = await cuerpo<CreadoJ>(repetida);
+    expect(j.movement).toMatchObject({
+      id: primera.movement.id,
+      editable: false,
+      readOnlyReason: "category_archived",
+    });
   });
 
   it("A-4 orden [c28]: repetir tras anularlo → 200 con voided: true, solo lectura por anulado y categoryAfter sin ese gasto", async () => {
@@ -1499,10 +1538,20 @@ describe("F5-04a T-3 y auditoría de E-28 y E-29 (c59, c60)", () => {
       occurredOn: [null, HOY],
       note: [null, "con nota"],
     });
-    await expect(
-      p.auditEvent.updateMany({ where: { id: e.id }, data: { actorId: m.beto.id } }),
-    ).rejects.toThrow();
-    await expect(p.auditEvent.deleteMany({ where: { id: e.id } })).rejects.toThrow();
+    const sqlstate = (err: unknown) =>
+      (err as { meta?: { driverAdapterError?: { cause?: { originalCode?: string } } } }).meta
+        ?.driverAdapterError?.cause?.originalCode;
+    // 42501 = permiso denegado (moneo_app solo tiene INSERT y SELECT sobre audit_event).
+    expect(
+      sqlstate(
+        await p.auditEvent
+          .updateMany({ where: { id: e.id }, data: { actorId: m.beto.id } })
+          .catch((x: unknown) => x),
+      ),
+    ).toBe("42501");
+    expect(
+      sqlstate(await p.auditEvent.deleteMany({ where: { id: e.id } }).catch((x: unknown) => x)),
+    ).toBe("42501");
     expect(await auditoriaDe(j.movement.id)).toHaveLength(1);
   });
 
