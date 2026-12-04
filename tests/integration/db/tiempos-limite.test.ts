@@ -2,16 +2,21 @@
  * F4-03d · Los tiempos límite del rol `moneo_app` (M-4, R44) están puestos Y funcionan.
  * No usa el mundo de prueba: los bloqueos son advisory (no hacen falta filas) y nada se escribe.
  * La prueba contra el pooler real (6543) y el proceso cortado son manuales: tests/pooler-real.
+ *
+ * R79: los tiempos se miden en la base (`pg_stat_activity`, `clock_timestamp()`), no con relojes de
+ * Node, y se espera por sondeo con plazo, nunca con sueños de duración fija.
  */
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { CODIGOS_TIEMPO, TIEMPOS_ROL } from "@/server/shared/db/tiempos";
+import { hasta } from "../api/_carrera";
 import { conexiones } from "./_conexion";
 
 const { app, dueno } = conexiones();
 const s = (ms: number) => `${ms / 1000}s`;
-const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const codigo = (e: unknown) => (e as { code?: string }).code ?? String(e);
+const SONDEO_MS = 100;
+const dormirSondeo = () => new Promise((r) => setTimeout(r, SONDEO_MS));
 
 describe("F4-03d tiempos del rol", () => {
   it("el rol tiene exactamente los tres tiempos del catálogo", async () => {
@@ -41,50 +46,119 @@ describe("F4-03d tiempos del rol", () => {
     });
   });
 
-  it("lock_timeout vence en ≈ 5 s con 55P03, e idle_in_transaction cierra la conexión a los 10 s", async () => {
+  it("M-4 lock_timeout: la espera por un bloqueo vence a los 5 s con 55P03 (medido en la base)", async () => {
     const a = await app.connect();
     const b = await app.connect();
-    // `a` (espera con su BEGIN) y `b` (transacción abortada tras el 55P03) también quedan "idle in
-    // transaction": el rol las mata a los 10 s, igual que a `inactiva`. Es lo esperado; sin listener,
-    // Node lo trataría como excepción no capturada.
+    // `a` (con su BEGIN) y `b` (transacción abortada tras el 55P03) quedan "idle in transaction": el rol
+    // las mata a los 10 s. Es lo esperado; sin listener, Node lo trataría como excepción no capturada.
     a.on("error", () => undefined);
     b.on("error", () => undefined);
-    // Cliente propio: el pool del arnés tiene max 2 y una tercera connect() esperaría para siempre.
-    // `conexiones()` ya comprobó que TEST_APP_DATABASE_URL es local.
-    const inactiva = new pg.Client({ connectionString: process.env.TEST_APP_DATABASE_URL });
-    await inactiva.connect();
-    const eventos: string[] = [];
-    inactiva.on("error", (e) => eventos.push(codigo(e)));
     try {
       await a.query("BEGIN");
       await a.query("SELECT pg_advisory_xact_lock(4303)");
       await b.query("BEGIN");
-      await inactiva.query("BEGIN");
-      await inactiva.query("SELECT 1");
+      const pidB = (await b.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
 
-      const t0 = Date.now();
+      const ini = performance.now();
       const espera = await b.query("SELECT pg_advisory_xact_lock(4303)").then(
         () => "obtenido",
         (e: unknown) => codigo(e),
       );
-      const ms = Date.now() - t0;
       expect(espera).toBe(CODIGOS_TIEMPO.lockNoDisponible);
-      expect(ms).toBeGreaterThanOrEqual(TIEMPOS_ROL.lockTimeoutMs - 500);
-      expect(ms).toBeLessThan(TIEMPOS_ROL.lockTimeoutMs + 2_000);
 
-      // Completa los 10 s de silencio de `inactiva` (ya pasaron ≈ 5 s mientras b esperaba).
-      await dormir(TIEMPOS_ROL.idleInTransactionMs - ms + 1_500);
-      const resultado = await inactiva.query("SELECT 1").then(
-        () => "viva",
-        (e: unknown) => codigo(e),
+      // `state_change` es el fin de la sentencia que esperó el bloqueo; `query_start`, su inicio.
+      const r = await dueno.query<{ ms: number; state: string }>(
+        `SELECT (EXTRACT(EPOCH FROM state_change - query_start) * 1000)::int AS ms, state
+           FROM pg_stat_activity WHERE pid = $1`,
+        [pidB],
       );
-      expect(resultado).not.toBe("viva");
-      expect([...eventos, resultado]).toContain(CODIGOS_TIEMPO.inactivoEnTransaccion);
+      expect(r.rows).toHaveLength(1);
+      expect(r.rows[0]!.state).toBe("idle in transaction (aborted)");
+      const ms = r.rows[0]!.ms;
+      // Diagnóstico de R79: quitar cuando se cierre R79
+      console.log(
+        "R79",
+        JSON.stringify({
+          prueba: "M-4",
+          pid: pidB,
+          msBase: ms,
+          msCliente: Math.round(performance.now() - ini),
+        }),
+      );
+      expect(ms).toBeGreaterThanOrEqual(TIEMPOS_ROL.lockTimeoutMs);
+      expect(ms).toBeLessThan(TIEMPOS_ROL.lockTimeoutMs + 1_000);
     } finally {
       await a.query("ROLLBACK").catch(() => undefined);
       await b.query("ROLLBACK").catch(() => undefined);
       a.release();
       b.release(true);
+    }
+  });
+
+  it("R44 idle_in_transaction: la base cierra la conexión inactiva a los 10 s con 25P03 (medido en la base)", async () => {
+    // Cliente propio: el pool del arnés tiene max 2. `conexiones()` ya comprobó que la URL es local.
+    const inactiva = new pg.Client({ connectionString: process.env.TEST_APP_DATABASE_URL });
+    // El listener resuelve con el código que la base mandó (FATAL 25P03) cuando el cliente lo procesa.
+    const fatal = new Promise<string>((resolver) => {
+      inactiva.on("error", (e) => resolver(codigo(e)));
+    });
+    await inactiva.connect();
+    try {
+      await inactiva.query("BEGIN");
+      await inactiva.query("SELECT 1");
+      const pid = (await inactiva.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!
+        .pid;
+
+      // `state_change` queda en el fin de la última sentencia de `inactiva`; a partir de ahí corren los 10 s.
+      const ini = await dueno.query<{ state: string; desde: string }>(
+        `SELECT state, state_change::text AS desde FROM pg_stat_activity WHERE pid = $1`,
+        [pid],
+      );
+      expect(ini.rows).toHaveLength(1);
+      expect(ini.rows[0]!.state).toBe("idle in transaction");
+      const desde = ini.rows[0]!.desde;
+
+      // Sondeo con plazo: la duración es la de la base (clock_timestamp() del primer sondeo sin sesión
+      // menos state_change), sin relojes de Node.
+      let ms: number | null = null;
+      const iniCliente = performance.now();
+      await hasta(async () => {
+        const r = await dueno.query<{ ms: number; vive: boolean }>(
+          `SELECT (EXTRACT(EPOCH FROM clock_timestamp() - $2::timestamptz) * 1000)::int AS ms,
+                  EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1) AS vive`,
+          [pid, desde],
+        );
+        if (r.rows[0]!.vive) {
+          await dormirSondeo();
+          return false;
+        }
+        ms = r.rows[0]!.ms;
+        return true;
+      }, TIEMPOS_ROL.idleInTransactionMs + 3_000).catch(() => {
+        throw new Error("la base no cerró la conexión inactiva dentro del plazo (R44)");
+      });
+      // Diagnóstico de R79: quitar cuando se cierre R79
+      console.log(
+        "R79",
+        JSON.stringify({
+          prueba: "R44",
+          pid,
+          msBase: ms,
+          msCliente: Math.round(performance.now() - iniCliente),
+        }),
+      );
+      expect(ms).not.toBeNull();
+      expect(ms!).toBeGreaterThanOrEqual(TIEMPOS_ROL.idleInTransactionMs);
+      expect(ms!).toBeLessThan(TIEMPOS_ROL.idleInTransactionMs + 1_000);
+
+      // El cliente se entera del FATAL con su propio ritmo: se espera el evento con un tope, no un sueño.
+      const recibido = await Promise.race([
+        fatal,
+        new Promise<string>((r) => setTimeout(() => r("sin-evento"), 3_000)),
+      ]);
+      expect(recibido).toBe(CODIGOS_TIEMPO.inactivoEnTransaccion);
+      await expect(inactiva.query("SELECT 1")).rejects.toBeDefined();
+    } finally {
       await inactiva.end().catch(() => undefined);
     }
   });
