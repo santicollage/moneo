@@ -8,8 +8,8 @@
  *   caracteres de control (un `\u0000` pasaría Zod y Postgres lo rechazaría con un 500).
  * - Una transferencia con la misma cuenta de origen y destino es 400 `same_account` (regla entre campos del
  *   cuerpo: no necesita la base).
- * - Salida: `categoryAfter = { categoryId, period, available }` solo en gasto y reembolso, SIN `status`
- *   (EN-28.3: lo agrega F5-05).
+ * - Salida: `categoryAfter = { categoryId, period, available }` solo en gasto y reembolso, más `status` (RN-19, F5-05a: el mismo
+ *   enum de E-41).
  * - E-26 (F5-04c, A-6, EN-28.6): la consulta es `ConsultaMovimientos` (un campo por parámetro; `kind` es un arreglo: se REPITE
  *   en la URL) y la salida `ListaMovimientos`. Un parámetro desconocido o repetido (salvo `kind`) y `from > to` son 400.
  * - E-30 (F5-04b, EN-28.5) valida en DOS niveles: `EditarMovimiento` (permisivo, antes del bloqueo: forma y al
@@ -20,6 +20,7 @@ import { z } from "zod";
 import { normalizarNota } from "@/domain/movimientos/nota";
 import { Dinero, TitularSalida, Version } from "./accounts";
 import { Grupo } from "./categories";
+import { EstadoCategoria } from "./plan";
 import { PositiveMoney } from "./shared/money";
 
 export const Nota = z
@@ -203,6 +204,7 @@ export const CategoryAfter = z.strictObject({
   categoryId: z.uuid(),
   period: z.string().regex(/^\d{4}-\d{2}$/),
   available: Dinero,
+  status: EstadoCategoria,
 });
 export type SalidaCategoryAfter = z.output<typeof CategoryAfter>;
 

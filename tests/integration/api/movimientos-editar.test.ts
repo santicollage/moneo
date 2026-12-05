@@ -108,7 +108,7 @@ type MovJ = {
   readOnlyReason?: string;
   version: number;
 };
-type CategoryAfterJ = { categoryId: string; period: string; available: string };
+type CategoryAfterJ = { categoryId: string; period: string; available: string; status: string };
 type SalidaJ = {
   movement: MovJ;
   categoryAfter?: CategoryAfterJ;
@@ -442,11 +442,12 @@ describe("F5-04b E-30 editar: efectos en saldos, D y auditoría (c33–c36)", ()
     expect(await saldoSql(m.cuentas.nequiAna)).toBe(saldoAntes + centavos(50));
     const dDespues = await dSql(m.categorias.mercado, NOVIEMBRE);
     expect(dDespues).toBe(dAntes + centavos(50));
-    // categoryAfter: la categoría resultante, sin `status` (EN-28.3), leída DESPUÉS de escribir.
+    // categoryAfter: la categoría resultante, con su `status` (RN-19: A 1.000, G 150 → normal), leída DESPUÉS de escribir.
     expect(j.categoryAfter).toEqual({
       categoryId: m.categorias.mercado,
       period: "2026-11",
       available: texto(dDespues),
+      status: "normal",
     });
     expect(j).not.toHaveProperty("previousCategoryAfter");
     const f = await fila(g.id);
@@ -520,11 +521,13 @@ describe("F5-04b E-30 editar: efectos en saldos, D y auditoría (c33–c36)", ()
       categoryId: m.categorias.gatos,
       period: "2026-11",
       available: texto(gatosDespues),
+      status: "normal",
     });
     expect(j.previousCategoryAfter).toEqual({
       categoryId: m.categorias.mercado,
       period: "2026-11",
       available: texto(mercadoDespues),
+      status: "normal",
     });
     expect(j.movement.category).toMatchObject({ id: m.categorias.gatos });
     expect((await auditoriaDe(g.id))[1]!.changes).toEqual({
@@ -967,6 +970,7 @@ describe("F5-04b E-30 editar: A-3, sin cambio y anulado (c41, c44)", () => {
       categoryId: m.categorias.mercado,
       period: "2026-11",
       available: texto(esperada),
+      status: "normal",
     });
     expect(await auditoriaDe(g.id)).toHaveLength(1);
   });
@@ -1253,6 +1257,7 @@ describe("F5-04b E-31 anular (c45–c49)", () => {
       categoryId: m.categorias.mercado,
       period: "2026-11",
       available: texto(dPrevia),
+      status: "normal",
     });
     // Sigue en la tabla (no se borra) y se lee por E-27.
     const f = await fila(g.id);
