@@ -1050,7 +1050,15 @@ describe("F5-04a idempotencia (A-4, CT-04, M-11, §4)", () => {
         { params: Promise.resolve({ spaceId: m.X }) },
       );
     // El plazo de la espera (3 s, menor que el lock_timeout de 5 s) lo pone `carrera()`; aquí no se mide tiempo.
-    const [a, b] = await carrera(p, m, [pedir(), pedir()], { p0: m.ana.sesion, p1: m.ana.sesion });
+    // R83: las conexiones de las rutas se abren ANTES de tomar el bloqueo, para que los 2 s midan solo la espera.
+    const calentar = () => Promise.all([contexto(m.ana.sesion, m.X), contexto(m.ana.sesion, m.X)]);
+    const [a, b] = await carrera(
+      p,
+      m,
+      [pedir(), pedir()],
+      { p0: m.ana.sesion, p1: m.ana.sesion },
+      calentar,
+    );
     expect([a!.status, b!.status].sort()).toEqual([200, 201]);
     const repetida = [a!, b!].find((r) => r.status === 200)!;
     const nueva = [a!, b!].find((r) => r.status === 201)!;
