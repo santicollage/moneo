@@ -133,7 +133,7 @@ describe("D-a [c18] · una sola definición de D(c, p), ampliada a todas las cat
     const buena =
       "SELECT (SELECT SUM(a.amount_cents) FROM allocation a WHERE a.period <= x) - (SELECT SUM(m.amount_cents) FROM movement m WHERE m.voided_at IS NULL AND EXISTS (SELECT 1)) )::bigint";
     expect(esUnaBuenaDefinicionDeD(buena)).toEqual([]);
-    expect(esUnaBuenaDefinicionDeD(buena.replace("EXISTS", "NOT_EXISTS_"))).toContain("sin EXISTS");
+    expect(esUnaBuenaDefinicionDeD(buena.replace("EXISTS", "NOPE"))).toContain("sin EXISTS");
     expect(esUnaBuenaDefinicionDeD(buena + " JOIN account")).toContain("con JOIN");
     expect(esUnaBuenaDefinicionDeD(buena.replace("::bigint", ""))).toContain("sin ::bigint");
     expect(esUnaBuenaDefinicionDeD(buena.replace("period <=", "period <"))).toContain(

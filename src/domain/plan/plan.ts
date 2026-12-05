@@ -1,18 +1,36 @@
-/** El plan de un periodo en el dominio (D-c de F5-05a). STUB del commit de pruebas en rojo. */
-import type { EstadoCategoria } from "./estado";
+/**
+ * El plan de un periodo en el dominio (D-c de F5-05a, RN-03, RN-04, RN-19, EN-12). TypeScript puro.
+ *
+ * Dos piezas:
+ *   - `armarGrupos`: de las cifras de cada categoría (A, G, D del periodo) saca el arrastre, los fondos, el estado, qué
+ *     categorías se ven (D7a, D7b), los 4 grupos en su orden (D7c), las sumas por grupo y `overspentCount` (D7e). Lo usa
+ *     E-41 con las cifras que lee del SQL.
+ *   - `planDelPeriodo`: la gemela. Calcula esas cifras POR SU CUENTA desde las filas crudas (asignaciones, movimientos,
+ *     cuentas, categorías), sobre `disponible` y `agregados`. No sabe nada de SQL ni de `src/server`: si lo supiera, el
+ *     diferencial contra E-41 sería una tautología.
+ * Todo es `bigint` en centavos y las fechas son texto ISO (`YYYY-MM-DD`), que ordena igual que el calendario.
+ */
+import { agregados, type MovimientoSaldo } from "../cuentas/saldo";
+import { disponible, primerDiaDelMesSiguiente, type MovimientoDominio } from "./disponible";
+import { estadoCategoria, type EstadoCategoria } from "./estado";
 
 export const GRUPOS = ["needs", "wants", "savings", "investment"] as const;
 export type GrupoCategoria = (typeof GRUPOS)[number];
 
+/** Lo que el plan necesita saber de una categoría en un periodo; A, G y D ya calculados. */
 export type CifrasCategoria = {
   readonly id: string;
   readonly name: string;
   readonly nameKey: string;
   readonly group: GrupoCategoria;
   readonly archived: boolean;
+  /** A(c, p). */
   readonly allocated: bigint;
+  /** G(c, p). */
   readonly spent: bigint;
+  /** D(c, p). */
   readonly available: bigint;
+  /** `version` de la celda (c, p); `null` si no hay celda. */
   readonly allocationVersion: number | null;
 };
 
@@ -39,14 +57,66 @@ export type GrupoPlan = {
 
 export type GruposArmados = {
   readonly grupos: readonly GrupoPlan[];
+  /** Categorías VISIBLES con estado `overspent` (D7e): también las archivadas visibles. */
   readonly overspentCount: number;
-  /** Σ D de TODAS las categorías (también las archivadas que no se muestran). */
+  /** Σ D de TODAS las categorías del espacio, también las archivadas que no se muestran (P-3). */
   readonly sumaDisponibles: bigint;
 };
 
+/** RN-04: D(p) = D(p − 1) + A(p) − G(p), así que el arrastre es D(p) − A(p) + G(p). */
+export function arrastreDe(c: Pick<CifrasCategoria, "allocated" | "spent" | "available">): bigint {
+  return c.available - c.allocated + c.spent;
+}
+
+/** RN-19 con las cifras de un periodo: la misma función para E-41 y para el `status` de `categoryAfter`. */
+export function estadoDeCifras(
+  c: Pick<CifrasCategoria, "allocated" | "spent" | "available">,
+): EstadoCategoria {
+  return estadoCategoria({ carryover: arrastreDe(c), allocated: c.allocated, spent: c.spent });
+}
+
+/** EN-12: una activa se ve siempre (D7a); una archivada solo si en ese periodo A, G o D son distintos de 0 (D7b). */
+function esVisible(c: CifrasCategoria): boolean {
+  return !c.archived || c.allocated !== 0n || c.spent !== 0n || c.available !== 0n;
+}
+
 export function armarGrupos(cifras: readonly CifrasCategoria[]): GruposArmados {
-  void cifras;
-  throw new Error("F5-05a: armarGrupos pendiente");
+  let sumaDisponibles = 0n;
+  let overspentCount = 0;
+  const porGrupo = new Map<GrupoCategoria, CategoriaPlan[]>(GRUPOS.map((g) => [g, []]));
+  const ordenadas = [...cifras].sort((a, b) =>
+    a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0,
+  );
+  for (const c of ordenadas) {
+    sumaDisponibles += c.available;
+    if (!esVisible(c)) continue;
+    const carryover = arrastreDe(c);
+    const status = estadoDeCifras(c);
+    if (status === "overspent") overspentCount += 1;
+    porGrupo.get(c.group)?.push({
+      id: c.id,
+      name: c.name,
+      archived: c.archived,
+      carryover,
+      allocated: c.allocated,
+      spent: c.spent,
+      available: c.available,
+      funds: carryover + c.allocated,
+      status,
+      allocationVersion: c.allocationVersion,
+    });
+  }
+  const grupos = GRUPOS.map((group): GrupoPlan => {
+    const categories = porGrupo.get(group) ?? [];
+    return {
+      group,
+      allocated: categories.reduce((s, c) => s + c.allocated, 0n),
+      spent: categories.reduce((s, c) => s + c.spent, 0n),
+      available: categories.reduce((s, c) => s + c.available, 0n),
+      categories,
+    };
+  });
+  return { grupos, overspentCount, sumaDisponibles };
 }
 
 export type EntradaPlan = {
@@ -84,11 +154,62 @@ export type EntradaPlan = {
 };
 
 export type PlanDominio = GruposArmados & {
-  /** PA global: E − Σ todas las asignaciones. */
+  /** PA global (RN-03): E − Σ de TODAS las asignaciones, sea cual sea el periodo consultado. */
   readonly porAsignar: bigint;
 };
 
+/**
+ * El plan del `periodo` (`YYYY-MM-01`) calculado desde las filas crudas. A(c, p) es la celda de ese mes; G(c, p) son los
+ * gastos − reembolsos del mes (sin anulados ni de cuentas borradas, la cuenta o la contracuenta); D sale de `disponible`.
+ */
 export function planDelPeriodo(entrada: EntradaPlan, periodo: string): PlanDominio {
-  void [entrada, periodo];
-  throw new Error("F5-05a: planDelPeriodo pendiente");
+  const borradas = new Set(entrada.cuentas.filter((c) => c.deleted).map((c) => c.id));
+  const limite = primerDiaDelMesSiguiente(periodo);
+  const cifras: CifrasCategoria[] = entrada.categorias.map((cat) => {
+    const celdas = entrada.asignaciones.filter((a) => a.categoryId === cat.id);
+    const movimientos: MovimientoDominio[] = entrada.movimientos
+      .filter((m) => m.categoryId === cat.id)
+      .map((m) => ({
+        kind: m.kind,
+        amountCents: m.amountCents,
+        occurredOn: m.occurredOn,
+        voided: m.voided,
+        cuentaBorrada: borradas.has(m.accountId),
+        contraCuentaBorrada: m.counterAccountId !== null && borradas.has(m.counterAccountId),
+      }));
+    const celda = celdas.find((a) => a.periodo === periodo);
+    let gastado = 0n;
+    for (const m of movimientos) {
+      if (m.voided || m.cuentaBorrada || m.contraCuentaBorrada) continue;
+      if (m.occurredOn < periodo || m.occurredOn >= limite) continue;
+      if (m.kind === "expense") gastado += m.amountCents;
+      else if (m.kind === "refund") gastado -= m.amountCents;
+    }
+    return {
+      id: cat.id,
+      name: cat.name,
+      nameKey: cat.nameKey,
+      group: cat.group,
+      archived: cat.archived,
+      allocated: celda?.centavos ?? 0n,
+      spent: gastado,
+      available: disponible(
+        celdas.map((a) => ({ periodo: a.periodo, centavos: a.centavos })),
+        movimientos,
+        periodo,
+      ),
+      allocationVersion: celda?.version ?? null,
+    };
+  });
+  const paraSaldos: MovimientoSaldo[] = entrada.movimientos.map((m) => ({
+    kind: m.kind,
+    direction: m.direction,
+    amountCents: m.amountCents,
+    accountId: m.accountId,
+    counterAccountId: m.counterAccountId,
+    voided: m.voided,
+  }));
+  const { entradaCents } = agregados(entrada.cuentas, paraSaldos);
+  const asignado = entrada.asignaciones.reduce((s, a) => s + a.centavos, 0n);
+  return { porAsignar: entradaCents - asignado, ...armarGrupos(cifras) };
 }

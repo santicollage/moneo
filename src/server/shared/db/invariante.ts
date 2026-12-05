@@ -3,7 +3,7 @@
  *
  *   Σ saldos de las cuentas NO borradas (por patas, con UNION ALL) = E − Σ (gastos − reembolsos)
  *
- * con movimientos no anulados. Como PA + ΣD = E − ΣG para todo plan, esto ES RN-05.1 sin depender
+ * con movimientos no anulados (E es `sqlEntrada`, una sola definición con el plan, D-b de F5-05a). Como PA + ΣD = E − ΣG para todo plan, esto ES RN-05.1 sin depender
  * de las asignaciones. Las dos orillas se calculan por separado a propósito: los saldos suman las
  * dos patas de cada transferencia; E suma aperturas + ingresos + ajustes con signo. Si una pata cae
  * en una cuenta borrada, o alguien tocó un dato fuera de la API, no cuadran y la transacción se
@@ -13,6 +13,7 @@
  * la propia consulta bloqueara todas las escrituras, sería en producción. Se revisa en G6.
  * Nada de esto se registra: ni montos ni ids salen en el error.
  */
+import { sqlEntrada } from "./entrada";
 import type { Tx } from "./locks";
 
 /** Se lee del entorno en cada llamada: las pruebas lo encienden y apagan sin recargar la configuración. */
@@ -58,10 +59,7 @@ export async function sumasDelInvariante(tx: Tx, spaceId: string): Promise<Sumas
     SELECT
       (COALESCE((SELECT SUM(opening_balance_cents) FROM cuentas), 0)
        + COALESCE((SELECT SUM(efecto) FROM patas WHERE cuenta IN (SELECT id FROM cuentas)), 0))::bigint AS suma_saldos,
-      (COALESCE((SELECT SUM(opening_balance_cents) FROM cuentas), 0)
-       + COALESCE((SELECT SUM(amount_cents) FROM vivos WHERE kind = 'income'), 0)
-       + COALESCE((SELECT SUM(CASE WHEN direction = 'outflow' THEN -amount_cents ELSE amount_cents END)
-                     FROM vivos WHERE kind IN ('balance_adjustment', 'closing_adjustment')), 0)
+      (${sqlEntrada(spaceId)}
        - COALESCE((SELECT SUM(CASE WHEN kind = 'expense' THEN amount_cents
                                     WHEN kind = 'refund' THEN -amount_cents ELSE 0 END) FROM vivos), 0))::bigint AS esperado`;
   const f = filas[0];

@@ -5,7 +5,7 @@
  * Recibe `actor` (nunca la petición ni la sesión). «Hoy» y el periodo actual salen del reloj de la app ANTES
  * de abrir la transacción (EN-6, EN-27). La escritura va con `withSpaceLock` y, bajo el bloqueo y en este
  * orden: clave de idempotencia → referencias (A-10) → subcategoría de esa categoría → fechas (RN-06, M-20)
- * → insertar con su auditoría → `categoryAfter` con `disponibleCategoria` dentro de la MISMA transacción,
+ * → insertar con su auditoría → `categoryAfter` (D y `status` de `leerCifrasDelPlan`) dentro de la MISMA transacción,
  * después de insertar (A-13). Las reglas viven en `src/domain/movimientos`; aquí solo se traducen a códigos
  * del catálogo. Nada de esto registra montos ni nombres: los errores llevan código y, a lo sumo, un campo.
  *
@@ -50,7 +50,8 @@ import {
 } from "@/contracts/movements";
 import type { EntradaSoloVersion } from "@/contracts/accounts";
 import { formatCents } from "@/contracts/shared/money";
-import { disponibleCategoria } from "../plan/plan.repo";
+import { estadoDeCifras } from "@/domain/plan/plan";
+import { leerCifrasDelPlan } from "../plan/plan.repo";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
 import { codificarCursor } from "../shared/http/cursor";
@@ -159,12 +160,26 @@ async function categoryAfter(
   periodoActual: { mes: string; primerDia: string },
 ): Promise<SalidaCategoryAfter | undefined> {
   if ((f.kind !== "expense" && f.kind !== "refund") || f.category === null) return undefined;
-  const disponible = await disponibleCategoria(tx, spaceId, f.category.id, periodoActual.primerDia);
+  return categoryAfterDe(tx, spaceId, f.category.id, periodoActual);
+}
+
+/**
+ * `categoryAfter` de una categoría en el periodo ACTUAL: D y `status` salen de las MISMAS cifras que E-41
+ * (`leerCifrasDelPlan` filtrada por la categoría, en esta transacción) y del mismo `estadoDeCifras` del dominio (RN-19).
+ */
+async function categoryAfterDe(
+  tx: Tx,
+  spaceId: string,
+  categoryId: string,
+  periodoActual: { mes: string; primerDia: string },
+): Promise<SalidaCategoryAfter> {
+  const [cifras] = await leerCifrasDelPlan(tx, spaceId, periodoActual.primerDia, categoryId);
+  if (!cifras) throw new Error("categoryAfter de una categoría sin cifras");
   return {
-    categoryId: f.category.id,
+    categoryId,
     period: periodoActual.mes,
-    available: formatCents(disponible),
-    status: "normal", // STUB del commit en rojo (F5-05a)
+    available: formatCents(cifras.available),
+    status: estadoDeCifras(cifras),
   };
 }
 
@@ -442,14 +457,7 @@ async function respuestaEditada(
   const previa =
     categoriaAnteriorId === undefined
       ? undefined
-      : {
-          categoryId: categoriaAnteriorId,
-          period: periodoActual.mes,
-          available: formatCents(
-            await disponibleCategoria(tx, spaceId, categoriaAnteriorId, periodoActual.primerDia),
-          ),
-          status: "normal" as const, // STUB del commit en rojo (F5-05a)
-        };
+      : await categoryAfterDe(tx, spaceId, categoriaAnteriorId, periodoActual);
   return {
     movement: aSalida(fila),
     ...(despues ? { categoryAfter: despues } : {}),
