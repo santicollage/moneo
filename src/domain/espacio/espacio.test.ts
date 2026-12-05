@@ -14,6 +14,7 @@ import { MAX_AMOUNT_CENTS } from "../../contracts/shared/money";
 import {
   aplicarOperacion,
   derivados,
+  MONTO_MAXIMO_CENTS,
   periodoActual,
   saldoDe,
   type EstadoEspacio,
@@ -22,6 +23,10 @@ import {
 
 const MAX = MAX_AMOUNT_CENTS as bigint;
 const inicial = (): EstadoEspacio => estadoInicial();
+
+it("A-1: el tope de un monto del dominio es el MAX_AMOUNT_CENTS del contrato", () => {
+  expect(MONTO_MAXIMO_CENTS).toBe(MAX);
+});
 
 /** Aplica y exige que se acepte. */
 function acepta(e: EstadoEspacio, op: OperacionEspacio): EstadoEspacio {
@@ -130,6 +135,34 @@ describe("derivados: saldo, E, PA y D salen de las funciones que ya existen (T-7
       crear("m1", "expense", { categoryId: "c2", occurredOn: "2026-11-20", amountCents: 400n }),
     );
     expect(derivados(e).disponibles.c2).toBe(600n);
+  });
+});
+
+describe("D de una categoría ignora lo que toca una cuenta borrada (RN-23, la misma regla de plan/disponible)", () => {
+  it("RN-23 [c61]: un gasto con la cuenta o la contracuenta borrada no cuenta en D (estado armado a mano: la API no lo produce)", () => {
+    const gasto = (id: string, accountId: string, counterAccountId: string | null) => ({
+      id,
+      kind: "expense" as const,
+      direction: "outflow" as const,
+      amountCents: 1_000n,
+      accountId,
+      counterAccountId,
+      categoryId: "c1",
+      subcategoryId: null,
+      occurredOn: "2026-11-10",
+      voided: false,
+      version: 1,
+    });
+    const e: EstadoEspacio = conCuenta(
+      {
+        ...conAsignacion(inicial(), "c1", 5_000n),
+        movimientos: [gasto("x1", "a1", null), gasto("x2", "a1", "a2"), gasto("x3", "a2", null)],
+      },
+      "a2",
+      { deleted: true },
+    );
+    // Solo cuenta el primero: x2 tiene la contracuenta borrada y x3 la cuenta borrada.
+    expect(derivados(e).disponibles.c1).toBe(4_000n);
   });
 });
 

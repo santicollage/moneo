@@ -11,7 +11,9 @@
 import { randomUUID } from "node:crypto";
 import type { GrupoCategoria } from "@/domain/categorias";
 import type { FotoReferencias, TipoMovimientoNuevo } from "@/domain/movimientos";
+import { idsEnLista, tocaCuentas } from "../accounts/accounts.repo";
 import { auditar } from "../shared/db/auditoria";
+import { join, sql, type Sql } from "../shared/db/fragmentos";
 import type { Tx } from "../shared/db/locks";
 
 export type TipoCuenta = "savings" | "checking" | "wallet" | "cash" | "credit_card";
@@ -49,6 +51,8 @@ export type FilaMovimiento = {
   readonly createdByName: string;
   readonly voided: boolean;
   readonly version: number;
+  /** Instante de creación como ISO con milisegundos (`2026-11-20T17:00:00.000Z`): es la mitad del cursor de la lista. */
+  readonly createdAt: string;
 };
 
 type CrudaMovimiento = {
@@ -77,6 +81,7 @@ type CrudaMovimiento = {
   created_by_name: string;
   voided: boolean;
   version: number;
+  created_at_iso: string;
 };
 
 function aFila(r: CrudaMovimiento): FilaMovimiento {
@@ -114,16 +119,15 @@ function aFila(r: CrudaMovimiento): FilaMovimiento {
     createdByName: r.created_by_name,
     voided: r.voided,
     version: r.version,
+    createdAt: r.created_at_iso,
   };
 }
 
-/** Un movimiento de ESTE espacio con sus nombres, o `null` (de otro espacio o inexistente). */
-export async function leerMovimiento(
-  tx: Tx,
-  spaceId: string,
-  movementId: string,
-): Promise<FilaMovimiento | null> {
-  const filas = await tx.$queryRaw<CrudaMovimiento[]>`
+/**
+ * El SELECT con todo lo que hace falta para armar `Movement` (nombres, titular y estados de archivo): lo comparten
+ * `leerMovimiento` (E-27) y `listarMovimientos` (E-26), para que un ítem de la lista sea exactamente el de E-27.
+ */
+const MOVIMIENTO_CON_NOMBRES = sql`
     SELECT m.id::text AS id, m.kind::text AS kind, m.direction::text AS direction, m.amount_cents,
            m.account_id::text AS account_id, a.name AS account_name,
            (a.archived_at IS NOT NULL) AS account_archived,
@@ -135,17 +139,94 @@ export async function leerMovimiento(
            s.id::text AS subcategory_id, s.name AS subcategory_name,
            m.occurred_on::text AS occurred_on, m.note,
            m.created_by_id::text AS created_by_id, cp.display_name AS created_by_name,
-           (m.voided_at IS NOT NULL) AS voided, m.version
+           (m.voided_at IS NOT NULL) AS voided, m.version,
+           to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_iso
       FROM movement m
       JOIN account a ON a.id = m.account_id AND a.space_id = m.space_id
       LEFT JOIN profile hp ON hp.id = a.holder_profile_id
       LEFT JOIN account ca ON ca.id = m.counter_account_id AND ca.space_id = m.space_id
       LEFT JOIN category c ON c.id = m.category_id AND c.space_id = m.space_id
       LEFT JOIN subcategory s ON s.id = m.subcategory_id AND s.space_id = m.space_id
-      JOIN profile cp ON cp.id = m.created_by_id
-     WHERE m.space_id = ${spaceId}::uuid AND m.id = ${movementId}::uuid`;
+      JOIN profile cp ON cp.id = m.created_by_id`;
+
+/** Un movimiento de ESTE espacio con sus nombres, o `null` (de otro espacio o inexistente). */
+export async function leerMovimiento(
+  tx: Tx,
+  spaceId: string,
+  movementId: string,
+): Promise<FilaMovimiento | null> {
+  const filas = await tx.$queryRaw<CrudaMovimiento[]>(
+    sql`${MOVIMIENTO_CON_NOMBRES}
+     WHERE m.space_id = ${spaceId}::uuid AND m.id = ${movementId}::uuid`,
+  );
   const f = filas[0];
   return f ? aFila(f) : null;
+}
+
+/** Los filtros de E-26 ya validados (los arma el servicio a partir de `ConsultaListaMovimientos`). */
+export type FiltrosLista = {
+  readonly cursor?: {
+    readonly occurredOn: string;
+    readonly createdAt: string;
+    readonly id: string;
+  };
+  /** `YYYY-MM-01`: `occurred_on ≥`. */
+  readonly desde?: string;
+  /** `YYYY-MM-01` del mes SIGUIENTE al de `to`: `occurred_on <`. */
+  readonly hasta?: string;
+  readonly accountId?: string;
+  readonly categoryId?: string;
+  readonly subcategoryId?: string;
+  /** `shared` o el `profileId` de un titular. */
+  readonly holder?: string;
+  readonly kinds?: readonly string[];
+  readonly includeVoided: boolean;
+};
+
+/**
+ * E-26 · UNA sola consulta (con los joins de nombres de `leerMovimiento`): orden `occurred_on DESC, created_at DESC,
+ * id DESC` (índice `movement_list_cursor_idx`), keyset con el cursor y `leer` filas (el servicio pide `limit + 1` para
+ * saber si hay página siguiente). Todo filtra por `space_id`: un cursor o un filtro con ids de otro espacio solo cambia
+ * dónde empieza la página. «Toca la cuenta» es `tocaCuentas`, la única definición (M-20, D-a).
+ */
+export async function listarMovimientos(
+  tx: Tx,
+  spaceId: string,
+  f: FiltrosLista,
+  leer: number,
+): Promise<FilaMovimiento[]> {
+  const donde: Sql[] = [sql`m.space_id = ${spaceId}::uuid`];
+  if (f.cursor) {
+    donde.push(
+      sql`(m.occurred_on, m.created_at, m.id) < (${f.cursor.occurredOn}::date, ${f.cursor.createdAt}::timestamptz, ${f.cursor.id}::uuid)`,
+    );
+  }
+  if (f.desde) donde.push(sql`m.occurred_on >= ${f.desde}::date`);
+  if (f.hasta) donde.push(sql`m.occurred_on < ${f.hasta}::date`);
+  if (f.accountId) donde.push(tocaCuentas("m", idsEnLista([f.accountId])));
+  if (f.categoryId) donde.push(sql`m.category_id = ${f.categoryId}::uuid`);
+  if (f.subcategoryId) donde.push(sql`m.subcategory_id = ${f.subcategoryId}::uuid`);
+  if (f.holder !== undefined) {
+    const deEseTitular =
+      f.holder === "shared"
+        ? sql`a2.holder_kind = 'shared'`
+        : sql`a2.holder_profile_id = ${f.holder}::uuid`;
+    donde.push(
+      tocaCuentas(
+        "m",
+        sql`ARRAY(SELECT a2.id FROM account a2 WHERE a2.space_id = ${spaceId}::uuid AND ${deEseTitular})`,
+      ),
+    );
+  }
+  if (f.kinds && f.kinds.length > 0) donde.push(sql`m.kind::text = ANY(${[...f.kinds]}::text[])`);
+  if (!f.includeVoided) donde.push(sql`m.voided_at IS NULL`);
+  const filas = await tx.$queryRaw<CrudaMovimiento[]>(
+    sql`${MOVIMIENTO_CON_NOMBRES}
+     WHERE ${join(donde, " AND ")}
+     ORDER BY m.occurred_on DESC, m.created_at DESC, m.id DESC
+     LIMIT ${leer}`,
+  );
+  return filas.map(aFila);
 }
 
 export type CambiosEscritura = {

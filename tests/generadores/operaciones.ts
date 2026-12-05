@@ -513,7 +513,7 @@ export function concretar(e: EstadoEspacio, o: OpAbstracta, indice = 0): Concret
       const cuenta =
         (o.mala ? undefined : pick(ceros, o.a)) ?? pick(activas(e), o.a) ?? pick(vivas(e), o.a);
       if (!cuenta) return null;
-      return ya({ tipo: "archivar_cuenta", accountId: cuenta.id }, etiquetasDeCuenta(cuenta));
+      return ya({ tipo: "archivar_cuenta", accountId: cuenta.id }, []);
     }
     case "desarchivar_cuenta": {
       const cuenta =
@@ -533,7 +533,7 @@ export function concretar(e: EstadoEspacio, o: OpAbstracta, indice = 0): Concret
         pick(vivas(e), o.a) ??
         pick(e.cuentas, o.a);
       if (!cuenta) return null;
-      return ya({ tipo: "borrar_cuenta", accountId: cuenta.id }, etiquetasDeCuenta(cuenta));
+      return ya({ tipo: "borrar_cuenta", accountId: cuenta.id }, []);
     }
     case "archivar_categoria": {
       const categoria =

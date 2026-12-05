@@ -61,8 +61,10 @@ import {
 } from "../categories";
 import {
   CabecerasIdempotencia,
+  ConsultaMovimientos,
   EditarMovimiento,
   EntryContext,
+  ListaMovimientos,
   Movimiento,
   MovimientoAnulado,
   MovimientoCreado,
@@ -131,6 +133,11 @@ export type DefinicionRuta = {
    * No cambia la forma de `input`, que sigue siendo el cuerpo.
    */
   readonly headers?: z.ZodType;
+  /**
+   * Parámetros de consulta (objeto Zod con una clave por parámetro; `kind` de E-26 es un arreglo que se repite). Solo E-26
+   * (F5-04c). OpenAPI los publica como `in: query`; no cambia la forma de `input`.
+   */
+  readonly query?: z.ZodType;
   /** El cuerpo puede faltar (vale como `{}`). Solo E-14 y E-15, que no reciben datos (F5-01b). */
   readonly bodyOptional?: true;
   /** Códigos de error propios de la ruta (§1.6), además de los de la política y los de infraestructura. */
@@ -491,6 +498,20 @@ export const RUTAS = {
       "idempotency_key_reused",
     ],
     output: { 200: MovimientoCreado, 201: MovimientoCreado },
+  },
+  "E-26": {
+    id: "E-26",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/movements",
+    action: "movement.list",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO },
+      query: { limit: "50", from: "2026-10", to: "2026-11", includeVoided: "false" },
+    },
+    query: ConsultaMovimientos,
+    errors: ["invalid_cursor", "invalid_request"],
+    output: { 200: ListaMovimientos },
   },
   "E-27": {
     id: "E-27",

@@ -19,4 +19,15 @@ describe("repositorios: firma (tx, spaceId, …)", () => {
     `;
     expect(funcionesSinSpaceId(mala)).toEqual(["listar", "contar"]);
   });
+
+  it("un constructor de fragmentos de SQL (sin tx, con retorno Sql) no entra en la regla; una función con tx o sin ese retorno, sí", () => {
+    const codigo = `
+      export function tocaCuentas(alias: string, cuentas: Sql): Sql { return x; }
+      export const idsEnLista = (ids: readonly string[]): Sql => x;
+      export function conTx(tx: Tx, ids: string[]): Sql { return x; }
+      export function sinRetorno(alias: string) { return x; }
+      export function otroRetorno(alias: string): string { return x; }
+    `;
+    expect(funcionesSinSpaceId(codigo)).toEqual(["conTx", "sinRetorno", "otroRetorno"]);
+  });
 });

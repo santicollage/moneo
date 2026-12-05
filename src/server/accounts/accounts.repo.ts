@@ -13,6 +13,7 @@
  * `SUM(...)::bigint` hace que el saldo llegue como `bigint` y no como `string` ni `Decimal`.
  */
 import { randomUUID } from "node:crypto";
+import { raw, sql, type Sql } from "../shared/db/fragmentos";
 import type { Tx } from "../shared/db/locks";
 
 export type TipoCuenta = "savings" | "checking" | "wallet" | "cash" | "credit_card";
@@ -117,19 +118,33 @@ export async function miembrosActivos(tx: Tx, spaceId: string): Promise<MiembroA
   return filas.map((f) => ({ profileId: f.profile.id, displayName: f.profile.displayName }));
 }
 
+/** Una lista de ids de cuenta como arreglo de uuid, para `tocaCuentas`. */
+export const idsEnLista = (ids: readonly string[]): Sql => sql`${[...ids]}::uuid[]`;
+
 /**
- * M-20 · LA ÚNICA función que decide qué movimientos «tocan» una cuenta: `account_id = X` O
- * `counter_account_id = X`, incluidos los anulados (RN-23: ni una anulada deja borrarla). Si alguna
- * regla nueva necesita la misma pregunta, usa esta función; no escribas otra.
+ * M-20 / 11a-H2 · LA ÚNICA definición de qué movimientos «tocan» una cuenta (F5-04c, D-a): `account_id = ANY(X)` O
+ * `counter_account_id = ANY(X)`, incluidos los anulados (RN-23: ni una anulada deja borrarla). `alias` es el de la tabla
+ * `movement` en la consulta (texto fijo del código) y `cuentas` un arreglo de uuid (`idsEnLista` o una subconsulta
+ * `ARRAY(SELECT …)`). La usan `movimientosQueTocan` (el conteo) y los filtros `accountId` y `holder` de la lista de
+ * movimientos (E-26). Si alguna regla nueva necesita la misma pregunta, usa este fragmento; no escribas otro.
  */
+export function tocaCuentas(alias: string, cuentas: Sql): Sql {
+  if (!/^[a-z]{1,3}$/.test(alias)) throw new Error("alias de tabla inválido");
+  const t = raw(alias);
+  return sql`(${t}.account_id = ANY(${cuentas}) OR ${t}.counter_account_id = ANY(${cuentas}))`;
+}
+
+/** Cuántos movimientos tocan la cuenta (anulados incluidos). */
 export async function movimientosQueTocan(
   tx: Tx,
   spaceId: string,
   accountId: string,
 ): Promise<number> {
-  return tx.movement.count({
-    where: { spaceId, OR: [{ accountId }, { counterAccountId: accountId }] },
-  });
+  const filas = await tx.$queryRaw<{ n: number }[]>(
+    sql`SELECT count(*)::int AS n FROM movement m
+         WHERE m.space_id = ${spaceId}::uuid AND ${tocaCuentas("m", idsEnLista([accountId]))}`,
+  );
+  return filas[0]?.n ?? 0;
 }
 
 export type DatosCuentaNueva = {

@@ -254,8 +254,9 @@ describe("F5-04c E-26 · orden y anulados (c50, parte de E-26 de c45)", () => {
     const t = (s: number) => new Date(Date.UTC(2026, 10, 19, 12, 0, s));
     // Se insertan por SQL (comentado arriba). Los dos del mismo día y del mismo `created_at` entran con el id MENOR
     // primero: sin el desempate por `id desc`, el orden físico (id menor antes) saldría al revés.
-    const bajo = "00000000-0000-4000-8000-0000000000a1";
-    const alto = "ffffffff-0000-4000-8000-0000000000a1";
+    const cola = randomUUID().slice(24);
+    const bajo = `00000000-0000-4000-8000-${cola}`;
+    const alto = `ffffffff-0000-4000-8000-${cola}`;
     await insertar(m.X, m.ana, {
       id: bajo,
       cuenta: m.cuentas.nequiAna,

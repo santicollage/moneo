@@ -14,6 +14,10 @@ const valido = {
 };
 
 describe("cursor (A-6)", () => {
+  it("una fecha bisiesta real sí vale (29 de febrero de 2028)", () => {
+    const c = { ...valido, occurredOn: "2028-02-29" };
+    expect(decodificarCursor(codificarCursor(c))).toEqual(c);
+  });
   it("ida y vuelta", () => {
     expect(decodificarCursor(codificarCursor(valido))).toEqual(valido);
   });
@@ -35,6 +39,13 @@ describe("cursor (A-6)", () => {
     "e30",
     Buffer.from("[1,2,3]").toString("base64url"),
     Buffer.from(JSON.stringify(["2026-13-45", valido.createdAt, valido.id])).toString("base64url"),
+    // F5-04c [c52]: fechas que `Date.parse` deja pasar y Postgres no (daban un 500).
+    Buffer.from(JSON.stringify(["2026-02-30", valido.createdAt, valido.id])).toString("base64url"),
+    Buffer.from(JSON.stringify(["2026-04-31", valido.createdAt, valido.id])).toString("base64url"),
+    Buffer.from(JSON.stringify(["0000-01-01", valido.createdAt, valido.id])).toString("base64url"),
+    Buffer.from(
+      JSON.stringify([valido.occurredOn, "0000-01-01T00:00:00.000Z", valido.id]),
+    ).toString("base64url"),
     "a".repeat(300),
   ])("rechaza %s", (c) => {
     expect(() => decodificarCursor(c)).toThrow(ErrorApi);

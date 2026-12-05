@@ -22,6 +22,19 @@ export function codificarCursor(c: Cursor): string {
   );
 }
 
+/**
+ * Una fecha `YYYY-MM-DD` que existe en el calendario y que Postgres acepta (año ≥ 1). `Date.parse` deja pasar el 30 de
+ * febrero (lo corre al 2 de marzo) y el año 0000: sin esto, un cursor así llegaba a la base y daba un 500 (F5-04c, c52).
+ */
+function fechaPosible(fecha: string): boolean {
+  const d = new Date(`${fecha}T00:00:00Z`);
+  return (
+    !Number.isNaN(d.getTime()) &&
+    d.toISOString().slice(0, 10) === fecha &&
+    Number(fecha.slice(0, 4)) >= 1
+  );
+}
+
 export function decodificarCursor(texto: string): Cursor {
   const invalido = () => new ErrorApi("invalid_cursor");
   if (texto.length === 0 || texto.length > 256 || !/^[A-Za-z0-9_-]+$/.test(texto)) throw invalido();
@@ -30,7 +43,7 @@ export function decodificarCursor(texto: string): Cursor {
     const r = esquema.safeParse(json);
     if (!r.success) throw invalido();
     const [occurredOn, createdAt, id] = r.data;
-    if (Number.isNaN(Date.parse(`${occurredOn}T00:00:00Z`))) throw invalido();
+    if (!fechaPosible(occurredOn) || !(Number(createdAt.slice(0, 4)) >= 1)) throw invalido();
     return { occurredOn, createdAt, id };
   } catch (e) {
     throw e instanceof ErrorApi ? e : invalido();
