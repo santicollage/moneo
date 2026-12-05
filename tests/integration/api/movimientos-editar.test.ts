@@ -1725,8 +1725,12 @@ describe("F5-04b orden de validación de E-30 y E-31 (EN-28.5) y «hoy» de Bogo
     expect((await editar(m.ana.sesion, t.id, { version: 1, amount: "250.00" })).status).toBe(200);
     const igual = await editar(m.ana.sesion, t.id, { version: 1, toAccountId: m.cuentas.nequiAna });
     expect(igual.status).toBe(400);
+    expect((await cuerpo<ProblemaJ>(igual)).errors).toEqual([
+      { field: "toAccountId", rule: "same_account" },
+    ]);
     const ajeno = await editar(m.ana.sesion, t.id, { version: 1, categoryId: m.categorias.gatos });
     expect(ajeno.status).toBe(400);
+    expect((await cuerpo<ProblemaJ>(ajeno)).code).toBe("invalid_request");
   });
 
   it("EN-28.5 [c42]: la referencia GUARDADA archivada (409) gana a una referencia NUEVA inválida (422)", async () => {
@@ -1744,6 +1748,9 @@ describe("F5-04b orden de validación de E-30 y E-31 (EN-28.5) y «hoy» de Bogo
   it("EN-28.5 [c39/c42]: una referencia nueva inválida (422 invalid_reference) gana a una fecha inválida (422 date_out_of_range)", async () => {
     m = await buildWorld(p);
     const g = await nuevo(gasto());
+    // Control: la fecha, sola, es un 422 date_out_of_range (mañana respecto al reloj fijado).
+    const sola = await editar(m.ana.sesion, g.id, { version: 1, occurredOn: "2026-11-21" });
+    expect((await cuerpo<ProblemaJ>(sola)).code).toBe("date_out_of_range");
     const res = await editar(m.ana.sesion, g.id, {
       version: 1,
       subcategoryId: randomUUID(),
