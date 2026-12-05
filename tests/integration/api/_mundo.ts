@@ -18,7 +18,8 @@
  *   Y:  «Caja Carla» (`cash`, Carla).
  * Categorías (F5-03): en X, «Mercado» (needs; subcategorías «Proteína» y «Aseo»), «Gatos» (needs), «Motos»
  *   (wants) y «Ropa» (wants); en Y, «Hogar» (needs; subcategoría «Luz»). Todas con version 1 y sin asignaciones.
- * Asignaciones y el resto de movimientos llegan con su rebanada (F5-04 y F5-05); mientras, `asignacion()`.
+ * Las asignaciones nuevas van por E-42 y E-43 (F5-05b); `asignacion()` queda SOLO para lo que la API no produce (una celda en ±MAX, el caso 40)
+ * y para las pruebas anteriores a F5-05b, y cada uso lleva su comentario.
  * Un estado que la API de v1 no produce (membresía terminada) se inserta con este mismo cliente: el
  * INSERT de `moneo_app` lo permite; la fábrica lo marca en un comentario donde lo use.
  */
@@ -323,7 +324,8 @@ export async function fijarSaldo(
 }
 
 /**
- * Asignación A(c, p) insertada POR SQL como `moneo_app`: E-42 (la API de asignaciones) llega en F5-05.
+ * Asignación A(c, p) insertada POR SQL como `moneo_app`. Desde F5-05b la API existe (E-42, E-43): úsala; esto es solo para lo que la API
+ * no produce (una celda en ±MAX: la API pide PA y A-1 corta en MAX) y para las pruebas anteriores.
  * `periodo` es el primer día del mes (`YYYY-MM-01`) y no puede ser futuro respecto al `now()` de la base.
  */
 export async function asignacion(

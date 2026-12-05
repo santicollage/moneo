@@ -80,10 +80,10 @@ describe("armarGrupos (D7c, D7e)", () => {
     expect(r.sumaDisponibles).toBe(0n);
   });
 
-  it("D7c [c11]: las categorías van por name_key dentro de su grupo y las sumas del grupo son las de sus categorías visibles", () => {
+  it("D7c [c11]: las categorías de cada grupo salen en el orden en que llegan y las sumas del grupo son las de sus categorías visibles", () => {
     const r = armarGrupos([
-      cifra({ id: "z", name: "Zeta", allocated: p(10), spent: p(4), available: p(6) }),
       cifra({ id: "a", name: "Alfa", allocated: p(20), spent: p(5), available: p(15) }),
+      cifra({ id: "z", name: "Zeta", allocated: p(10), spent: p(4), available: p(6) }),
       cifra({ id: "w", name: "Ocio", group: "wants", allocated: p(1), available: p(1) }),
     ]);
     const needs = r.grupos[0]!;
@@ -112,7 +112,7 @@ describe("armarGrupos (D7c, D7e)", () => {
       cifra({ id: "c3", name: "Cine3", archived: true, spent: p(5), available: p(-5) }),
       cifra({ id: "act", name: "Activa", available: p(-1) }),
     ]);
-    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["act", "c1", "c2", "c3"]);
+    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["c1", "c2", "c3", "act"]);
     expect(r.overspentCount).toBe(2);
     // La oculta (todo en 0) no cuenta en lo visible, pero sí en la suma de todas: ΣD = 70 − 5 − 1.
     expect(r.sumaDisponibles).toBe(p(64));
@@ -130,13 +130,18 @@ describe("armarGrupos (D7c, D7e)", () => {
     });
   });
 
-  it("D7c [c11]: el orden es por name_key y no por id ni por nombre: ids invertidos y un acento (por unidades de código, «á» va después de «z»)", () => {
+  // F5-05b (P1, caso 46b): el orden lo decide el SQL de `leerCifrasDelPlan` (`ORDER BY name_key, id` con la colación de la
+  // base, el mismo de E-32). Esta prueba reemplaza a la de F5-05a (e98e4dc), que fijaba el orden por unidades de código en JS.
+  it("D7c [c46b]: armarGrupos NO reordena: conserva el orden de entrada dentro de cada grupo, aunque no sea el de name_key ni el de id", () => {
     const r = armarGrupos([
       cifra({ id: "a", name: "Zapatos", nameKey: "zapatos" }),
       cifra({ id: "z", name: "Árbol", nameKey: "árbol" }),
       cifra({ id: "m", name: "mesa", nameKey: "mesa" }),
+      cifra({ id: "w2", name: "Ocio B", group: "wants", nameKey: "ocio b" }),
+      cifra({ id: "w1", name: "Ocio A", group: "wants", nameKey: "ocio a" }),
     ]);
-    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["m", "a", "z"]);
+    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["a", "z", "m"]);
+    expect(r.grupos[1]!.categories.map((c) => c.id)).toEqual(["w2", "w1"]);
   });
 
   it("D7a [c13]: una activa sin nada se muestra en todo periodo, con todo en 0 y allocationVersion null", () => {

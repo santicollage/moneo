@@ -73,13 +73,13 @@ export async function carrera(
   return todas;
 }
 
-/** Una petición (POST por defecto; PATCH para E-30) con la sesión del encabezado `x-quien` (la que fija `carrera`). */
+/** Una petición (POST por defecto; PATCH para E-30; PUT para E-42) con la sesión del encabezado `x-quien` (la que fija `carrera`). */
 export function conQuien(
   handler: Manejador,
   ruta: string,
   params: Record<string, string>,
   datos: unknown,
-  metodo: "POST" | "PATCH" = "POST",
+  metodo: "POST" | "PATCH" | "PUT" = "POST",
 ) {
   return (quien: string) =>
     handler(

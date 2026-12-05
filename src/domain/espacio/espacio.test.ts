@@ -630,3 +630,189 @@ describe("P-13 por construcción NO: un rechazo devuelve exactamente el estado d
     }
   });
 });
+
+// ───────────────────────────── F5-05b: fijar celda, mover y categorías que nacen ─────────────────────────────
+
+const NOV = "2026-11-01";
+const OCT = "2026-10-01";
+const fijar = (
+  categoryId: string,
+  centavos: bigint,
+  version: number | null,
+  periodo = NOV,
+): OperacionEspacio => ({ tipo: "fijar_celda", categoryId, periodo, centavos, version });
+const mover = (
+  from: string,
+  to: string,
+  centavos: bigint,
+  fromVersion: number | null,
+  toVersion: number | null,
+  periodo = NOV,
+): OperacionEspacio => ({
+  tipo: "mover_asignacion",
+  fromCategoryId: from,
+  toCategoryId: to,
+  periodo,
+  centavos,
+  fromVersion,
+  toVersion,
+});
+const celda = (e: EstadoEspacio, c: string, periodo = NOV) =>
+  e.asignaciones.find((a) => a.categoryId === c && a.periodo === periodo);
+
+describe("UC-19 [c41] fijar celda (E-42) en el dominio", () => {
+  it("RN-16 [c23]: crea la celda con version 1; PA baja lo asignado; D sube lo mismo", () => {
+    const e = acepta(inicial(), fijar("c1", 60_000n, null));
+    expect(celda(e, "c1")).toEqual({
+      categoryId: "c1",
+      periodo: NOV,
+      centavos: 60_000n,
+      version: 1,
+    });
+    expect(derivados(e).porAsignarCents).toBe(50_000_000n - 60_000n);
+    expect(derivados(e).disponibles.c1).toBe(60_000n);
+  });
+
+  it("EN-8 [c27]: version null con celda, número sin celda y versión vieja → version_conflict, sin tocar nada", () => {
+    const e = acepta(inicial(), fijar("c1", 60_000n, null));
+    rechaza(e, fijar("c1", 70_000n, null), "version_conflict");
+    rechaza(inicial(), fijar("c1", 70_000n, 1), "version_conflict");
+    rechaza(e, fijar("c1", 70_000n, 2), "version_conflict");
+    rechaza(e, fijar("c1", 70_000n, 0), "version_conflict");
+  });
+
+  it("c28: el mismo monto con la versión vigente se acepta SIN escribir (ni versión); sin celda, 0 con null no crea la fila", () => {
+    const e = acepta(inicial(), fijar("c1", 60_000n, null));
+    expect(acepta(e, fijar("c1", 60_000n, 1))).toBe(e);
+    expect(acepta(inicial(), fijar("c1", 0n, null)).asignaciones).toEqual([]);
+  });
+
+  it("M-10 [c29]: poner 0 deja la fila en 0 con version + 1", () => {
+    const e = acepta(acepta(inicial(), fijar("c1", 60_000n, null)), fijar("c1", 0n, 1));
+    expect(celda(e, "c1")).toMatchObject({ centavos: 0n, version: 2 });
+  });
+
+  it("RN-16 [c24]: subir más que el PA → insufficient_unassigned; justo el PA se acepta; bajar con PA negativo se acepta", () => {
+    rechaza(inicial(), fijar("c1", 50_000_001n, null), "insufficient_unassigned");
+    const lleno = acepta(inicial(), fijar("c1", 50_000_000n, null));
+    expect(derivados(lleno).porAsignarCents).toBe(0n);
+    // Con PA negativo (la celda ya pasa lo que hay): bajar se acepta, subir un centavo no.
+    const negativo = acepta(lleno, {
+      tipo: "ajustar_saldo",
+      id: "m1",
+      accountId: "a1",
+      objetivoCents: 49_999_000n,
+      esperadoCents: 50_000_000n,
+    });
+    expect(derivados(negativo).porAsignarCents).toBe(-1_000n);
+    rechaza(negativo, fijar("c1", 50_000_001n, 1), "insufficient_unassigned");
+    expect(derivados(acepta(negativo, fijar("c1", 49_999_500n, 1))).porAsignarCents).toBe(-500n);
+  });
+
+  it("UC-18 [c31]: una categoría archivada → resource_archived; una que no existe → not_found", () => {
+    const e = conCategoria(inicial(), "c3", { archived: true });
+    rechaza(e, fijar("c3", 100n, null), "resource_archived");
+    rechaza(inicial(), fijar("zzz", 100n, null), "not_found");
+  });
+
+  it("c28 + RN-21: una archivada con el mismo monto y la versión vigente se acepta sin escribir (consecuencia del orden)", () => {
+    const e = conCategoria(acepta(inicial(), fijar("c3", 100n, null)), "c3", { archived: true });
+    expect(acepta(e, fijar("c3", 100n, 1))).toBe(e);
+    rechaza(e, fijar("c3", 100n, 0), "version_conflict");
+  });
+
+  it("D6 [c30]: un periodo futuro (diciembre, que la base aceptaría) o anterior a 2000-01 → period_out_of_range; un mes pasado se acepta", () => {
+    rechaza(inicial(), fijar("c1", 100n, null, "2026-12-01"), "period_out_of_range");
+    rechaza(inicial(), fijar("c1", 100n, null, "1999-12-01"), "period_out_of_range");
+    const e = acepta(inicial(), fijar("c1", 100n, null, OCT));
+    expect(celda(e, "c1", OCT)).toMatchObject({ centavos: 100n, version: 1 });
+    expect(celda(e, "c1", NOV)).toBeUndefined();
+  });
+
+  it("RN-04: una celda negativa es válida y baja D; D de noviembre arrastra la de octubre", () => {
+    const e = acepta(acepta(inicial(), fijar("c1", -500n, null)), fijar("c1", 300n, null, OCT));
+    expect(derivados(e).disponibles.c1).toBe(-200n);
+  });
+});
+
+describe("UC-19 [c41] mover (E-43) en el dominio", () => {
+  const conCeldas = () =>
+    acepta(acepta(inicial(), fijar("c2", 10_000n, null)), fijar("c1", 60_000n, null));
+
+  it("RN-18 [c36]: mueve el monto, sube la versión de las dos celdas y no cambia PA", () => {
+    const e = conCeldas();
+    const r = acepta(e, mover("c2", "c1", 10_000n, 1, 1));
+    expect(celda(r, "c2")).toMatchObject({ centavos: 0n, version: 2 });
+    expect(celda(r, "c1")).toMatchObject({ centavos: 70_000n, version: 2 });
+    expect(derivados(r).porAsignarCents).toBe(derivados(e).porAsignarCents);
+  });
+
+  it("c37: sin celdas (version null) se crean con version 1 y el monto con signo", () => {
+    const r = acepta(inicial(), mover("c1", "c2", 100n, null, null));
+    expect(celda(r, "c1")).toEqual({ categoryId: "c1", periodo: NOV, centavos: -100n, version: 1 });
+    expect(celda(r, "c2")).toEqual({ categoryId: "c2", periodo: NOV, centavos: 100n, version: 1 });
+  });
+
+  it("RN-18 [c38]: el origen puede quedar con D < 0, también con PA negativo (nunca insufficient_unassigned)", () => {
+    const lleno = acepta(inicial(), fijar("c1", 50_000_000n, null));
+    const sinPa = acepta(lleno, {
+      tipo: "ajustar_saldo",
+      id: "m1",
+      accountId: "a1",
+      objetivoCents: 49_000_000n,
+      esperadoCents: 50_000_000n,
+    });
+    expect(derivados(sinPa).porAsignarCents).toBe(-1_000_000n);
+    const e = acepta(sinPa, mover("c2", "c3", 500n, null, null));
+    expect(derivados(e).disponibles.c2).toBe(-500n);
+    expect(derivados(e).porAsignarCents).toBe(-1_000_000n);
+  });
+
+  it("D8 [c39]: misma categoría → same_category; inexistente → invalid_reference; archivada → resource_archived; versión → version_conflict; futuro → period_out_of_range", () => {
+    const e = conCeldas();
+    rechaza(e, mover("c1", "c1", 100n, 1, 1), "same_category");
+    rechaza(e, mover("c1", "zzz", 100n, 1, null), "invalid_reference");
+    rechaza(e, mover("zzz", "c1", 100n, null, 1), "invalid_reference");
+    rechaza(
+      conCategoria(e, "c3", { archived: true }),
+      mover("c1", "c3", 100n, 1, null),
+      "resource_archived",
+    );
+    rechaza(
+      conCategoria(e, "c3", { archived: true }),
+      mover("c3", "c1", 100n, null, 1),
+      "resource_archived",
+    );
+    rechaza(e, mover("c1", "c2", 100n, 9, 1), "version_conflict");
+    rechaza(e, mover("c1", "c2", 100n, 1, null), "version_conflict");
+    rechaza(e, mover("c1", "c2", 100n, 1, 1, "2026-12-01"), "period_out_of_range");
+  });
+
+  it("A-1 [c40]: la celda de destino que pasaría de MAX o la de origen que bajaría de −MAX → amount_out_of_range; llegar exacto se acepta", () => {
+    const alTope = {
+      ...inicial(),
+      asignaciones: [{ categoryId: "c2", periodo: NOV, centavos: MAX - 50n, version: 1 }],
+    };
+    rechaza(alTope, mover("c1", "c2", 100n, null, 1), "amount_out_of_range");
+    expect(celda(acepta(alTope, mover("c1", "c2", 50n, null, 1)), "c2")?.centavos).toBe(MAX);
+    const alFondo = {
+      ...inicial(),
+      asignaciones: [{ categoryId: "c1", periodo: NOV, centavos: -MAX + 50n, version: 1 }],
+    };
+    rechaza(alFondo, mover("c1", "c2", 100n, 1, null), "amount_out_of_range");
+    expect(celda(acepta(alFondo, mover("c1", "c2", 50n, 1, null)), "c1")?.centavos).toBe(-MAX);
+  });
+});
+
+describe("c41 · categorías que nacen a mitad de la historia", () => {
+  it("crear_categoria agrega una categoría activa, sin subcategorías ni celdas, con D 0; luego recibe una celda", () => {
+    const e = acepta(inicial(), { tipo: "crear_categoria", id: "c4" });
+    expect(e.categorias.find((c) => c.id === "c4")).toEqual({
+      id: "c4",
+      archived: false,
+      subcategorias: [],
+    });
+    expect(derivados(e).disponibles.c4).toBe(0n);
+    expect(celda(acepta(e, fijar("c4", 100n, null)), "c4")?.centavos).toBe(100n);
+  });
+});
