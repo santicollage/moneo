@@ -589,6 +589,24 @@ describe("F5-05b E-42 · fijar una celda (UC-19, RN-16, EN-8)", () => {
     const j = await cuerpo<ProblemaJ>(res);
     expect([j.code, j.field]).toEqual(["resource_archived", "categoryId"]);
     expect(await huella(m.X)).toBe(antes);
+    // El orden de la tabla (consecuencias aceptadas): la versión vieja pesa más que «archivada»; y el mismo monto con la
+    // versión vigente se acepta sin escribir aunque la categoría esté archivada («sin cambio» antes que «archivada»).
+    const vieja = await fijar(m.ana.sesion, ropa, {
+      amount: "50.00",
+      version: vigente.version + 1,
+    });
+    expect([vieja.status, (await cuerpo<ProblemaJ>(vieja)).code]).toEqual([
+      409,
+      "version_conflict",
+    ]);
+    const igual = await fijarOk(ropa, "0.00", vigente.version);
+    expect(igual.cell).toEqual({
+      categoryId: ropa,
+      period: "2026-11",
+      amount: "0.00",
+      version: vigente.version,
+    });
+    expect(await huella(m.X)).toBe(antes);
     const ajena = await fijar(m.ana.sesion, m.categorias.hogar, { amount: "5.00", version: null });
     const inventada = await fijar(m.ana.sesion, randomUUID(), { amount: "5.00", version: null });
     const malFormada = await fijar(m.ana.sesion, "no-es-un-uuid", {
@@ -766,6 +784,49 @@ describe("F5-05b E-42 · fijar una celda (UC-19, RN-16, EN-8)", () => {
     expect(esViolacionUnica(err, INDICE_CELDA)).toBe(true);
     expect(clasificar(err).codigo).toBe("internal");
     expect(await huella(m.X)).toBe(antes);
+  });
+});
+
+describe("F5-05b EN-8 · el UPDATE lleva WHERE version", () => {
+  it("EN-8 [c35]: con una lectura de la celda que va una versión atrás (Proxy), el UPDATE … WHERE version no encuentra la fila → un error que NO es de la API (500) y la celda queda intacta", async () => {
+    m = await buildWorld(p);
+    const { mercado } = m.categorias;
+    await ingreso("1000.00");
+    await fijarOk(mercado, "600.00", null);
+    await fijarOk(mercado, "500.00", 1); // la celda ya va en la version 2
+    const antes = await huella(m.X);
+    const actor: Actor = { profileId: m.ana.id, spaceId: m.X, rol: "owner" };
+    // El `Proxy`: la lectura devuelve la fila con la versión de antes (1). Si el UPDATE no lleva `WHERE version`, escribiría igual.
+    const lecturaVieja = (tx: Tx): Tx =>
+      new Proxy(tx, {
+        get(obj, k) {
+          if (k !== "allocation") return Reflect.get(obj, k) as unknown;
+          return new Proxy(obj.allocation, {
+            get(a, kk) {
+              if (kk !== "findFirst") return Reflect.get(a, kk) as unknown;
+              return async (...args: Parameters<typeof obj.allocation.findFirst>) => {
+                const fila = await obj.allocation.findFirst(...args);
+                return fila ? { ...fila, version: fila.version - 1 } : null;
+              };
+            },
+          });
+        },
+      });
+    const err = await fijarCelda(
+      actor,
+      "2026-11",
+      mercado,
+      { amount: 55_000n, version: 1 },
+      {
+        ahora: () => AHORA_APP,
+        withSpaceLock: (a, s, fn) => withSpaceLock(a, s, (tx) => fn(lecturaVieja(tx)), p),
+      },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ErrorApi);
+    expect(clasificar(err).codigo).toBe("internal");
+    expect(await huella(m.X)).toBe(antes);
+    expect((await celdaSql(mercado, NOV))!.amountCents).toBe(centavos(500));
   });
 });
 
