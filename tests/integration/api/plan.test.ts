@@ -84,6 +84,7 @@ beforeAll(async () => {
   // Calienta el pool de la app (R84: la primera conexión de un archivo a veces tarda más que el plazo de 5 s).
   m = await buildWorld(p);
   await plan(m.ana.sesion, "2026-11");
+  await dueno.query("SELECT 1"); // también la conexión del dueño (R84)
 }, 60_000);
 beforeEach(() => {
   fijarReloj(() => AHORA_APP);
