@@ -15,6 +15,7 @@ import {
   TIPOS_OP,
   type Paso,
 } from "../../../tests/generadores/operaciones";
+import { MONTO_MAXIMO_CENTS } from "./estado";
 
 const secuencias = fc.sample(secuenciaArb(12), { numRuns: 200, seed: 54 });
 const corridas = secuencias.map((s) => correrSecuencia(estadoInicial(), s));
@@ -30,9 +31,9 @@ describe("F5-04 [c54] los brazos de montos y fechas, cada uno con peso real (no 
       pct(montos.filter((m) => m > 100n && m % 100n === 1n).length, montos.length),
     ).toBeGreaterThan(3);
     expect(pct(montos.filter((m) => m % 100n === 99n).length, montos.length)).toBeGreaterThan(3);
-    expect(pct(montos.filter((m) => m === 99_999_999_999n).length, montos.length)).toBeGreaterThan(
-      1,
-    );
+    expect(
+      pct(montos.filter((m) => m === MONTO_MAXIMO_CENTS).length, montos.length),
+    ).toBeGreaterThan(1);
     expect(pct(montos.filter((m) => m === 1n).length, montos.length)).toBeGreaterThan(1);
   });
   it("fechas: el día 1 y el último día del mes ≥ 20 % cada uno; modos futura y antes de la apertura presentes", () => {
