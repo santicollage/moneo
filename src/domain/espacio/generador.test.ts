@@ -67,6 +67,14 @@ describe("F5-04 [c54] generador de §3.1: cobertura de ramas en 200 secuencias",
     ["misma_cuenta"],
     ["subcategoria_ajena"],
     ["editar_anulado"],
+    // F5-05b [c41]: las inválidas de las asignaciones.
+    ["asignacion_sin_pa"],
+    ["asignacion_periodo_futuro"],
+    ["asignacion_categoria_archivada"],
+    ["asignacion_version_vieja"],
+    ["mover_misma_categoria"],
+    ["mover_categoria_archivada"],
+    ["celda_fuera_de_rango"],
   ])("aparece la inválida a propósito «%s» y el dominio SIEMPRE la rechaza", (etiqueta) => {
     const con = pasos.filter((p) => p.etiquetas.includes(etiqueta));
     expect(con.length, `ninguna operación con ${etiqueta}`).toBeGreaterThan(0);
@@ -121,5 +129,65 @@ describe("F5-04 [c54] generador de §3.1: cobertura de ramas en 200 secuencias",
     );
     expect(montos).toContain(1n);
     expect(montos).toContain(99_999_999_999n);
+  });
+});
+
+describe("F5-05b [c41] el generador produce asignaciones (no solo las trae en la lista de tipos)", () => {
+  const aceptadas = pasos.filter((p) => p.resultado?.ok === true);
+
+  it("la mayoría de las corridas termina con alguna celda distinta de 0, y casi siempre con celdas de más de una categoría", () => {
+    const conCelda = corridas.filter((c) => c.final.asignaciones.some((a) => a.centavos !== 0n));
+    expect(conCelda.length / corridas.length).toBeGreaterThan(0.6);
+    const conVarias = corridas.filter(
+      (c) => new Set(c.final.asignaciones.map((a) => a.categoryId)).size >= 2,
+    );
+    expect(conVarias.length / corridas.length).toBeGreaterThan(0.3);
+  });
+
+  it("se ACEPTAN fijar celdas que suben, que bajan, que quitan (0) y que la dejan negativa; y movimientos con celdas que se crean y con celdas que existen", () => {
+    const fijadas = aceptadas.flatMap((p) =>
+      p.concreta?.tipo === "fijar_celda"
+        ? [
+            {
+              nuevo: p.concreta.centavos,
+              antes:
+                p.antes.asignaciones.find(
+                  (a) =>
+                    p.concreta?.tipo === "fijar_celda" &&
+                    a.categoryId === p.concreta.categoryId &&
+                    a.periodo === p.concreta.periodo,
+                )?.centavos ?? 0n,
+            },
+          ]
+        : [],
+    );
+    expect(fijadas.some((x) => x.nuevo > x.antes)).toBe(true);
+    expect(fijadas.some((x) => x.nuevo < x.antes)).toBe(true);
+    expect(fijadas.some((x) => x.nuevo === 0n && x.antes !== 0n)).toBe(true);
+    expect(fijadas.some((x) => x.nuevo < 0n)).toBe(true);
+    const movidas = aceptadas.flatMap((p) =>
+      p.concreta?.tipo === "mover_asignacion" ? [p.concreta] : [],
+    );
+    expect(movidas.some((x) => x.fromVersion === null || x.toVersion === null)).toBe(true);
+    expect(movidas.some((x) => x.fromVersion !== null && x.toVersion !== null)).toBe(true);
+  });
+
+  it("hay categorías que nacen a mitad de la historia y que luego reciben una celda", () => {
+    const hubo = corridas.some(({ pasos: ps }) =>
+      ps.some((p, i) => {
+        const op = p.concreta;
+        if (op?.tipo !== "crear_categoria" || p.resultado?.ok !== true) return false;
+        return ps
+          .slice(i + 1)
+          .some(
+            (q) =>
+              q.resultado?.ok === true &&
+              ((q.concreta?.tipo === "fijar_celda" && q.concreta.categoryId === op.id) ||
+                (q.concreta?.tipo === "mover_asignacion" &&
+                  (q.concreta.toCategoryId === op.id || q.concreta.fromCategoryId === op.id))),
+          );
+      }),
+    );
+    expect(hubo).toBe(true);
   });
 });

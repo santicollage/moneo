@@ -1166,12 +1166,12 @@ async function compararConElDominio(spaceId: string, quien: Quien): Promise<numb
         [aCentavos(g.allocated), aCentavos(g.spent), aCentavos(g.available)],
         `grupo ${g.group} ${periodo}`,
       ).toEqual([d.allocated, d.spent, d.available]);
-      expect(
-        g.categories.map((c) => c.id),
-        `categorías de ${g.group} ${periodo}`,
-      ).toEqual(d.categories.map((c) => c.id));
-      for (const [k, c] of g.categories.entries()) {
-        const dc = d.categories[k]!;
+      // Por id, sin depender del orden (F5-05b, P1): E-41 ordena con la colación de la base; la gemela, como quiera.
+      expect(g.categories.map((c) => c.id).sort(), `categorías de ${g.group} ${periodo}`).toEqual(
+        d.categories.map((c) => c.id).sort(),
+      );
+      for (const c of g.categories) {
+        const dc = d.categories.find((x) => x.id === c.id)!;
         expect(
           {
             carryover: aCentavos(c.carryover),

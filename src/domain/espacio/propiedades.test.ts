@@ -1,6 +1,7 @@
 /**
  * F5-04c · Propiedades del dominio con fast-check (§3.2): P-6, P-7, P-9 y P-13 sobre secuencias del generador
  * (`tests/generadores/operaciones.ts`). 200 corridas cada una (`PROP_NUM_RUNS`; la nocturna las multiplica por 10).
+ * F5-05b (c42 a c45): P-1 completo, P-2, P-4 y la parte de D de P-8 y P-10, con asignaciones en el generador.
  * La parte de Estadísticas de P-6 y P-7 es de F5-06. Cada propiedad cuenta cuántas veces NO fue vacía y lo exige.
  */
 import fc from "fast-check";
@@ -16,6 +17,8 @@ import {
 import {
   aplicarOperacion,
   derivados,
+  disponibleDe,
+  porAsignarDe,
   saldoDe,
   type EstadoEspacio,
   type OperacionEspacio,
@@ -268,6 +271,199 @@ describe("RN-21 [c57] P-13 · una operación rechazada no cambia el estado", () 
         );
       }),
       CORRIDAS,
+    );
+  });
+});
+
+// ───────────────────────────── F5-05b: P-1, P-2, P-4, P-8 y P-10 con asignaciones ─────────────────────────────
+
+const secuenciaLarga = fc.array(opAbstractaArb, { minLength: 12, maxLength: 12 });
+
+/** Σ de saldos de las cuentas NO borradas (archivadas incluidas, aunque su saldo es 0). */
+const saldoTotal = (e: EstadoEspacio): bigint =>
+  e.cuentas.filter((c) => !c.deleted).reduce((s, c) => s + saldoDe(e, c.id), 0n);
+/** Σ A: todas las celdas. */
+const sumaA = (e: EstadoEspacio): bigint => e.asignaciones.reduce((s, a) => s + a.centavos, 0n);
+/** Σ G neto (gastos − reembolsos) sin anulados y sin cuentas borradas, escrita AQUÍ y sin pasar por `disponible`. */
+const sumaG = (e: EstadoEspacio): bigint => {
+  const borradas = new Set(e.cuentas.filter((c) => c.deleted).map((c) => c.id));
+  let g = 0n;
+  for (const m of e.movimientos) {
+    if (m.voided || m.categoryId === null || borradas.has(m.accountId)) continue;
+    if (m.kind === "expense") g += m.amountCents;
+    else if (m.kind === "refund") g -= m.amountCents;
+  }
+  return g;
+};
+const sumaD = (e: EstadoEspacio): bigint =>
+  Object.values(derivados(e).disponibles).reduce((s, d) => s + d, 0n);
+
+/** Aplica la secuencia y llama a `despues` con (estado antes, operación, resultado) en cada operación concretable. */
+function recorrer(
+  secuencia: readonly OpAbstracta[],
+  despues: (
+    antes: EstadoEspacio,
+    op: OperacionEspacio,
+    r: ReturnType<typeof aplicarOperacion>,
+  ) => void,
+): void {
+  let estado = estadoInicial();
+  for (const o of secuencia) {
+    const c = concretar(estado, o);
+    if (c === null) continue;
+    const r = aplicarOperacion(estado, c.op);
+    despues(estado, c.op, r);
+    estado = r.estado;
+  }
+}
+
+describe("RN-17 [c42] P-1 completo · el saldo total es PA + Σ D(actual) después de cada operación", () => {
+  it("en cualquier secuencia con asignaciones (también tras rechazos): Σ saldos = PA + Σ D, archivadas incluidas", () => {
+    let conAsignaciones = 0;
+    fc.assert(
+      fc.property(secuenciaLarga, (secuencia) => {
+        recorrer(secuencia, (_antes, op, r) => {
+          const e = r.estado;
+          expect(saldoTotal(e), `tras ${op.tipo}`).toBe(porAsignarDe(e) + sumaD(e));
+          expect(porAsignarDe(e)).toBe(derivados(e).porAsignarCents);
+          if (
+            e.asignaciones.some((a) => a.centavos !== 0n) &&
+            e.categorias.some((c) => c.archived)
+          ) {
+            conAsignaciones += 1;
+          }
+        });
+      }),
+      CORRIDAS,
+    );
+    expect(
+      conAsignaciones,
+      "P-1 casi nunca vio asignaciones con categorías archivadas",
+    ).toBeGreaterThan(CORRIDAS.numRuns / 10);
+  });
+});
+
+describe("RN-03 [c43] P-2 · E = PA + Σ A, y Σ A = Σ G + Σ D(actual)", () => {
+  it("después de cada operación de cualquier secuencia", () => {
+    let conCeldas = 0;
+    fc.assert(
+      fc.property(secuenciaLarga, (secuencia) => {
+        recorrer(secuencia, (_antes, op, r) => {
+          const e = r.estado;
+          const d = derivados(e);
+          expect(d.entradaCents, `E tras ${op.tipo}`).toBe(d.porAsignarCents + sumaA(e));
+          expect(sumaA(e), `Σ A tras ${op.tipo}`).toBe(sumaG(e) + sumaD(e));
+          if (sumaA(e) !== 0n) conCeldas += 1;
+        });
+      }),
+      CORRIDAS,
+    );
+    expect(conCeldas, "P-2 casi nunca tuvo asignaciones").toBeGreaterThan(CORRIDAS.numRuns);
+  });
+});
+
+describe("RN-16 [c44] P-4 · con PA ≥ 0, una asignación o un movimiento de asignación ACEPTADOS dejan PA ≥ 0", () => {
+  it("fijar celda y mover: si PA ≥ 0 antes y se acepta, PA ≥ 0 después; mover no cambia PA", () => {
+    const vistos = { fijar_celda: 0, mover_asignacion: 0 };
+    let subidas = 0;
+    fc.assert(
+      fc.property(secuenciaLarga, (secuencia) => {
+        recorrer(secuencia, (antes, op, r) => {
+          if (!r.ok || (op.tipo !== "fijar_celda" && op.tipo !== "mover_asignacion")) return;
+          const paAntes = porAsignarDe(antes);
+          const paDespues = porAsignarDe(r.estado);
+          if (paAntes >= 0n) expect(paDespues, `PA tras ${op.tipo}`).toBeGreaterThanOrEqual(0n);
+          if (op.tipo === "mover_asignacion") expect(paDespues).toBe(paAntes);
+          else if (paDespues < paAntes) subidas += 1;
+          vistos[op.tipo] += 1;
+        });
+      }),
+      CORRIDAS,
+    );
+    expect(vistos.fijar_celda, "P-4 nunca vio un fijar aceptado").toBeGreaterThan(0);
+    expect(vistos.mover_asignacion, "P-4 nunca vio un mover aceptado").toBeGreaterThan(0);
+    expect(subidas, "P-4 nunca vio una asignación que SUBE y se acepta").toBeGreaterThan(0);
+  });
+
+  it("una subida que no alcanza se RECHAZA y el estado queda igual (el PA nunca pasa de ≥ 0 a < 0)", () => {
+    let rechazadas = 0;
+    fc.assert(
+      fc.property(secuenciaLarga, (secuencia) => {
+        recorrer(secuencia, (antes, op, r) => {
+          if (op.tipo !== "fijar_celda" || r.ok) return;
+          if (r.motivo === "insufficient_unassigned") {
+            expect(r.estado).toBe(antes);
+            rechazadas += 1;
+          }
+        });
+      }),
+      CORRIDAS,
+    );
+    expect(rechazadas, "P-4 nunca vio un insufficient_unassigned").toBeGreaterThan(0);
+  });
+});
+
+describe("RN-18 [c45] P-8 y P-10, parte de D · una transferencia o un ajuste no cambian ningún D en ningún periodo", () => {
+  const PERIODOS = [
+    "2026-01-01",
+    "2026-06-01",
+    "2026-09-01",
+    "2026-10-01",
+    "2026-11-01",
+    "2027-01-01",
+  ];
+  const todosLosD = (e: EstadoEspacio) =>
+    e.categorias.map((c) => PERIODOS.map((p) => disponibleDe(e, c.id, p)));
+  const transferenciaArb = opAbstractaArb.map((o): OpAbstracta => ({
+    ...o,
+    tipo: "transferencia",
+    mala: false,
+    fecha: { ...o.fecha, modo: "normal" },
+  }));
+  const ajusteArb = opAbstractaArb.map((o): OpAbstracta => ({
+    ...o,
+    tipo: "ajustar",
+    mala: false,
+  }));
+
+  it("P-8 [c45]: tras cualquier prefijo, agregar una transferencia aceptada deja todos los D de todos los periodos", () => {
+    let aceptadas = 0;
+    fc.assert(
+      fc.property(prefijoArb, transferenciaArb, (prefijo, o) => {
+        const antes = prefijoDe(prefijo);
+        const c = concretar(antes, o);
+        fc.pre(c !== null);
+        if (c === null) return;
+        const r = aplicarOperacion(antes, c.op);
+        fc.pre(r.ok);
+        expect(todosLosD(r.estado)).toEqual(todosLosD(antes));
+        aceptadas += 1;
+      }),
+      CORRIDAS,
+    );
+    expect(aceptadas, "P-8 casi nunca aceptó una transferencia").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
+    );
+  });
+
+  it("P-10 [c45]: agregar un ajuste de saldo aceptado (que sí escribe) deja todos los D de todos los periodos, y cambia E", () => {
+    let conCambio = 0;
+    fc.assert(
+      fc.property(prefijoArb, ajusteArb, (prefijo, o) => {
+        const antes = prefijoDe(prefijo);
+        const c = concretar(antes, o);
+        fc.pre(c !== null && c.op.tipo === "ajustar_saldo");
+        if (c === null) return;
+        const r = aplicarOperacion(antes, c.op);
+        fc.pre(r.ok && r.estado.movimientos.length > antes.movimientos.length);
+        expect(todosLosD(r.estado)).toEqual(todosLosD(antes));
+        expect(derivados(r.estado).entradaCents).not.toBe(derivados(antes).entradaCents);
+        conCambio += 1;
+      }),
+      CORRIDAS,
+    );
+    expect(conCambio, "P-10 casi nunca vio un ajuste que escribe").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
     );
   });
 });

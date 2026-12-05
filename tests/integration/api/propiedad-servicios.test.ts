@@ -17,6 +17,11 @@
  *       por el SQL de referencia escrito AQUÍ (parametrizado por espacio; no comparte código con la app) = el dominio.
  * Más una secuencia FIJA de control (no aleatoria) con una operación inválida por cada fila de la tabla del dominio.
  *
+ * F5-05b (c46): el mismo runner con las operaciones nuevas (fijar celda por E-42, mover por E-43 y categorías que nacen por
+ * E-33). Las asignaciones ya NO se arman por SQL: van por los servicios. Los derivados de (c) ahora incluyen el PLAN del periodo
+ * actual (A, G, D, arrastre y `version` de cada categoría, PA y sobregiros) por SQL escrito aquí = `planActualDe` del dominio,
+ * y la secuencia fija suma una inválida por cada regla nueva.
+ *
  * Corridas: `PROP_API_RUNS` (10 por defecto) × 12 operaciones, cada una en su espacio nuevo. La semilla se imprime
  * SIEMPRE (`PROP_API_SEED` la fija). La reducción de una falla se acota a 20 s. La nocturna ×10 espera a Postgres en
  * `nightly.yml` (F5-05).
@@ -27,16 +32,20 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import {
   aplicarOperacion,
   derivados,
+  planActualDe,
   type Derivados,
   type EstadoEspacio,
   type OperacionEspacio,
 } from "@/domain/espacio";
 import { CrearCuenta, SoloVersion, AjustarSaldo } from "@/contracts/accounts";
+import { CrearCategoria } from "@/contracts/categories";
 import { NuevoMovimiento } from "@/contracts/movements";
+import { FijarCelda, MoverAsignacion } from "@/contracts/plan";
 import { formatCents, MAX_AMOUNT_CENTS } from "@/contracts/shared/money";
 import * as cuentas from "@/server/accounts/accounts.service";
 import * as categorias from "@/server/categories/categories.service";
 import * as movimientos from "@/server/movements/movements.service";
+import * as planes from "@/server/plan/plan.service";
 import type { PrismaClient } from "@/server/shared/db/generated/client";
 import type { Actor } from "@/server/shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "@/server/shared/db/locks";
@@ -50,12 +59,13 @@ import {
   secuenciaArb,
   type OpAbstracta,
 } from "../../generadores/operaciones";
-import { asignacion, clientePrueba, type Persona } from "./_mundo";
+import { clientePrueba, type Persona } from "./_mundo";
 
 const MAX = MAX_AMOUNT_CENTS as bigint;
 /** El reloj de la app: 2026-11-20 12:00 en Bogotá. */
 const AHORA_APP = new Date("2026-11-20T17:00:00.000Z");
 const NOVIEMBRE = "2026-11-01";
+const OCTUBRE = "2026-10-01";
 const p: PrismaClient = clientePrueba();
 
 const deps = {
@@ -290,6 +300,30 @@ async function llamarServicio(ctx: Contexto, actor: Actor, op: OperacionEspacio)
       else await cuentas.borrarCuenta(actor, id, entrada, deps);
       return;
     }
+    case "crear_categoria": {
+      const entrada = validar(CrearCategoria, { name: `Categoría ${op.id}`, group: "needs" });
+      ctx.real.set(op.id, (await categorias.crearCategoria(actor, entrada, deps)).id);
+      return;
+    }
+    case "fijar_celda": {
+      const entrada = validar(FijarCelda, {
+        amount: formatCents(op.centavos),
+        version: op.version,
+      });
+      await planes.fijarCelda(actor, op.periodo.slice(0, 7), r(op.categoryId), entrada, deps);
+      return;
+    }
+    case "mover_asignacion": {
+      const entrada = validar(MoverAsignacion, {
+        fromCategoryId: r(op.fromCategoryId),
+        toCategoryId: r(op.toCategoryId),
+        amount: formatCents(op.centavos),
+        fromVersion: op.fromVersion,
+        toVersion: op.toVersion,
+      });
+      await planes.moverAsignacion(actor, op.periodo.slice(0, 7), entrada, deps);
+      return;
+    }
     case "archivar_categoria":
     case "desarchivar_categoria": {
       const id = r(op.categoryId);
@@ -350,6 +384,80 @@ async function dSql(spaceId: string, categoria: string, periodo: string): Promis
                      AND occurred_on < (${periodo}::date + INTERVAL '1 month')::date), 0)
     )::bigint AS v`;
   return f[0]!.v;
+}
+
+/** G(c, mes) = gastos − reembolsos de c con fecha dentro del mes de `periodo`, sin anulados ni cuentas borradas. */
+async function gSql(spaceId: string, categoria: string, periodo: string): Promise<bigint> {
+  const f = await p.$queryRaw<{ v: bigint }[]>`
+    SELECT COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount_cents ELSE -amount_cents END), 0)::bigint AS v
+      FROM movement
+     WHERE space_id = ${spaceId}::uuid AND category_id = ${categoria}::uuid
+       AND kind IN ('expense', 'refund') AND voided_at IS NULL
+       AND occurred_on >= ${periodo}::date AND occurred_on < (${periodo}::date + INTERVAL '1 month')::date
+       AND account_id IN (SELECT id FROM account WHERE deleted_at IS NULL)`;
+  return f[0]!.v;
+}
+/** La celda (c, periodo): monto y `version` (`null` si no hay fila). */
+async function celdaSql(
+  spaceId: string,
+  categoria: string,
+  periodo: string,
+): Promise<{ monto: bigint; version: number | null }> {
+  const f = await p.$queryRaw<{ monto: bigint; version: number }[]>`
+    SELECT amount_cents::bigint AS monto, version FROM allocation
+     WHERE space_id = ${spaceId}::uuid AND category_id = ${categoria}::uuid AND period = ${periodo}::date`;
+  return f[0] ? { monto: f[0].monto, version: f[0].version } : { monto: 0n, version: null };
+}
+
+/**
+ * El PLAN del periodo actual por SQL escrito aquí (F5-05b, c46): por categoría, si se ve (activa, o archivada con A, G o D
+ * distintos de 0), A, G, D, arrastre D(mes anterior) y `version` de la celda; más PA y cuántas visibles están en sobregiro.
+ * No comparte código con la app ni con `planDelPeriodo`.
+ */
+async function planSql(ctx: Contexto, estado: EstadoEspacio): Promise<unknown> {
+  const porCategoria: Record<string, unknown> = {};
+  let sobregiros = 0;
+  for (const c of estado.categorias) {
+    const id = idReal(ctx, c.id);
+    const celda = await celdaSql(ctx.spaceId, id, NOVIEMBRE);
+    const gastado = await gSql(ctx.spaceId, id, NOVIEMBRE);
+    const disp = await dSql(ctx.spaceId, id, NOVIEMBRE);
+    const visible = !c.archived || celda.monto !== 0n || gastado !== 0n || disp !== 0n;
+    if (!visible) {
+      porCategoria[c.id] = { visible };
+      continue;
+    }
+    if (disp < 0n) sobregiros += 1;
+    porCategoria[c.id] = {
+      visible,
+      allocated: celda.monto,
+      spent: gastado,
+      available: disp,
+      carryover: await dSql(ctx.spaceId, id, OCTUBRE),
+      version: celda.version,
+    };
+  }
+  return { porCategoria, porAsignar: await paSql(ctx.spaceId), sobregiros };
+}
+/** Lo mismo, pero de `planActualDe` (la gemela pura del dominio). */
+function planDominio(estado: EstadoEspacio): unknown {
+  const plan = planActualDe(estado);
+  const visibles = new Map(plan.grupos.flatMap((g) => g.categories).map((c) => [c.id, c]));
+  const porCategoria: Record<string, unknown> = {};
+  for (const c of estado.categorias) {
+    const v = visibles.get(c.id);
+    porCategoria[c.id] = v
+      ? {
+          visible: true,
+          allocated: v.allocated,
+          spent: v.spent,
+          available: v.available,
+          carryover: v.carryover,
+          version: v.allocationVersion,
+        }
+      : { visible: false };
+  }
+  return { porCategoria, porAsignar: plan.porAsignar, sobregiros: plan.overspentCount };
 }
 
 /** Los derivados por SQL con los ids del DOMINIO (para compararlos con `derivados(estado)`). */
@@ -504,6 +612,14 @@ async function paso(
       `DERIVADOS distintos tras el paso ${indice} (${op.tipo}): SQL ${JSON.stringify(sql, bigint)} ≠ dominio ${JSON.stringify(esperadoD, bigint)} · ${contexto}`,
     );
   }
+  // c46: el plan del periodo actual (A, G, D, arrastre, version, PA, sobregiros) por SQL = dominio.
+  const planSqlAhora = JSON.stringify(await planSql(ctx, nuevo), bigint);
+  const planDom = JSON.stringify(planDominio(nuevo), bigint);
+  if (planSqlAhora !== planDom) {
+    throw new Error(
+      `PLAN distinto tras el paso ${indice} (${op.tipo}): SQL ${planSqlAhora} ≠ dominio ${planDom} · ${contexto}`,
+    );
+  }
   expect(await cuentasVivasSql(ctx), `cuentas vivas tras el paso ${indice}`).toEqual(
     nuevo.cuentas
       .filter((c) => !c.deleted)
@@ -608,12 +724,36 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
     esperadoCents: esperado,
   });
 
+  const fijar = (
+    categoryId: string,
+    centavos: bigint,
+    version: number | null,
+    periodo = NOVIEMBRE,
+  ): OperacionEspacio => ({ tipo: "fijar_celda", categoryId, periodo, centavos, version });
+  const mover = (
+    from: string,
+    to: string,
+    centavos: bigint,
+    fromVersion: number | null,
+    toVersion: number | null,
+  ): OperacionEspacio => ({
+    tipo: "mover_asignacion",
+    fromCategoryId: from,
+    toCategoryId: to,
+    periodo: NOVIEMBRE,
+    centavos,
+    fromVersion,
+    toVersion,
+  });
+
   /**
    * Cada paso dice qué decide el DOMINIO (`ok`); el runner exige que el servicio coincida y que el resto de
    * invariantes se cumpla. Ids del dominio: cuentas a1–a3 (sembradas), a4 y a5 (creadas aquí); categorías c1–c3
    * con s1, s2 | s3 | —; movimientos m1… (los pone esta lista).
    */
   const CONTROL: Paso0[] = [
+    // La asignación de partida va por E-42 (antes, por SQL): c1 en 300,00 (version 1).
+    { op: fijar("c1", 30_000n, null), ok: true, nota: "fijar celda: crea la de c1" },
     // crear cuenta: apertura fuera de rango
     {
       op: {
@@ -866,18 +1006,100 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
       ok: true,
       nota: "anular un ajuste (c48): se acepta",
     },
+    // ── F5-05b (c46): una inválida por cada regla nueva de E-42 y E-43 ──
+    { op: fijar("c2", 5_000n, null), ok: true, nota: "E-42: crea la celda de c2 (version 1)" },
+    { op: fijar("c2", 7_000n, 1), ok: true, nota: "E-42: sube con PA suficiente" },
+    {
+      op: fijar("c2", 7_000n, 2),
+      ok: true,
+      nota: "E-42: mismo monto con la versión vigente (sin cambio)",
+    },
+    { op: fijar("c2", 2_000n, 2), ok: true, nota: "E-42: baja" },
+    { op: fijar("c2", 0n, 3), ok: true, nota: "E-42: quitar deja la fila en 0 (version 4)" },
+    { op: fijar("c2", 100n, null), ok: false, nota: "E-42: version null con la celda escrita" },
+    { op: fijar("c2", 100n, 1), ok: false, nota: "E-42: versión vieja" },
+    { op: fijar("c3", 100n, 1), ok: false, nota: "E-42: número sin celda" },
+    {
+      op: fijar("c3", 100n, null, "2026-12-01"),
+      ok: false,
+      nota: "E-42: periodo futuro (la base lo aceptaría)",
+    },
+    {
+      op: fijar("c3", 100n, null, "1999-12-01"),
+      ok: false,
+      nota: "E-42: periodo anterior a 2000-01",
+    },
+    { op: fijar("c3", MAX, null), ok: false, nota: "E-42: subir sin PA (insufficient_unassigned)" },
+    { op: fijar("zzz", 100n, null), ok: false, nota: "E-42: una categoría que no existe" },
+    {
+      op: mover("c2", "c2", 100n, 4, 4),
+      ok: false,
+      nota: "E-43: misma categoría (same_category, lo rechaza el contrato)",
+    },
+    { op: mover("c2", "zzz", 100n, 4, null), ok: false, nota: "E-43: destino que no existe" },
+    { op: mover("zzz", "c2", 100n, null, 4), ok: false, nota: "E-43: origen que no existe" },
+    { op: mover("c2", "c3", 100n, 1, null), ok: false, nota: "E-43: versión vieja del origen" },
+    { op: mover("c2", "c3", 100n, 4, 1), ok: false, nota: "E-43: número del destino sin celda" },
+    {
+      op: mover("c2", "c3", 100n, 4, null),
+      ok: true,
+      nota: "E-43: mueve y crea la celda de c3 (c2 queda en −1,00)",
+    },
+    {
+      op: mover("c2", "c3", 100n, 5, 1),
+      ok: true,
+      nota: "E-43: mueve con las dos celdas existentes",
+    },
+    {
+      op: { tipo: "archivar_categoria", categoryId: "c3" },
+      ok: true,
+      nota: "archivar c3 con D > 0 (la devuelve)",
+    },
+    { op: fijar("c3", 5_000n, 3), ok: false, nota: "E-42: categoría archivada" },
+    {
+      op: fijar("c3", 0n, 3),
+      ok: true,
+      nota: "E-42: archivada con el mismo monto y la versión vigente: sin cambio",
+    },
+    { op: mover("c2", "c3", 100n, 6, 3), ok: false, nota: "E-43: destino archivado" },
+    { op: mover("c3", "c2", 100n, 3, 6), ok: false, nota: "E-43: origen archivado" },
+    {
+      op: { tipo: "crear_categoria", id: "c4" },
+      ok: true,
+      nota: "una categoría que nace a mitad de la historia",
+    },
+    {
+      op: fijar("c2", -MAX, 6),
+      ok: true,
+      nota: "E-42: una celda negativa grande (bajar no pide PA)",
+    },
+    {
+      op: mover("c2", "c1", 100n, 7, 1),
+      ok: false,
+      nota: "E-43: el origen saldría de −MAX (amount_out_of_range)",
+    },
+    {
+      op: crear("m11", "income", { amountCents: MAX }),
+      ok: true,
+      nota: "un ingreso grande: da PA para llegar a MAX",
+    },
+    { op: fijar("c1", MAX, 1), ok: true, nota: "E-42: una celda en exactamente MAX" },
+    {
+      op: mover("c4", "c1", 100n, null, 2),
+      ok: false,
+      nota: "E-43: el destino pasaría de MAX (amount_out_of_range)",
+    },
+    {
+      op: mover("c4", "c1", 100n, null, 1),
+      ok: false,
+      nota: "E-43: versión vieja del destino, antes que el rango",
+    },
   ];
 
   it("[c61] cada paso: acuerdo, P-13 por SQL en cada rechazo y derivados por SQL = dominio", async () => {
     const ctx = await sembrar();
     let estado = estadoInicial();
     const motivos = new Set<string>();
-    // Una asignación (E-42 llega en F5-05): por SQL, igual en el dominio y en la base.
-    await asignacion(p, ctx.spaceId, ctx.ana, idReal(ctx, "c1"), NOVIEMBRE, 30_000n);
-    estado = {
-      ...estado,
-      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n, version: 1 }],
-    };
     for (const [i, { op, ok, nota }] of CONTROL.entries()) {
       const r = await paso(ctx, estado, op, i % 2 === 0 ? 0 : 1, i, ok).catch((e: unknown) => {
         throw new Error(`paso ${i} («${nota}»): ${e instanceof Error ? e.message : String(e)}`, {
@@ -902,6 +1124,11 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
       "has_balance",
       "has_movements",
       "not_found",
+      // F5-05b (c46): una por cada regla nueva.
+      "period_out_of_range",
+      "version_conflict",
+      "insufficient_unassigned",
+      "same_category",
     ]) {
       expect(motivos.has(motivo), `el control no ejerce el rechazo ${motivo}`).toBe(true);
     }
@@ -910,12 +1137,8 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
   it("[c61] control de categorías: archivar con D > 0 devuelve D (asignación −D), con D = 0 archiva sin asignación, con D < 0 se rechaza; y lo guardado en una categoría archivada es de solo lectura", async () => {
     const ctx = await sembrar();
     let estado = estadoInicial();
-    await asignacion(p, ctx.spaceId, ctx.ana, idReal(ctx, "c1"), NOVIEMBRE, 30_000n);
-    estado = {
-      ...estado,
-      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n, version: 1 }],
-    };
     const pasos: [OperacionEspacio, boolean][] = [
+      [fijar("c1", 30_000n, null), true], // por E-42 (antes, por SQL)
       [crear("m1", "expense", { amountCents: 20_000n }), true], // D(c1) = 100,00
       [crear("m2", "expense", { categoryId: "c2", amountCents: 50_000n }), true], // D(c2) = −500,00
       [{ tipo: "archivar_categoria", categoryId: "c2" }, false], // negative_available

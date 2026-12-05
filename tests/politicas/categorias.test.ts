@@ -178,6 +178,35 @@ describe("EN-8 · la celda de asignación nunca con upsert", () => {
   });
 });
 
+describe("F5-05b · toda escritura de la celda de asignación vive en plan.repo.ts", () => {
+  const ESCRIBE_ALLOCATION =
+    /allocation\s*\.\s*(create|createMany|update|updateMany|delete|deleteMany)\b|INSERT\s+INTO\s+"?allocation"?|UPDATE\s+"?allocation"?\s+SET|DELETE\s+FROM\s+"?allocation"?/i;
+
+  it("ningún archivo de src/server fuera de plan.repo.ts escribe allocation (E-42, E-43 y el archivo de una categoría pasan por el repositorio)", () => {
+    const otros = servidor
+      .filter(([a]) => a !== PLAN_REPO)
+      .filter(([, c]) => ESCRIBE_ALLOCATION.test(c))
+      .map(([a]) => a);
+    expect(otros).toEqual([]);
+  });
+
+  it("el detector sí atrapa cada forma de escribir la tabla (prueba del propio control)", () => {
+    expect(ESCRIBE_ALLOCATION.test("await tx.allocation.create({})")).toBe(true);
+    expect(ESCRIBE_ALLOCATION.test("await tx.allocation.updateMany({})")).toBe(true);
+    expect(ESCRIBE_ALLOCATION.test("INSERT INTO allocation (a) VALUES (1)")).toBe(true);
+    expect(ESCRIBE_ALLOCATION.test("UPDATE allocation SET amount_cents = 1")).toBe(true);
+    expect(ESCRIBE_ALLOCATION.test("await tx.category.create({})")).toBe(false);
+    expect(ESCRIBE_ALLOCATION.test("await tx.allocation.findFirst({})")).toBe(false);
+  });
+
+  it("plan.repo.ts escribe la celda con INSERT (create) o UPDATE … WHERE version (updateMany con version), nunca con update a secas", () => {
+    const repo = sinComentarios(leer(PLAN_REPO));
+    expect(repo).toMatch(/allocation\.create\(/);
+    expect(repo).toMatch(/allocation\.updateMany\(/);
+    expect(repo).not.toMatch(/allocation\.update\(/);
+  });
+});
+
 describe("S8 [c26, c27] SeedKey y la semilla son lo mismo", () => {
   it("las claves de SeedKey y las de la semilla son las mismas, 20 y sin repetidas", () => {
     const claves = (SeedKey as unknown as { options: string[] }).options;

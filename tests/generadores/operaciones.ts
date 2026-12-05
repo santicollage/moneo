@@ -11,12 +11,18 @@
  * viejo. Cada vez que la operación concreta de verdad cae en uno de esos casos, `concretar` lo anota en
  * `etiquetas`: la prueba del generador (c54) exige verlas todas, así que quitar una rama la pone en rojo.
  *
- * Fuera de alcance (F5-05): fijar celda, mover, repetir mes y categorías que nacen a mitad de la historia.
+ * F5-05b (c41): entran `fijar_celda` (E-42), `mover` (E-43) y `crear_categoria` (categorías que nacen a mitad de la historia),
+ * cada una con sus inválidas a propósito: subir sin PA, periodo futuro, categoría archivada, `version` vieja, misma
+ * categoría y celda fuera de rango (etiquetas `asignacion_*`, `mover_*` y `celda_fuera_de_rango`). Una etiqueta de una inválida
+ * se pone SOLO si el dominio rechaza de seguro esa operación, aunque otra regla también la rechace.
+ *
+ * Fuera de alcance (F5-05): repetir mes.
  */
 import fc from "fast-check";
 import { fusionar, type CambiosMovimiento } from "@/domain/movimientos";
 import {
   aplicarOperacion,
+  derivados,
   saldoDe,
   type CuentaEspacio,
   type EstadoEspacio,
@@ -44,6 +50,9 @@ export const TIPOS_OP = [
   "borrar_cuenta",
   "archivar_categoria",
   "desarchivar_categoria",
+  "crear_categoria",
+  "fijar_celda",
+  "mover",
 ] as const;
 export type TipoOp = (typeof TIPOS_OP)[number];
 
@@ -62,6 +71,9 @@ const PESOS: Record<TipoOp, number> = {
   borrar_cuenta: 2,
   archivar_categoria: 2,
   desarchivar_categoria: 2,
+  crear_categoria: 1,
+  fijar_celda: 6,
+  mover: 4,
 };
 const TIPOS_PONDERADOS = TIPOS_OP.flatMap((t) => Array.from({ length: PESOS[t] }, () => t));
 
@@ -553,7 +565,194 @@ export function concretar(e: EstadoEspacio, o: OpAbstracta, indice = 0): Concret
       if (!categoria) return null;
       return ya({ tipo: "desarchivar_categoria", categoryId: categoria.id }, []);
     }
+    case "crear_categoria":
+      return ya({ tipo: "crear_categoria", id: `c${e.categorias.length + 1 + indice}` }, []);
+    case "fijar_celda":
+      return concretarFijar(e, o);
+    case "mover":
+      return concretarMover(e, o);
   }
+}
+
+// ───────────────────────────── asignaciones (F5-05b) ─────────────────────────────
+
+/** El primer día del mes que sigue a «hoy»: un periodo futuro para la app (la base lo aceptaría, D6). */
+function periodoFuturo(hoy: string): string {
+  const [anio = 0, mes = 1] = hoy.slice(0, 7).split("-").map(Number);
+  return mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, "0")}-01`;
+}
+
+/** El periodo de la celda (`YYYY-MM-01`): el actual dos de cada tres veces; si no, uno de los últimos seis meses. */
+function periodoDeCelda(e: EstadoEspacio, o: OpAbstracta): string {
+  const mes = o.d % 3 === 0 ? MESES[o.fecha.mes % MESES.length]! : MESES[0];
+  return `${mes}-01`;
+}
+
+const celdaDe = (e: EstadoEspacio, categoryId: string, periodo: string) =>
+  e.asignaciones.find((a) => a.categoryId === categoryId && a.periodo === periodo);
+
+/** `version` que NO es la vigente de la celda: `null` con celda, `vigente + 1`, o `1` sin celda. */
+function versionVieja(celda: { version: number } | undefined, sel: number): number | null {
+  if (!celda) return 1;
+  return sel % 2 === 0 ? null : celda.version + 1;
+}
+
+const acotar = (x: bigint): bigint => (x > MAX ? MAX : x < -MAX ? -MAX : x);
+
+function concretarFijar(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
+  const activasCat = e.categorias.filter((c) => !c.archived);
+  const rotas = e.categorias.filter((c) => c.archived);
+  // Las inválidas a propósito (una de cuatro `mala`): se reparten por `c`.
+  const variante = o.mala ? o.c % 6 : -1;
+  const categoria =
+    (variante === 0 ? pick(rotas, o.a) : undefined) ??
+    pick(activasCat, o.a) ??
+    pick(e.categorias, o.a);
+  if (!categoria) return null;
+  const periodo = variante === 1 ? periodoFuturo(e.hoy) : periodoDeCelda(e, o);
+  const celda = celdaDe(e, categoria.id, periodo);
+  const actual = celda?.centavos ?? 0n;
+  const pa = derivados(e).porAsignarCents;
+  const quedaPorAsignar = pa > 0n ? pa : 0n;
+  // El monto nuevo: quitar, subir dentro de lo que alcanza, bajar, repetir, o una celda negativa grande (sin PA que gastar).
+  let nuevo: bigint;
+  switch (o.b % 6) {
+    case 0:
+      nuevo = 0n;
+      break;
+    case 1:
+    case 2:
+      nuevo = acotar(actual + (o.monto % (quedaPorAsignar + 1n)));
+      break;
+    case 3:
+      nuevo = acotar(actual - (o.monto % 100_000n));
+      break;
+    case 4:
+      nuevo = actual;
+      break;
+    default:
+      nuevo = o.signo ? acotar(actual + (o.monto % 10_000n)) : -o.monto;
+  }
+  let version: number | null = celda?.version ?? null;
+  const et: string[] = [];
+  if (variante === 0 && nuevo === actual) nuevo = actual === MAX ? actual - 1n : actual + 1n;
+  if (variante === 1) et.push("asignacion_periodo_futuro");
+  if (variante === 2) {
+    version = versionVieja(celda, o.d);
+    et.push("asignacion_version_vieja");
+  }
+  if (variante === 3) {
+    // Subir más de lo que alcanza (si el tope A-1 lo permite).
+    const quiere = actual + quedaPorAsignar + 1n;
+    if (quiere <= MAX) nuevo = quiere;
+  }
+  if (nuevo > actual && pa - (nuevo - actual) < 0n) et.push("asignacion_sin_pa");
+  // Archivada: se rechaza de seguro salvo con la versión vigente y el mismo monto (200 sin escribir).
+  if (categoria.archived && !(version === (celda?.version ?? null) && nuevo === actual)) {
+    et.push("asignacion_categoria_archivada");
+  }
+  et.push(...etiquetasDeMonto(nuevo < 0n ? -nuevo : nuevo));
+  return ya(
+    { tipo: "fijar_celda", categoryId: categoria.id, periodo, centavos: nuevo, version },
+    et,
+  );
+}
+
+function concretarMover(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
+  if (e.categorias.length < 2) return null;
+  const activasCat = e.categorias.filter((c) => !c.archived);
+  const rotas = e.categorias.filter((c) => c.archived);
+  const variante = o.mala ? o.c % 6 : -1;
+  const periodo = variante === 2 ? periodoFuturo(e.hoy) : periodoDeCelda(e, o);
+  let origen = pick(activasCat, o.a) ?? pick(e.categorias, o.a);
+  if (!origen) return null;
+  let destino =
+    pick(
+      activasCat.filter((c) => c.id !== origen!.id),
+      o.b,
+    ) ??
+    pick(
+      e.categorias.filter((c) => c.id !== origen!.id),
+      o.b,
+    );
+  if (!destino) return null;
+  let monto = (o.monto % 100_000n) + 1n;
+  const et: string[] = [];
+  if (variante === 0) {
+    destino = origen;
+    et.push("mover_misma_categoria");
+  } else if (variante === 1) {
+    const archivada = pick(rotas, o.d);
+    if (archivada) {
+      // La archivada va de origen o de destino, y las dos nunca son la misma.
+      if (o.d % 2 === 0) {
+        destino = archivada;
+        if (origen.id === destino.id)
+          origen =
+            pick(
+              activasCat.filter((c) => c.id !== archivada.id),
+              o.a,
+            ) ?? origen;
+      } else {
+        origen = archivada;
+        if (origen.id === destino.id)
+          destino =
+            pick(
+              activasCat.filter((c) => c.id !== archivada.id),
+              o.b,
+            ) ?? destino;
+      }
+      if (origen.id !== destino.id) et.push("mover_categoria_archivada");
+    }
+  } else if (variante === 2) {
+    et.push("asignacion_periodo_futuro");
+  } else if (variante === 4) {
+    // Una celda que se saldría de ±MAX: el origen negativo o el destino positivo de ESTE periodo.
+    const celdas = e.asignaciones.filter((a) => a.periodo === periodo);
+    const negativa = celdas.find((a) => a.centavos < 0n);
+    const positiva = celdas.find((a) => a.centavos > 0n);
+    if (negativa) {
+      origen = e.categorias.find((c) => c.id === negativa.categoryId) ?? origen;
+      destino =
+        pick(
+          e.categorias.filter((c) => c.id !== origen!.id),
+          o.b,
+        ) ?? destino;
+      monto = MAX + negativa.centavos + 1n;
+      et.push("celda_fuera_de_rango");
+    } else if (positiva) {
+      destino = e.categorias.find((c) => c.id === positiva.categoryId) ?? destino;
+      origen =
+        pick(
+          e.categorias.filter((c) => c.id !== destino!.id),
+          o.a,
+        ) ?? origen;
+      monto = MAX - positiva.centavos + 1n;
+      et.push("celda_fuera_de_rango");
+    }
+  }
+  const celdaO = celdaDe(e, origen.id, periodo);
+  const celdaD = celdaDe(e, destino.id, periodo);
+  let fromVersion: number | null = celdaO?.version ?? null;
+  let toVersion: number | null = celdaD?.version ?? null;
+  if (variante === 3) {
+    if (o.d % 2 === 0) fromVersion = versionVieja(celdaO, o.d);
+    else toVersion = versionVieja(celdaD, o.d);
+    et.push("asignacion_version_vieja");
+  }
+  et.push(...etiquetasDeMonto(monto));
+  return ya(
+    {
+      tipo: "mover_asignacion",
+      fromCategoryId: origen.id,
+      toCategoryId: destino.id,
+      periodo,
+      centavos: monto,
+      fromVersion,
+      toVersion,
+    },
+    et,
+  );
 }
 
 // ───────────────────────────── correr una secuencia en el dominio ─────────────────────────────
