@@ -334,7 +334,7 @@ async function auditorias(spaceId: string) {
   const filas = await p.auditEvent.findMany({
     where: { spaceId, entity: "allocation" },
     orderBy: { occurredAt: "asc" },
-    select: { entityId: true, action: true, changes: true, actorId: true },
+    select: { id: true, entityId: true, action: true, changes: true, actorId: true },
   });
   return filas;
 }
@@ -533,10 +533,13 @@ describe("F5-05b E-42 · fijar una celda (UC-19, RN-16, EN-8)", () => {
     const celda = await celdaSql(mercado, NOV);
     expect(celda).toMatchObject({ amountCents: 0n, version: 2 });
     const audit = await auditorias(m.X);
-    expect(audit.map((a) => [a.action, a.changes])).toEqual([
-      ["create", { amount_cents: [null, "60000"] }],
-      ["update", { amount_cents: ["60000", "0"] }],
-    ]);
+    // Sin depender del orden de las filas (el `occurred_at` sale de la base).
+    expect(resumen(audit)).toEqual(
+      [
+        `create ${JSON.stringify({ amount_cents: [null, "60000"] })}`,
+        `update ${JSON.stringify({ amount_cents: ["60000", "0"] })}`,
+      ].sort(),
+    );
   });
 
   it("D9 [c30]: fijar octubre con el reloj en noviembre → 200; D de octubre y de noviembre cambian; categoryAfter.period es 2026-10; 2026-12 → 422 period_out_of_range", async () => {
@@ -841,7 +844,7 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
     await fijarOk(gatos, "100.00", null);
     const paAntes = await refPA(m.X);
     const sumaDAntes = await refSumaD(m.X, NOV);
-    const auditoriasAntes = (await auditorias(m.X)).length;
+    const vistas = new Set((await auditorias(m.X)).map((a) => a.id));
     const j = await mueveOk(movimiento(gatos, mercado, "100.00", 1, 1));
     expect(j).toEqual({
       from: { categoryId: gatos, period: "2026-11", amount: "0.00", version: 2 },
@@ -851,7 +854,7 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
     expect(await refSumaD(m.X, NOV)).toBe(sumaDAntes);
     expect(await refD(m.X, gatos, NOV)).toBe(0n);
     expect(await refD(m.X, mercado, NOV)).toBe(centavos(700));
-    const nuevas = (await auditorias(m.X)).slice(auditoriasAntes);
+    const nuevas = (await auditorias(m.X)).filter((a) => !vistas.has(a.id));
     expect(nuevas).toHaveLength(2);
     const celdaGatos = (await celdaSql(gatos, NOV))!;
     const celdaMercado = (await celdaSql(mercado, NOV))!;
@@ -870,7 +873,7 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
     const { mercado, gatos, motos } = m.categorias;
     await ingreso("1000.00");
     await fijarOk(mercado, "600.00", null);
-    const antes = (await auditorias(m.X)).length;
+    const vistas = new Set((await auditorias(m.X)).map((a) => a.id));
     // Origen sin celda (Gatos), destino con celda (Mercado).
     const a = await mueveOk(movimiento(gatos, mercado, "100.00", null, 1));
     expect(a.from).toEqual({ categoryId: gatos, period: "2026-11", amount: "-100.00", version: 1 });
@@ -886,7 +889,7 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
     });
     expect(b.to).toEqual({ categoryId: motos, period: "2026-11", amount: "50.00", version: 1 });
     expect(await refPA(m.X)).toBe(centavos(400));
-    const nuevas = (await auditorias(m.X)).slice(antes);
+    const nuevas = (await auditorias(m.X)).filter((a) => !vistas.has(a.id));
     expect(resumen(nuevas)).toEqual(
       [
         `create ${JSON.stringify({ amount_cents: [null, "-10000"] })}`,

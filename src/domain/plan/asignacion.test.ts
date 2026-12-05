@@ -285,6 +285,17 @@ describe("RN-18 / D8 / A-1 · decidirMover, en el orden de la tabla (referencia 
     ).toEqual({ tipo: "fuera_de_rango", campo: "fromCategoryId" });
   });
 
+  it("orden: la versión vieja del ORIGEN pesa más que su rango", () => {
+    expect(
+      decidirMover(
+        base({
+          origen: lado({ celda: { centavos: -MAX, version: 1 }, versionEsperada: 4 }),
+          monto: 1n,
+        }),
+      ),
+    ).toEqual({ tipo: "conflicto_version", campo: "fromCategoryId" });
+  });
+
   it("orden: versión pesa más que rango", () => {
     expect(
       decidirMover(
