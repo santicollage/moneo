@@ -158,14 +158,34 @@ export type PlanDominio = GruposArmados & {
   readonly porAsignar: bigint;
 };
 
+/** `2026-01-01` → `2025-12-01`. */
+function mesAnterior(periodo: string): string {
+  const [anio = 0, mes = 1] = periodo.split("-").map(Number);
+  return mes === 1 ? `${anio - 1}-12-01` : `${anio}-${String(mes - 1).padStart(2, "0")}-01`;
+}
+
 /**
- * El plan del `periodo` (`YYYY-MM-01`) calculado desde las filas crudas. A(c, p) es la celda de ese mes; G(c, p) son los
- * gastos − reembolsos del mes (sin anulados ni de cuentas borradas, la cuenta o la contracuenta); D sale de `disponible`.
+ * El plan del `periodo` (`YYYY-MM-01`) calculado desde las filas crudas y SIN pasar por `armarGrupos` (así el diferencial
+ * contra E-41 no comparte el ensamblado): A(c, p) es la celda de ese mes; G(c, p) son los gastos − reembolsos del mes (sin
+ * anulados ni de cuentas borradas, la cuenta o la contracuenta); D(p) y el arrastre D(p − 1) salen de `disponible`; el estado,
+ * de `estadoCategoria`; la visibilidad, las sumas por grupo y el conteo de sobregiros, de recorridos propios.
  */
 export function planDelPeriodo(entrada: EntradaPlan, periodo: string): PlanDominio {
   const borradas = new Set(entrada.cuentas.filter((c) => c.deleted).map((c) => c.id));
   const limite = primerDiaDelMesSiguiente(periodo);
-  const cifras: CifrasCategoria[] = entrada.categorias.map((cat) => {
+  const anterior = mesAnterior(periodo);
+  const porGrupo: Record<GrupoCategoria, CategoriaPlan[]> = {
+    needs: [],
+    wants: [],
+    savings: [],
+    investment: [],
+  };
+  let sumaDisponibles = 0n;
+  let sobregiros = 0;
+  const ordenadas = [...entrada.categorias].sort((a, b) =>
+    a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0,
+  );
+  for (const cat of ordenadas) {
     const celdas = entrada.asignaciones.filter((a) => a.categoryId === cat.id);
     const movimientos: MovimientoDominio[] = entrada.movimientos
       .filter((m) => m.categoryId === cat.id)
@@ -177,30 +197,41 @@ export function planDelPeriodo(entrada: EntradaPlan, periodo: string): PlanDomin
         cuentaBorrada: borradas.has(m.accountId),
         contraCuentaBorrada: m.counterAccountId !== null && borradas.has(m.counterAccountId),
       }));
+    const asignaciones = celdas.map((a) => ({ periodo: a.periodo, centavos: a.centavos }));
     const celda = celdas.find((a) => a.periodo === periodo);
+    const asignado = celda?.centavos ?? 0n;
     let gastado = 0n;
     for (const m of movimientos) {
       if (m.voided || m.cuentaBorrada || m.contraCuentaBorrada) continue;
       if (m.occurredOn < periodo || m.occurredOn >= limite) continue;
-      if (m.kind === "expense") gastado += m.amountCents;
-      else if (m.kind === "refund") gastado -= m.amountCents;
+      gastado += m.kind === "expense" ? m.amountCents : m.kind === "refund" ? -m.amountCents : 0n;
     }
-    return {
+    const disp = disponible(asignaciones, movimientos, periodo);
+    sumaDisponibles += disp;
+    // El arrastre se lee del mes anterior, no se deduce de D − A + G.
+    const arrastre = disponible(asignaciones, movimientos, anterior);
+    const estado = estadoCategoria({ carryover: arrastre, allocated: asignado, spent: gastado });
+    const seVe = !cat.archived || asignado !== 0n || gastado !== 0n || disp !== 0n;
+    if (!seVe) continue;
+    if (estado === "overspent") sobregiros += 1;
+    porGrupo[cat.group].push({
       id: cat.id,
       name: cat.name,
-      nameKey: cat.nameKey,
-      group: cat.group,
       archived: cat.archived,
-      allocated: celda?.centavos ?? 0n,
+      carryover: arrastre,
+      allocated: asignado,
       spent: gastado,
-      available: disponible(
-        celdas.map((a) => ({ periodo: a.periodo, centavos: a.centavos })),
-        movimientos,
-        periodo,
-      ),
+      available: disp,
+      funds: arrastre + asignado,
+      status: estado,
       allocationVersion: celda?.version ?? null,
-    };
-  });
+    });
+  }
+  const suma = (cs: readonly CategoriaPlan[], campo: "allocated" | "spent" | "available") => {
+    let t = 0n;
+    for (const c of cs) t += c[campo];
+    return t;
+  };
   const paraSaldos: MovimientoSaldo[] = entrada.movimientos.map((m) => ({
     kind: m.kind,
     direction: m.direction,
@@ -210,6 +241,18 @@ export function planDelPeriodo(entrada: EntradaPlan, periodo: string): PlanDomin
     voided: m.voided,
   }));
   const { entradaCents } = agregados(entrada.cuentas, paraSaldos);
-  const asignado = entrada.asignaciones.reduce((s, a) => s + a.centavos, 0n);
-  return { porAsignar: entradaCents - asignado, ...armarGrupos(cifras) };
+  let asignadoTotal = 0n;
+  for (const a of entrada.asignaciones) asignadoTotal += a.centavos;
+  return {
+    porAsignar: entradaCents - asignadoTotal,
+    overspentCount: sobregiros,
+    sumaDisponibles,
+    grupos: GRUPOS.map((group) => ({
+      group,
+      allocated: suma(porGrupo[group], "allocated"),
+      spent: suma(porGrupo[group], "spent"),
+      available: suma(porGrupo[group], "available"),
+      categories: porGrupo[group],
+    })),
+  };
 }

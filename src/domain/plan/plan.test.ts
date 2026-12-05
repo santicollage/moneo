@@ -118,6 +118,27 @@ describe("armarGrupos (D7c, D7e)", () => {
     expect(r.sumaDisponibles).toBe(p(64));
   });
 
+  it("EN-12 [c12]: una archivada con A 0, D 0 y solo G distinto de 0 (G 100 con arrastre 100) SÍ se muestra", () => {
+    const r = armarGrupos([
+      cifra({ id: "x", name: "Solo gasto", archived: true, spent: p(100), available: 0n }),
+    ]);
+    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["x"]);
+    expect(r.grupos[0]!.categories[0]).toMatchObject({
+      carryover: p(100),
+      funds: p(100),
+      status: "fully_spent",
+    });
+  });
+
+  it("D7c [c11]: el orden es por name_key y no por id ni por nombre: ids invertidos y un nombre con mayúscula inicial", () => {
+    const r = armarGrupos([
+      cifra({ id: "a", name: "Zapatos", nameKey: "zapatos" }),
+      cifra({ id: "z", name: "Árbol", nameKey: "árbol" }),
+      cifra({ id: "m", name: "mesa", nameKey: "mesa" }),
+    ]);
+    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["m", "z", "a"]);
+  });
+
   it("D7a [c13]: una activa sin nada se muestra en todo periodo, con todo en 0 y allocationVersion null", () => {
     const [c] = armarGrupos([cifra({ id: "n", name: "Nueva" })]).grupos[0]!.categories;
     expect(c).toMatchObject({

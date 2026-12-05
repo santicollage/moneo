@@ -70,7 +70,7 @@ describe("RN-19 [c3] límites", () => {
 });
 
 describe("RN-19 [c4] P-12 · estado único e invariante al escalar", () => {
-  const CORRIDAS = { numRuns: Number(process.env.PROP_NUM_RUNS ?? 200) };
+  const CORRIDAS = { numRuns: Math.max(200, Number(process.env.PROP_NUM_RUNS ?? 200)) };
   const tope = 60n * MAX_AMOUNT_CENTS;
   const monto = fc.bigInt({ min: -tope, max: tope });
   // Cerca de los bordes: G alrededor de 0, de 80 % de F y de F, para que las cinco ramas ocurran de verdad.
