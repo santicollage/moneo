@@ -295,6 +295,20 @@ describe("planDelPeriodo · la gemela pura", () => {
     expect(planDelPeriodo(e, OCT).sumaDisponibles).toBe(p(80));
   });
 
+  it("EN-12 [c12]: la gemela muestra una archivada con A 0 y D 0 en el periodo solo porque G ≠ 0 (arrastre 100, gasto 100)", () => {
+    const e = base({
+      categorias: [cat("x", "Solo gasto", "wants", true)],
+      asignaciones: [asig("x", SEP, 100)],
+      movimientos: [mov("expense", 100, "2026-10-10", { categoryId: "x" })],
+    });
+    const c = planDelPeriodo(e, OCT).grupos[1]!.categories;
+    expect(c.map((x) => [x.id, x.carryover, x.allocated, x.spent, x.available])).toEqual([
+      ["x", p(100), 0n, p(100), 0n],
+    ]);
+    // En noviembre ya no hay nada que mostrar: A 0, G 0, D 0.
+    expect(planDelPeriodo(e, NOV).grupos[1]!.categories).toEqual([]);
+  });
+
   it("D7a [c13]: una categoría activa aparece en un periodo anterior a todo, con ceros", () => {
     const e = base({ categorias: [cat("nueva", "Nueva")] });
     const c = planDelPeriodo(e, "2026-01-01").grupos[0]!.categories[0]!;
