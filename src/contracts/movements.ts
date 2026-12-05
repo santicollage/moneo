@@ -10,6 +10,8 @@
  *   cuerpo: no necesita la base).
  * - Salida: `categoryAfter = { categoryId, period, available }` solo en gasto y reembolso, SIN `status`
  *   (EN-28.3: lo agrega F5-05).
+ * - E-26 (F5-04c, A-6, EN-28.6): la consulta es `ConsultaMovimientos` (un campo por parámetro; `kind` es un arreglo: se REPITE
+ *   en la URL) y la salida `ListaMovimientos`. Un parámetro desconocido o repetido (salvo `kind`) y `from > to` son 400.
  * - E-30 (F5-04b, EN-28.5) valida en DOS niveles: `EditarMovimiento` (permisivo, antes del bloqueo: forma y al
  *   menos un campo) y, bajo el bloqueo y con el `kind` guardado, el esquema estricto de ese tipo
  *   (`esquemaEdicionDe`). `kind` nunca viaja; en una transferencia los campos son `fromAccountId` y `toAccountId`.
@@ -166,16 +168,18 @@ const Referencia = z.strictObject({ id: z.uuid(), name: z.string() });
 
 export const MotivoSoloLectura = z.enum(["voided", "account_archived", "category_archived"]);
 
+export const KindMovimiento = z.enum([
+  "income",
+  "expense",
+  "refund",
+  "transfer",
+  "balance_adjustment",
+  "closing_adjustment",
+]);
+
 export const Movimiento = z.strictObject({
   id: z.uuid(),
-  kind: z.enum([
-    "income",
-    "expense",
-    "refund",
-    "transfer",
-    "balance_adjustment",
-    "closing_adjustment",
-  ]),
+  kind: KindMovimiento,
   /** Solo en los ajustes: en los demás tipos el sentido lo da `kind`. */
   direction: z.enum(["inflow", "outflow"]).optional(),
   amount: Dinero,
@@ -247,3 +251,66 @@ export const EntryContext = z.strictObject({
   recents: z.array(z.strictObject({ categoryId: z.uuid(), subcategoryId: z.uuid().nullable() })),
 });
 export type SalidaEntryContext = z.output<typeof EntryContext>;
+
+// ───────────────────────────── E-26: lista ─────────────────────────────
+
+/** Un mes `YYYY-MM` (01–12). */
+const Mes = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+  .meta({ description: "Mes YYYY-MM, inclusivo.", example: "2026-11" });
+
+/**
+ * Parámetros de consulta de E-26 (todos opcionales). `cursor` y `limit` llegan como texto y los validan `decodificarCursor`
+ * (400 `invalid_cursor`) y `leerLimite` (400 `invalid_request`, 1 a 100, 50 por defecto). `kind` se repite:
+ * `?kind=expense&kind=refund`.
+ */
+export const ConsultaMovimientos = z
+  .strictObject({
+    cursor: z
+      .string()
+      .optional()
+      .meta({ description: "Opaco: el `nextCursor` de la página anterior." }),
+    limit: z
+      .string()
+      .optional()
+      .meta({ description: "Entero de 1 a 100 (50 por defecto).", example: "50" }),
+    from: Mes.optional(),
+    to: Mes.optional(),
+    accountId: z
+      .uuid()
+      .optional()
+      .meta({ description: "Movimientos que TOCAN la cuenta (origen o destino)." }),
+    categoryId: z.uuid().optional(),
+    subcategoryId: z.uuid().optional(),
+    holder: z
+      .union([z.literal("shared"), z.uuid()])
+      .optional()
+      .meta({
+        description:
+          "`shared` o el profileId de un titular: movimientos que tocan alguna cuenta de ese titular.",
+      }),
+    kind: z
+      .array(KindMovimiento)
+      .optional()
+      .meta({
+        description: "Se repite: `?kind=expense&kind=refund`. Sin él, todos.",
+        param: { style: "form", explode: true },
+      }),
+    includeVoided: z
+      .enum(["true", "false"])
+      .optional()
+      .meta({ description: "Por defecto `true`: los anulados salen marcados." }),
+  })
+  .refine((v) => v.from === undefined || v.to === undefined || v.from <= v.to, {
+    path: ["from"],
+    error: "from_after_to",
+  });
+export type EntradaConsultaMovimientos = z.output<typeof ConsultaMovimientos>;
+
+export const ListaMovimientos = z.strictObject({
+  items: z.array(Movimiento),
+  /** `null` en la última página. */
+  nextCursor: z.string().nullable(),
+});
+export type SalidaListaMovimientos = z.output<typeof ListaMovimientos>;

@@ -119,3 +119,9 @@ export type Derivados = {
   /** D(c, periodo actual) de cada categoría, archivada o no. */
   readonly disponibles: Readonly<Record<string, bigint>>;
 };
+
+/**
+ * El tope de un monto (A-1, `MAX_AMOUNT_CENTS` del contrato y CHECK de la migración `amount_limits`): 999.999.999,99.
+ * Se repite aquí porque el dominio no importa `contracts`; `espacio.test.ts` comprueba que son el mismo número.
+ */
+export const MONTO_MAXIMO_CENTS = 99_999_999_999n;

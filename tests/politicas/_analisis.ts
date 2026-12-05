@@ -65,15 +65,20 @@ export function analizarRouteHandler(codigo: string): InfoRuta {
 export function funcionesSinSpaceId(codigo: string): string[] {
   const c = sinComentarios(codigo);
   const malas: string[] = [];
-  const re = /export\s+(?:async\s+)?function\s+(\w+)\s*(?:<[^>]*>)?\(([^)]*)\)/g;
+  // F5-04c (D-a): un constructor de FRAGMENTOS de SQL (sin `tx` y con retorno `Sql`, p. ej. `tocaCuentas`) no toca la
+  // base: no hay `spaceId` que filtrar, así que no entra en la regla. Cualquier otra función exportada sí.
+  const esFragmento = (params: string[], retorno: string | undefined) =>
+    params[0] !== "tx" && retorno?.trim() === "Sql";
+  const re =
+    /export\s+(?:async\s+)?function\s+(\w+)\s*(?:<[^>]*>)?\(([^)]*)\)\s*(?::\s*([\w.]+))?/g;
   for (const m of c.matchAll(re)) {
     const params = m[2]!.split(",").map((p) => p.trim().split(/[:=?]/)[0]!.trim());
-    if (params[1] !== "spaceId") malas.push(m[1]!);
+    if (params[1] !== "spaceId" && !esFragmento(params, m[3])) malas.push(m[1]!);
   }
-  const flecha = /export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]+)?=>/g;
+  const flecha = /export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*(?::\s*([^=]+?)\s*)?=>/g;
   for (const m of c.matchAll(flecha)) {
     const params = m[2]!.split(",").map((p) => p.trim().split(/[:=?]/)[0]!.trim());
-    if (params[1] !== "spaceId") malas.push(m[1]!);
+    if (params[1] !== "spaceId" && !esFragmento(params, m[3])) malas.push(m[1]!);
   }
   return malas;
 }

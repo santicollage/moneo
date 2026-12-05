@@ -41,6 +41,7 @@ import {
   type EntradaNuevoMovimiento,
   type SalidaCategoryAfter,
   type SalidaEntryContext,
+  type SalidaListaMovimientos,
   type SalidaMovimiento,
   type SalidaMovimientoAnulado,
   type SalidaMovimientoCreado,
@@ -52,6 +53,7 @@ import { formatCents } from "@/contracts/shared/money";
 import { disponibleCategoria } from "../plan/plan.repo";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
+import { codificarCursor } from "../shared/http/cursor";
 import { ErrorApi } from "../shared/http/errores";
 import { validar } from "../shared/http/validar";
 import { ahora as relojApp, fechaBogota } from "../shared/reloj";
@@ -497,12 +499,32 @@ export type ConsultaListaMovimientos = {
   readonly includeVoided: boolean;
 };
 
-/** F5-04c · STUB del rojo: la implementación llega en el commit siguiente. */
+/**
+ * E-26 (A-6, EN-28.6): UNA consulta por página con `withSpaceRead`. Se lee `limit + 1` para saber si hay página siguiente:
+ * con exactamente `limit` filas no hay `nextCursor`. El cursor es la posición `[occurred_on, created_at, id]` del último
+ * ítem devuelto. Cada ítem es el `Movement` de E-27 (`editable` y `readOnlyReason` salen de `soloLectura`). Un id ajeno
+ * en un filtro no es un error: no encuentra nada (S-5).
+ */
 export async function listarMovimientos(
   actor: Actor,
   consulta: ConsultaListaMovimientos,
   d: Dependencias = porDefecto,
-): Promise<{ items: SalidaMovimiento[]; nextCursor: string | null }> {
-  void [actor, consulta, d];
-  throw new Error("F5-04c: listarMovimientos pendiente");
+): Promise<SalidaListaMovimientos> {
+  const filas = await d.withSpaceRead(espacioDe(actor), (tx, spaceId) =>
+    repo.listarMovimientos(tx, spaceId, consulta, consulta.limit + 1),
+  );
+  const hayMas = filas.length > consulta.limit;
+  const pagina = hayMas ? filas.slice(0, consulta.limit) : filas;
+  const ultimo = pagina[pagina.length - 1];
+  return {
+    items: pagina.map(aSalida),
+    nextCursor:
+      hayMas && ultimo
+        ? codificarCursor({
+            occurredOn: ultimo.occurredOn,
+            createdAt: ultimo.createdAt,
+            id: ultimo.id,
+          })
+        : null,
+  };
 }

@@ -92,7 +92,7 @@ export function documentoOpenApi() {
       summary: def.action,
       "x-moneo-action": def.action,
       "x-moneo-access": def.access,
-      ...(params.length > 0 || def.headers
+      ...(params.length > 0 || def.headers || def.query
         ? {
             requestParams: {
               ...(params.length > 0
@@ -100,6 +100,8 @@ export function documentoOpenApi() {
                 : {}),
               // Las cabeceras de la ruta (hoy solo `Idempotency-Key` de E-29) salen como parámetros `in: header`.
               ...(def.headers ? { header: def.headers } : {}),
+              // Los parámetros de consulta (hoy solo los de E-26, F5-04c) salen como `in: query`.
+              ...(def.query ? { query: def.query } : {}),
             },
           }
         : {}),
