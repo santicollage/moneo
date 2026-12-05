@@ -117,7 +117,7 @@ type MovJ = {
 };
 type CreadoJ = {
   movement: MovJ;
-  categoryAfter?: { categoryId: string; period: string; available: string };
+  categoryAfter?: { categoryId: string; period: string; available: string; status: string };
 };
 type ProblemaJ = {
   code: string;
@@ -519,6 +519,7 @@ describe("F5-04a crear gasto, ingreso y reembolso (UC-11, UC-12, RN-08, RN-09, R
       categoryId: m.categorias.mercado,
       period: "2026-11",
       available: "400.00",
+      status: "normal",
     });
     expect(await saldoSql(m.cuentas.nequiAna)).toBe(saldoAntes - centavos(200));
     expect(await dSql(m.X, m.categorias.mercado, NOVIEMBRE)).toBe(centavos(400));
@@ -602,6 +603,7 @@ describe("F5-04a crear gasto, ingreso y reembolso (UC-11, UC-12, RN-08, RN-09, R
       categoryId: m.categorias.ropa,
       period: "2026-11",
       available: "100.00",
+      status: "normal",
     });
     expect(await gSql(m.X, m.categorias.ropa, "2026-10-01")).toBe(centavos(-100));
     expect(await dSql(m.X, m.categorias.ropa, NOVIEMBRE)).toBe(centavos(100));

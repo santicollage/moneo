@@ -164,6 +164,7 @@ async function categoryAfter(
     categoryId: f.category.id,
     period: periodoActual.mes,
     available: formatCents(disponible),
+    status: "normal", // STUB del commit en rojo (F5-05a)
   };
 }
 
@@ -447,6 +448,7 @@ async function respuestaEditada(
           available: formatCents(
             await disponibleCategoria(tx, spaceId, categoriaAnteriorId, periodoActual.primerDia),
           ),
+          status: "normal" as const, // STUB del commit en rojo (F5-05a)
         };
   return {
     movement: aSalida(fila),

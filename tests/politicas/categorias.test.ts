@@ -1,7 +1,8 @@
 // F5-03 · reglas de categorías y de D que un revisor no debería tener que recordar:
 //   1. UC-18 sin grupos [c11]: ninguna ruta del registro menciona grupos; E-32 a E-40 son las del contrato.
-//   2. D1: D(c, p) tiene UNA sola definición (`disponibleCategoria` en `plan.repo.ts`), sin JOIN + SUM,
-//      con EXISTS, en `bigint`; nadie más suma asignaciones.
+//   2. D-a (F5-05a): D(c, p) tiene UNA sola definición (el fragmento `sqlDisponible` de `plan.repo.ts`, que usan
+//      `disponibleCategoria` y la lectura del plan), sin JOIN + SUM, con EXISTS, en `bigint`; nadie más lee `allocation`.
+//      D-b: E tiene UNA sola definición (`sqlEntrada`, la usan el invariante y el plan).
 //   3. EN-8: la celda de asignación nunca se escribe con `upsert`.
 //   4. S8 [c26/c27]: las claves de `SeedKey` y las de la semilla son las mismas, y las repetidas se rechazan.
 import { describe, expect, it } from "vitest";
@@ -62,29 +63,99 @@ const servidor = archivos("src/server", /\.ts$/)
   .filter((a) => !a.includes("/generated/") && !a.endsWith(".test.ts"))
   .map((a) => [a, sinComentarios(leer(a))] as const);
 
-describe("D1 · una sola definición de D(c, p)", () => {
-  const repo = sinComentarios(leer(PLAN_REPO));
-  const funcion = /export async function disponibleCategoria[\s\S]*?\n\}/.exec(repo)?.[0] ?? "";
+/** El cuerpo de `function nombre(…) { … }` (exportada o no, asíncrona o no) hasta su llave de cierre en columna 0. */
+function cuerpoDe(fuente: string, nombre: string): string {
+  return (
+    new RegExp(String.raw`(?:export )?(?:async )?function ${nombre}\b[\s\S]*?\n\}`).exec(
+      fuente,
+    )?.[0] ?? ""
+  );
+}
+/** Lo que D(c, p) no puede tener (D1 de F5-03, ampliado en F5-05a): sin JOIN ni `IN (account_id…)`, con EXISTS, en bigint. */
+function esUnaBuenaDefinicionDeD(texto: string): string[] {
+  const fallas: string[] = [];
+  if (!/\)::bigint/.test(texto)) fallas.push("sin ::bigint");
+  if (!/EXISTS/.test(texto)) fallas.push("sin EXISTS");
+  if (!/voided_at IS NULL/.test(texto)) fallas.push("sin voided_at IS NULL");
+  if (!/period\s*<=/.test(texto)) fallas.push("sin period <=");
+  if (/\bJOIN\b/i.test(texto)) fallas.push("con JOIN");
+  if (/\bIN\s*\(\s*(m\.)?(account_id|counter_account_id)/i.test(texto))
+    fallas.push("con IN (account_id…)");
+  if ([...texto.matchAll(/SUM\(/g)].length < 2) fallas.push("menos de dos SUM");
+  return fallas;
+}
 
-  it("disponibleCategoria vive en plan.repo.ts, en bigint, con EXISTS y subconsultas separadas (nunca JOIN + SUM)", () => {
-    expect(funcion).not.toBe("");
-    expect(funcion).toMatch(/\)::bigint/);
-    expect(funcion).toMatch(/EXISTS/);
-    expect(funcion).toMatch(/voided_at IS NULL/);
-    expect(funcion).toMatch(/period\s*<=/);
-    expect(funcion).not.toMatch(/\bJOIN\b/i);
-    expect(funcion).not.toMatch(/\bIN\s*\(\s*(m\.)?(account_id|counter_account_id)/i);
-    expect([...funcion.matchAll(/SUM\(/g)].length).toBeGreaterThanOrEqual(2);
+describe("D-a [c18] · una sola definición de D(c, p), ampliada a todas las categorías", () => {
+  const repo = sinComentarios(leer(PLAN_REPO));
+  // El fragmento vive solo aquí: lo usan `disponibleCategoria` (una categoría) y la lectura del plan (todas).
+  const fragmento = [
+    cuerpoDe(repo, "sqlDisponible"),
+    cuerpoDe(repo, "sqlAsignado"),
+    cuerpoDe(repo, "sqlGastoNeto"),
+  ].join(" ");
+
+  it("el fragmento sqlDisponible (con sus dos sumas) vive en plan.repo.ts, con ::bigint, EXISTS, voided_at IS NULL, period <= y sin JOIN", () => {
+    expect(cuerpoDe(repo, "sqlDisponible")).not.toBe("");
+    expect(cuerpoDe(repo, "sqlAsignado")).not.toBe("");
+    expect(cuerpoDe(repo, "sqlGastoNeto")).not.toBe("");
+    expect(esUnaBuenaDefinicionDeD(fragmento)).toEqual([]);
   });
 
-  it("ningún otro archivo de src/server suma asignaciones ni lee la tabla allocation para calcular D", () => {
+  it("hay UNA sola definición: solo plan.repo.ts declara sqlDisponible, y disponibleCategoria y la lectura del plan la reutilizan sin sumar por su cuenta", () => {
+    const declaran = servidor
+      .filter(([, c]) => /function\s+sqlDisponible\b/.test(c))
+      .map(([a]) => a);
+    expect(declaran).toEqual([PLAN_REPO]);
+    for (const nombre of ["disponibleCategoria", "leerCifrasDelPlan"]) {
+      const f = cuerpoDe(repo, nombre);
+      expect(f, nombre).not.toBe("");
+      expect(f, nombre).toMatch(/sqlDisponible\(/);
+      expect(f, nombre).not.toMatch(/SUM\(/);
+    }
+  });
+
+  it("ningún otro archivo de src/server suma asignaciones ni lee la tabla allocation (ni por SQL ni por el cliente)", () => {
+    const LEE_ALLOCATION =
+      /FROM\s+allocation|JOIN\s+allocation|allocation\.(aggregate|groupBy|findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|count)\b/i;
     const otros = servidor
       .filter(([a]) => a !== PLAN_REPO)
-      .filter(([, c]) =>
-        /FROM\s+allocation|allocation\.(aggregate|groupBy)|JOIN\s+allocation/i.test(c),
-      )
+      .filter(([, c]) => LEE_ALLOCATION.test(c))
       .map(([a]) => a);
     expect(otros).toEqual([]);
+    // Control: el detector sí atrapa cada forma de leer la tabla.
+    expect(LEE_ALLOCATION.test("SELECT SUM(amount_cents) FROM allocation a")).toBe(true);
+    expect(LEE_ALLOCATION.test("await tx.allocation.aggregate({})")).toBe(true);
+    expect(LEE_ALLOCATION.test("await tx.allocation.findMany({})")).toBe(true);
+    expect(LEE_ALLOCATION.test("await tx.category.findMany({})")).toBe(false);
+  });
+
+  it("el detector de la definición atrapa un D con JOIN, sin EXISTS, sin bigint o con la fecha equivocada (prueba del propio control)", () => {
+    const buena =
+      "SELECT (SELECT SUM(a.amount_cents) FROM allocation a WHERE a.period <= x) - (SELECT SUM(m.amount_cents) FROM movement m WHERE m.voided_at IS NULL AND EXISTS (SELECT 1)) )::bigint";
+    expect(esUnaBuenaDefinicionDeD(buena)).toEqual([]);
+    expect(esUnaBuenaDefinicionDeD(buena.replace("EXISTS", "NOT_EXISTS_"))).toContain("sin EXISTS");
+    expect(esUnaBuenaDefinicionDeD(buena + " JOIN account")).toContain("con JOIN");
+    expect(esUnaBuenaDefinicionDeD(buena.replace("::bigint", ""))).toContain("sin ::bigint");
+    expect(esUnaBuenaDefinicionDeD(buena.replace("period <=", "period <"))).toContain(
+      "sin period <=",
+    );
+    expect(esUnaBuenaDefinicionDeD(buena.replace("m.voided_at IS NULL", "true"))).toContain(
+      "sin voided_at IS NULL",
+    );
+  });
+});
+
+describe("D-b [c18] · una sola definición de E", () => {
+  it("E vive en un solo archivo (shared/db/entrada.ts) y el invariante y el plan la usan sin sumar aperturas por su cuenta", () => {
+    const declaran = servidor.filter(([, c]) => /function\s+sqlEntrada\b/.test(c)).map(([a]) => a);
+    expect(declaran).toEqual(["src/server/shared/db/entrada.ts"]);
+    const quienSuma = servidor
+      .filter(([, c]) => /SUM\(\s*opening_balance_cents\s*\)\s+FROM\s+account\b/i.test(c))
+      .map(([a]) => a);
+    expect(quienSuma).toEqual(["src/server/shared/db/entrada.ts"]);
+    for (const a of ["src/server/shared/db/invariante.ts", PLAN_REPO]) {
+      expect(sinComentarios(leer(a)), a).toMatch(/sqlEntrada\(/);
+    }
   });
 });
 

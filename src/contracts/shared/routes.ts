@@ -71,6 +71,7 @@ import {
   MovimientoEditado,
   NuevoMovimiento,
 } from "../movements";
+import { Plan } from "../plan";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
@@ -681,6 +682,16 @@ export const RUTAS = {
     input: SoloVersion,
     errors: ["version_conflict", "resource_archived"],
     output: { 200: Subcategoria },
+  },
+  "E-41": {
+    id: "E-41",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/plan/:period",
+    action: "plan.read",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11" } },
+    errors: ["invalid_request", "period_out_of_range"],
+    output: { 200: Plan },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 
