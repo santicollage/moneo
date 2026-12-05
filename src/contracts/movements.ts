@@ -258,6 +258,10 @@ export type SalidaEntryContext = z.output<typeof EntryContext>;
 const Mes = z
   .string()
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+  // Postgres no tiene año 0 y `to=9999-12` daría `10000-01-01`: un 500 si pasara.
+  .refine((s) => Number(s.slice(0, 4)) >= 1 && Number(s.slice(0, 4)) <= 9998, {
+    error: "month_range",
+  })
   .meta({ description: "Mes YYYY-MM, inclusivo.", example: "2026-11" });
 
 /**

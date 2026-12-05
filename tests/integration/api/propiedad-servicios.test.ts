@@ -67,6 +67,8 @@ const deps = {
 };
 
 beforeAll(() => {
+  // El invariante de saldos dentro de la transacción es parte de la red de esta propiedad.
+  expect(process.env.MONEO_INVARIANTE_TX).toBe("1");
   fijarReloj(() => AHORA_APP);
 });
 beforeEach(() => {
@@ -134,13 +136,14 @@ async function sembrar(): Promise<Contexto> {
   }
   const ctx: Contexto = { spaceId, actores, real, fantasmas: new Map(), ana };
   for (const c of inicial.cuentas) {
-    await ejecutar(ctx, 0, {
+    const sembrada = await ejecutar(ctx, 0, {
       tipo: "crear_cuenta",
       id: c.id,
       holder: c.holder,
       openedOn: c.openedOn,
       openingBalanceCents: c.openingBalanceCents,
     });
+    expect(sembrada.ok, `la cuenta sembrada ${c.id} debe aceptarse`).toBe(true);
   }
   return ctx;
 }
@@ -827,11 +830,48 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
       ok: true,
       nota: "ajuste de a4 a 0 con el esperado correcto",
     },
+    {
+      op: crear("m10", "transfer", { counterAccountId: "a5" }),
+      ok: false,
+      nota: "transferencia a una cuenta borrada (destino)",
+    },
+    {
+      op: crear("m10", "refund", { categoryId: "zzz" }),
+      ok: false,
+      nota: "reembolso con categoría inexistente",
+    },
+    { op: ajuste("m10", "a5", 5n, 0n), ok: false, nota: "ajustar una cuenta borrada (not_found)" },
+    {
+      op: { tipo: "archivar_cuenta", accountId: "a6" },
+      ok: true,
+      nota: "archivar a6 (saldo 0; solo tiene un anulado)",
+    },
+    {
+      op: crear("m10", "transfer", { counterAccountId: "a6" }),
+      ok: false,
+      nota: "transferencia a una cuenta archivada (destino)",
+    },
+    {
+      op: editar("m2", { counterAccountId: "a6" }),
+      ok: false,
+      nota: "editar el destino a una cuenta archivada (referencia NUEVA)",
+    },
+    {
+      op: editar("m2", { occurredOn: "2026-08-31" }),
+      ok: false,
+      nota: "editar a una fecha anterior a la apertura de a4",
+    },
+    {
+      op: { tipo: "anular_movimiento", movementId: "m6" },
+      ok: true,
+      nota: "anular un ajuste (c48): se acepta",
+    },
   ];
 
   it("[c61] cada paso: acuerdo, P-13 por SQL en cada rechazo y derivados por SQL = dominio", async () => {
     const ctx = await sembrar();
     let estado = estadoInicial();
+    const motivos = new Set<string>();
     // Una asignación (E-42 llega en F5-05): por SQL, igual en el dominio y en la base.
     await asignacion(p, ctx.spaceId, ctx.ana, idReal(ctx, "c1"), NOVIEMBRE, 30_000n);
     estado = {
@@ -845,10 +885,26 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
         });
       });
       estado = r.estado;
+      const mot = /rechaza \((\w+)\)/.exec(r.paso.dominio)?.[1];
+      if (mot) motivos.add(mot);
     }
-    expect(CONTROL.filter((x) => !x.ok).length).toBeGreaterThanOrEqual(20);
-    // La secuencia pasó por las dos ramas de cada fila de la tabla: hubo rechazos de cada tipo.
-    expect(CONTROL.filter((x) => x.ok).length).toBeGreaterThanOrEqual(10);
+    // Cada motivo de rechazo de la tabla del dominio aparece en al menos un paso del control (`holder_inactive` lo cubre el
+    // unitario: la API no quita miembros; `negative_available` y los de categoría, la otra prueba de control).
+    for (const motivo of [
+      "date_out_of_range",
+      "invalid_reference",
+      "same_account",
+      "balance_changed",
+      "amount_out_of_range",
+      "not_editable",
+      "already_voided",
+      "resource_archived",
+      "has_balance",
+      "has_movements",
+      "not_found",
+    ]) {
+      expect(motivos.has(motivo), `el control no ejerce el rechazo ${motivo}`).toBe(true);
+    }
   }, 120_000);
 
   it("[c61] control de categorías: archivar con D > 0 devuelve D (asignación −D), con D = 0 archiva sin asignación, con D < 0 se rechaza; y lo guardado en una categoría archivada es de solo lectura", async () => {
