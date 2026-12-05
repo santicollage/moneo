@@ -16,7 +16,7 @@ import { totalesDeSaldos, type CuentaConSaldo } from "@/domain/cuentas";
 import { armarGrupos } from "@/domain/plan/plan";
 import { listarCuentas, miembrosActivos } from "../accounts/accounts.repo";
 import type { Actor } from "../shared/auth/politica";
-import { withSpaceRead } from "../shared/db/locks";
+import { withSpaceLock, withSpaceRead } from "../shared/db/locks";
 import { ErrorApi } from "../shared/http/errores";
 import { ahora as relojApp, fechaBogota } from "../shared/reloj";
 import * as repo from "./plan.repo";
@@ -107,3 +107,36 @@ export async function leerPlan(
     })),
   };
 }
+
+// ───────────── F5-05b: escrituras (el cuerpo llega en el commit del código) ─────────────
+
+export type DependenciasEscritura = {
+  ahora: () => Date;
+  withSpaceLock: typeof withSpaceLock;
+};
+
+export type EntradaFijarCelda = { amount: bigint; version: number | null };
+export type EntradaMoverAsignacion = {
+  fromCategoryId: string;
+  toCategoryId: string;
+  amount: bigint;
+  fromVersion: number | null;
+  toVersion: number | null;
+};
+
+/** E-42. */
+export const fijarCelda: (
+  actor: Actor,
+  periodo: string,
+  categoryId: string,
+  entrada: EntradaFijarCelda,
+  d?: DependenciasEscritura,
+) => Promise<never> = () => Promise.reject(new Error("F5-05b: E-42 sin implementar"));
+
+/** E-43. */
+export const moverAsignacion: (
+  actor: Actor,
+  periodo: string,
+  entrada: EntradaMoverAsignacion,
+  d?: DependenciasEscritura,
+) => Promise<never> = () => Promise.reject(new Error("F5-05b: E-43 sin implementar"));

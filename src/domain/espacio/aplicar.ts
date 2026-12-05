@@ -311,8 +311,10 @@ function sumarACelda(
   delta: bigint,
 ): AsignacionEspacio[] {
   const i = asignaciones.findIndex((a) => a.categoryId === categoryId && a.periodo === periodo);
-  if (i < 0) return [...asignaciones, { categoryId, periodo, centavos: delta }];
-  return asignaciones.map((a, k) => (k === i ? { ...a, centavos: a.centavos + delta } : a));
+  if (i < 0) return [...asignaciones, { categoryId, periodo, centavos: delta, version: 1 }];
+  return asignaciones.map((a, k) =>
+    k === i ? { ...a, centavos: a.centavos + delta, version: a.version + 1 } : a,
+  );
 }
 
 function operarCategoria(
@@ -369,5 +371,10 @@ export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): R
     case "archivar_categoria":
     case "desarchivar_categoria":
       return operarCategoria(estado, op);
+    case "crear_categoria":
+    case "fijar_celda":
+    case "mover_asignacion":
+      // F5-05b: el rojo de las pruebas es exactamente esto; el código llega en el commit siguiente.
+      throw new Error(`F5-05b: «${op.tipo}» sin implementar`);
   }
 }

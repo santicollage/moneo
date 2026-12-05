@@ -62,7 +62,7 @@ const crear = (
 
 const conAsignacion = (e: EstadoEspacio, categoryId: string, centavos: bigint): EstadoEspacio => ({
   ...e,
-  asignaciones: [...e.asignaciones, { categoryId, periodo: "2026-11-01", centavos }],
+  asignaciones: [...e.asignaciones, { categoryId, periodo: "2026-11-01", centavos, version: 1 }],
 });
 const conCuenta = (
   e: EstadoEspacio,
