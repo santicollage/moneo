@@ -211,12 +211,8 @@ export async function listarMovimientos(
       f.holder === "shared"
         ? sql`a2.holder_kind = 'shared'`
         : sql`a2.holder_profile_id = ${f.holder}::uuid`;
-    donde.push(
-      tocaCuentas(
-        "m",
-        sql`ARRAY(SELECT a2.id FROM account a2 WHERE a2.space_id = ${spaceId}::uuid AND ${deEseTitular})`,
-      ),
-    );
+    const cuentasDelTitular = sql`ARRAY(SELECT a2.id FROM account a2 WHERE a2.space_id = ${spaceId}::uuid AND ${deEseTitular})`;
+    donde.push(tocaCuentas("m", cuentasDelTitular));
   }
   if (f.kinds && f.kinds.length > 0) donde.push(sql`m.kind::text = ANY(${[...f.kinds]}::text[])`);
   if (!f.includeVoided) donde.push(sql`m.voided_at IS NULL`);
