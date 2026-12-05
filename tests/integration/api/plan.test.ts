@@ -1132,6 +1132,21 @@ describe("F5-05a E-41 · diferencial fijo contra el dominio (c19)", () => {
     await asignacion(p, m.X, m.ana, m.categorias.motos, NOV, centavos(80)); // SQL
     await g(m.categorias.motos, 150, "2026-10-20");
     // 3) reembolso mayor que los gastos, un gasto anulado y otro en una cuenta borrada → 230.
+    await asignacion(p, m.X, m.ana, m.categorias.ropa, OCT, centavos(200)); // SQL
+    await g(m.categorias.ropa, 50, "2026-10-05");
+    await nuevo({
+      kind: "refund",
+      amount: "80.00",
+      accountId: c.nequiAna,
+      categoryId: m.categorias.ropa,
+      occurredOn: "2026-10-06",
+    });
+    const anulado = await g(m.categorias.ropa, 40, "2026-10-07");
+    expect((await anular(m.ana.sesion, anulado.movement.id, 1)).status).toBe(200);
+    // El día 1 del mes (el borde del G de cada mes): un gasto el 1 de noviembre y otro el 31 de octubre.
+    await g(m.categorias.mercado, 11, "2026-11-01");
+    await g(m.categorias.mercado, 7, "2026-10-31");
+    // Al final y por SQL, porque el invariante de saldos de cada escritura por la API vería un gasto sobre una cuenta borrada.
     const borrada = (
       await p.account.create({
         data: {
@@ -1148,17 +1163,6 @@ describe("F5-05a E-41 · diferencial fijo contra el dominio (c19)", () => {
         select: { id: true },
       })
     ).id;
-    await asignacion(p, m.X, m.ana, m.categorias.ropa, OCT, centavos(200)); // SQL
-    await g(m.categorias.ropa, 50, "2026-10-05");
-    await nuevo({
-      kind: "refund",
-      amount: "80.00",
-      accountId: c.nequiAna,
-      categoryId: m.categorias.ropa,
-      occurredOn: "2026-10-06",
-    });
-    const anulado = await g(m.categorias.ropa, 40, "2026-10-07");
-    expect((await anular(m.ana.sesion, anulado.movement.id, 1)).status).toBe(200);
     await p.movement.create({
       // SQL: un gasto sobre la cuenta borrada.
       data: {
@@ -1173,9 +1177,6 @@ describe("F5-05a E-41 · diferencial fijo contra el dominio (c19)", () => {
         updatedById: m.ana.id,
       },
     });
-    // El día 1 del mes (el borde del G de cada mes): un gasto el 1 de noviembre y otro el 31 de octubre.
-    await g(m.categorias.mercado, 11, "2026-11-01");
-    await g(m.categorias.mercado, 7, "2026-10-31");
     const meses = await compararConElDominio(m.X, m.ana.sesion);
     expect(meses).toBeGreaterThanOrEqual(2);
     // Las tres cifras de F5-03 c19, también por E-41: Gatos 70, Motos 30 y Ropa 230 en noviembre... (D acumulado de oct).
@@ -1243,40 +1244,47 @@ describe("F5-05a · categoryAfter.status en E-29, E-30 y E-31 (c20)", () => {
     const { mercado } = m.categorias;
     await nuevo(ingreso("2000.00", "2026-10-02"));
     await asignacion(p, m.X, m.ana, mercado, OCT, centavos(100)); // SQL
-    // Gasto de octubre de 100: en octubre dejaría `fully_spent`; en noviembre (actual) F = 100 (arrastre) y G = 0 → D 0.
+    // Gasto de octubre de 100: en octubre (F 100, G 100) sería `fully_spent`; en noviembre (actual) el arrastre es 0 y A 0 → `no_funds`.
     const j = await nuevo(gasto(mercado, "100.00", "2026-10-15"));
     expect(j.categoryAfter).toEqual({
       categoryId: mercado,
       period: "2026-11",
       available: "0.00",
-      status: "fully_spent",
+      status: "no_funds",
     });
   });
 
-  it("T-3 [c20]: openapi.json solo AGREGA `status` (enum de 5, requerido) a CategoryAfter", () => {
-    const doc = JSON.parse(readFileSync("openapi.json", "utf8")) as {
-      components?: {
-        schemas?: Record<
-          string,
-          { properties?: Record<string, { enum?: string[] }>; required?: string[] }
-        >;
-      };
+  it("T-3 [c20]: openapi.json solo AGREGA `status` (enum de 5, requerido) a CategoryAfter, en E-29, E-30 y E-31", () => {
+    const doc: unknown = JSON.parse(readFileSync("openapi.json", "utf8"));
+    const formas: { properties: Record<string, { enum?: string[] }>; required: string[] }[] = [];
+    const recorrer = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(recorrer);
+      if (v === null || typeof v !== "object") return;
+      const o = v as Record<string, unknown>;
+      const props = o.properties as Record<string, { enum?: string[] }> | undefined;
+      if (props && "categoryId" in props && "period" in props && "available" in props) {
+        formas.push({ properties: props, required: (o.required as string[] | undefined) ?? [] });
+      }
+      Object.values(o).forEach(recorrer);
     };
-    const esquemas = doc.components?.schemas ?? {};
-    const candidatos = Object.entries(esquemas).filter(([, e]) =>
-      e.properties?.status?.enum?.includes("no_funds"),
-    );
-    expect(candidatos.length).toBeGreaterThan(0);
-    const texto = JSON.stringify(doc);
-    expect(texto).toContain('"fully_spent"');
-    for (const [, e] of candidatos) {
-      expect(e.properties?.status?.enum).toEqual([
+    recorrer(doc);
+    // E-29 (201 y 200), E-30 (categoryAfter y previousCategoryAfter) y E-31.
+    expect(formas.length).toBeGreaterThanOrEqual(5);
+    for (const forma of formas) {
+      expect(Object.keys(forma.properties).sort()).toEqual([
+        "available",
+        "categoryId",
+        "period",
+        "status",
+      ]);
+      expect(forma.properties.status?.enum).toEqual([
         "normal",
         "threshold",
         "fully_spent",
         "overspent",
         "no_funds",
       ]);
+      expect(forma.required.sort()).toEqual(["available", "categoryId", "period", "status"]);
     }
   });
 });
