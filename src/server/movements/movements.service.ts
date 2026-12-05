@@ -477,3 +477,32 @@ export async function anularMovimiento(
     return respuesta(tx, spaceId, nueva, periodoActual);
   });
 }
+
+// ───────────────────────────── F5-04c: E-26 ─────────────────────────────
+
+/** La consulta de E-26 ya validada y normalizada (la arma `leerConsultaMovimientos`). */
+export type ConsultaListaMovimientos = {
+  readonly cursor?: { occurredOn: string; createdAt: string; id: string };
+  readonly limit: number;
+  /** Primer día del mes de `from` (`YYYY-MM-01`): `occurred_on ≥`. */
+  readonly desde?: string;
+  /** Primer día del mes SIGUIENTE a `to` (`YYYY-MM-01`): `occurred_on <`. */
+  readonly hasta?: string;
+  readonly accountId?: string;
+  readonly categoryId?: string;
+  readonly subcategoryId?: string;
+  /** `shared` o el `profileId` de un titular. */
+  readonly holder?: string;
+  readonly kinds?: readonly string[];
+  readonly includeVoided: boolean;
+};
+
+/** F5-04c · STUB del rojo: la implementación llega en el commit siguiente. */
+export async function listarMovimientos(
+  actor: Actor,
+  consulta: ConsultaListaMovimientos,
+  d: Dependencias = porDefecto,
+): Promise<{ items: SalidaMovimiento[]; nextCursor: string | null }> {
+  void [actor, consulta, d];
+  throw new Error("F5-04c: listarMovimientos pendiente");
+}

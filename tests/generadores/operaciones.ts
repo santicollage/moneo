@@ -1,0 +1,630 @@
+/**
+ * F5-04c [c54] · Generador de operaciones de §3.1 (fast-check). UNO SOLO: lo usan las propiedades del dominio
+ * (`src/domain/espacio/*.test.ts`) y el caso 61 (los servicios contra Postgres). No entra al código de producción.
+ *
+ * Una operación abstracta (`OpAbstracta`) no lleva ids: lleva selectores (`a`, `b`, `c`, `d`) que `concretar`
+ * resuelve contra el estado actual del dominio (la cuenta número `a % n`, el movimiento número `a % n`…). Así
+ * una misma secuencia es válida para el dominio y para los servicios, y fast-check puede reducirla.
+ *
+ * Operaciones inválidas A PROPÓSITO (`mala`): cuenta archivada o borrada, fecha antes de la apertura o futura,
+ * misma cuenta en una transferencia, subcategoría de otra categoría, editar o anular un anulado, saldo esperado
+ * viejo. Cada vez que la operación concreta de verdad cae en uno de esos casos, `concretar` lo anota en
+ * `etiquetas`: la prueba del generador (c54) exige verlas todas, así que quitar una rama la pone en rojo.
+ *
+ * Fuera de alcance (F5-05): fijar celda, mover, repetir mes y categorías que nacen a mitad de la historia.
+ */
+import fc from "fast-check";
+import { fusionar, type CambiosMovimiento } from "@/domain/movimientos";
+import {
+  aplicarOperacion,
+  saldoDe,
+  type CuentaEspacio,
+  type EstadoEspacio,
+  type OperacionEspacio,
+  type ResultadoEspacio,
+} from "@/domain/espacio";
+import { MAX_AMOUNT_CENTS } from "@/contracts/shared/money";
+
+export const HOY = "2026-11-20";
+const MAX = MAX_AMOUNT_CENTS as bigint;
+/** Meses hacia atrás desde «hoy»: el periodo actual primero. */
+const MESES = ["2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06"] as const;
+
+export const TIPOS_OP = [
+  "crear_cuenta",
+  "ingreso",
+  "gasto",
+  "reembolso",
+  "transferencia",
+  "ajustar",
+  "editar",
+  "anular",
+  "archivar_cuenta",
+  "desarchivar_cuenta",
+  "borrar_cuenta",
+  "archivar_categoria",
+  "desarchivar_categoria",
+] as const;
+export type TipoOp = (typeof TIPOS_OP)[number];
+
+/** Frecuencia de cada tipo en una secuencia (peso relativo). */
+const PESOS: Record<TipoOp, number> = {
+  crear_cuenta: 3,
+  ingreso: 3,
+  gasto: 4,
+  reembolso: 2,
+  transferencia: 3,
+  ajustar: 3,
+  editar: 4,
+  anular: 3,
+  archivar_cuenta: 3,
+  desarchivar_cuenta: 2,
+  borrar_cuenta: 2,
+  archivar_categoria: 2,
+  desarchivar_categoria: 2,
+};
+const TIPOS_PONDERADOS = TIPOS_OP.flatMap((t) => Array.from({ length: PESOS[t] }, () => t));
+
+export type FechaAbs = {
+  /** Índice en `MESES` (0 = el mes actual). */
+  mes: number;
+  dia: "primero" | "medio" | "ultimo";
+  modo: "normal" | "futura" | "antes_de_la_apertura";
+  /** Días de más para una fecha futura. */
+  desp: number;
+};
+
+export type OpAbstracta = {
+  tipo: TipoOp;
+  /** 0 = Ana, 1 = Beto: quién llama al servicio. */
+  actor: 0 | 1;
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  monto: bigint;
+  fecha: FechaAbs;
+  /** Intención de invalidar la operación (cuenta archivada, misma cuenta, subcategoría ajena, …). */
+  mala: boolean;
+  signo: boolean;
+};
+
+// ───────────────────────────── generadores ─────────────────────────────
+
+/** Montos de 1 a `MAX_AMOUNT_CENTS`, con sesgo a chicos, a `x.01`, a `x.99` y al máximo. */
+export const montoArb: fc.Arbitrary<bigint> = fc.oneof(
+  { weight: 5, arbitrary: fc.bigInt({ min: 1n, max: 100_000n }) },
+  { weight: 2, arbitrary: fc.bigInt({ min: 1n, max: 999_999n }).map((k) => k * 100n + 1n) },
+  { weight: 2, arbitrary: fc.bigInt({ min: 0n, max: 999_999n }).map((k) => k * 100n + 99n) },
+  { weight: 1, arbitrary: fc.constant(MAX) },
+  { weight: 1, arbitrary: fc.constant(1n) },
+  { weight: 1, arbitrary: fc.bigInt({ min: 1n, max: MAX }) },
+);
+
+const fechaArb: fc.Arbitrary<FechaAbs> = fc.record({
+  mes: fc.nat({ max: MESES.length - 1 }),
+  // Sesgo al primer y al último día del mes.
+  dia: fc.constantFrom("primero", "primero", "medio", "ultimo", "ultimo") as fc.Arbitrary<
+    FechaAbs["dia"]
+  >,
+  modo: fc.constantFrom(
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "futura",
+    "antes_de_la_apertura",
+    "antes_de_la_apertura",
+  ) as fc.Arbitrary<FechaAbs["modo"]>,
+  desp: fc.nat({ max: 40 }),
+});
+
+export const opAbstractaArb: fc.Arbitrary<OpAbstracta> = fc.record({
+  tipo: fc.constantFrom(...TIPOS_PONDERADOS),
+  actor: fc.constantFrom<0 | 1>(0, 1),
+  a: fc.nat({ max: 1000 }),
+  b: fc.nat({ max: 1000 }),
+  c: fc.nat({ max: 1000 }),
+  d: fc.nat({ max: 1000 }),
+  monto: montoArb,
+  fecha: fechaArb,
+  // Una de cada cuatro apunta a invalidar.
+  mala: fc.constantFrom(false, false, false, true),
+  signo: fc.boolean(),
+});
+
+export const secuenciaArb = (largo = 12): fc.Arbitrary<OpAbstracta[]> =>
+  fc.array(opAbstractaArb, { minLength: largo, maxLength: largo });
+
+// ───────────────────────────── el estado inicial ─────────────────────────────
+
+/**
+ * Lo que el caso 61 deja sembrado POR LOS SERVICIOS antes de la secuencia (mismos ids de dominio): tres cuentas
+ * abiertas el 2026-06-01 (Ana con 500.000, Beto y la compartida en 0) y tres categorías con subcategorías.
+ */
+export function estadoInicial(): EstadoEspacio {
+  const cuenta = (
+    id: string,
+    holder: CuentaEspacio["holder"],
+    apertura: bigint,
+  ): CuentaEspacio => ({
+    id,
+    holder,
+    openedOn: "2026-06-01",
+    openingBalanceCents: apertura,
+    archived: false,
+    deleted: false,
+  });
+  const categoria = (id: string, subs: string[]) => ({
+    id,
+    archived: false,
+    subcategorias: subs.map((s) => ({ id: s, archived: false })),
+  });
+  return {
+    hoy: HOY,
+    miembros: ["ana", "beto"],
+    cuentas: [
+      cuenta("a1", { kind: "member", profileId: "ana" }, 50_000_000n),
+      cuenta("a2", { kind: "member", profileId: "beto" }, 0n),
+      cuenta("a3", { kind: "shared" }, 0n),
+    ],
+    categorias: [categoria("c1", ["s1", "s2"]), categoria("c2", ["s3"]), categoria("c3", [])],
+    movimientos: [],
+    asignaciones: [],
+  };
+}
+
+// ───────────────────────────── fechas ─────────────────────────────
+
+function ultimoDiaDe(mes: string): number {
+  const [anio = 0, m = 1] = mes.split("-").map(Number);
+  return new Date(Date.UTC(anio, m, 0)).getUTCDate();
+}
+
+export function sumarDias(fecha: string, dias: number): string {
+  const d = new Date(`${fecha}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/** La fecha de la operación; `apertura` es la de la cuenta que toca, para «antes de la apertura». */
+function fechaDe(f: FechaAbs, hoy: string, apertura: string | null): string {
+  if (f.modo === "futura") return sumarDias(hoy, 1 + (f.desp % 30));
+  if (f.modo === "antes_de_la_apertura" && apertura !== null) return sumarDias(apertura, -1);
+  const mes = MESES[f.mes % MESES.length]!;
+  const dia = f.dia === "primero" ? 1 : f.dia === "medio" ? 15 : ultimoDiaDe(mes);
+  return `${mes}-${String(dia).padStart(2, "0")}`;
+}
+
+function etiquetasDeFecha(fecha: string, hoy: string): string[] {
+  const et: string[] = [];
+  if (fecha.endsWith("-01")) et.push("dia_1");
+  if (Number(fecha.slice(8, 10)) === ultimoDiaDe(fecha.slice(0, 7))) et.push("dia_ultimo");
+  if (fecha > hoy) et.push("fecha_futura");
+  return et;
+}
+
+function etiquetasDeMonto(monto: bigint): string[] {
+  const et: string[] = [];
+  if (monto === 1n) et.push("monto_1");
+  if (monto === MAX) et.push("monto_max");
+  if (monto > 100n && monto % 100n === 1n) et.push("monto_x01");
+  if (monto % 100n === 99n) et.push("monto_x99");
+  return et;
+}
+
+// ───────────────────────────── concretar ─────────────────────────────
+
+export type Concretada = { op: OperacionEspacio; etiquetas: string[] };
+
+const pick = <T>(xs: readonly T[], sel: number): T | undefined =>
+  xs.length === 0 ? undefined : xs[sel % xs.length];
+const vivas = (e: EstadoEspacio) => e.cuentas.filter((c) => !c.deleted);
+const activas = (e: EstadoEspacio) => e.cuentas.filter((c) => !c.deleted && !c.archived);
+const esAjusteMov = (kind: string) =>
+  kind === "balance_adjustment" || kind === "closing_adjustment";
+
+/** La cuenta de un movimiento nuevo: activa; con `mala`, una archivada o borrada si hay. */
+function cuentaDe(e: EstadoEspacio, sel: number, mala: boolean): CuentaEspacio | undefined {
+  if (mala) {
+    const rotas = e.cuentas.filter((c) => c.archived || c.deleted);
+    if (rotas.length > 0) return pick(rotas, sel);
+  }
+  return pick(activas(e), sel) ?? pick(vivas(e), sel) ?? pick(e.cuentas, sel);
+}
+
+function etiquetasDeCuenta(c: CuentaEspacio): string[] {
+  return c.deleted ? ["cuenta_borrada"] : c.archived ? ["cuenta_archivada"] : [];
+}
+
+const ya = (op: OperacionEspacio, etiquetas: string[]): Concretada => ({ op, etiquetas });
+
+/**
+ * Resuelve una operación abstracta contra el estado. `indice` separa los ids nuevos cuando se concretan varias
+ * operaciones contra el MISMO estado (el bloque de P-9). `null` = no hay con qué (p. ej. anular sin movimientos).
+ */
+export function concretar(e: EstadoEspacio, o: OpAbstracta, indice = 0): Concretada | null {
+  const idCuenta = `a${e.cuentas.length + 1 + indice}`;
+  const idMov = `m${e.movimientos.length + 1 + indice}`;
+  const aperturaDe = (id: string) => e.cuentas.find((c) => c.id === id)?.openedOn ?? null;
+  switch (o.tipo) {
+    case "crear_cuenta": {
+      const openedOn =
+        o.fecha.modo === "futura"
+          ? sumarDias(e.hoy, 1 + (o.fecha.desp % 30))
+          : o.fecha.modo === "antes_de_la_apertura"
+            ? "1999-12-31"
+            : fechaDe({ ...o.fecha, mes: 2 + (o.fecha.mes % 4) }, e.hoy, null);
+      const holder: CuentaEspacio["holder"] =
+        o.a % 3 === 0
+          ? { kind: "shared" }
+          : { kind: "member", profileId: o.a % 3 === 1 ? "ana" : "beto" };
+      // Un tercio abre en 0: son las que luego se pueden archivar con saldo 0.
+      const apertura = o.b % 3 === 0 ? 0n : o.signo ? o.monto : -o.monto;
+      const et = [...etiquetasDeMonto(apertura < 0n ? -apertura : apertura)];
+      if (openedOn > e.hoy) et.push("apertura_futura");
+      if (openedOn < "2000-01-01") et.push("apertura_antes_de_2000");
+      return ya(
+        { tipo: "crear_cuenta", id: idCuenta, holder, openedOn, openingBalanceCents: apertura },
+        et,
+      );
+    }
+    case "ingreso": {
+      const cuenta = cuentaDe(e, o.a, o.mala);
+      if (!cuenta) return null;
+      const fecha = fechaDe(o.fecha, e.hoy, cuenta.openedOn);
+      const et = [
+        ...etiquetasDeCuenta(cuenta),
+        ...etiquetasDeFecha(fecha, e.hoy),
+        ...etiquetasDeMonto(o.monto),
+      ];
+      if (fecha < cuenta.openedOn) et.push("fecha_antes_de_la_apertura");
+      return ya(
+        {
+          tipo: "crear_movimiento",
+          id: idMov,
+          kind: "income",
+          amountCents: o.monto,
+          accountId: cuenta.id,
+          counterAccountId: null,
+          categoryId: null,
+          subcategoryId: null,
+          occurredOn: fecha,
+        },
+        et,
+      );
+    }
+    case "gasto":
+    case "reembolso": {
+      const cuenta = cuentaDe(e, o.a, o.mala);
+      if (!cuenta) return null;
+      const activasCat = e.categorias.filter((c) => !c.archived);
+      const rotas = e.categorias.filter((c) => c.archived);
+      const categoria =
+        (o.mala && o.c % 2 === 0 ? pick(rotas, o.b) : undefined) ??
+        pick(activasCat, o.b) ??
+        pick(e.categorias, o.b);
+      if (!categoria) return null;
+      let subcategoryId: string | null = null;
+      const et = [...etiquetasDeCuenta(cuenta)];
+      if (categoria.archived) et.push("categoria_archivada");
+      if (o.d % 3 !== 0) {
+        const propia = pick(categoria.subcategorias, o.d);
+        const ajena = pick(
+          e.categorias.filter((c) => c.id !== categoria.id).flatMap((c) => c.subcategorias),
+          o.d,
+        );
+        if (o.mala && o.d % 3 === 2 && ajena) {
+          subcategoryId = ajena.id;
+          et.push("subcategoria_ajena");
+        } else if (propia) subcategoryId = propia.id;
+      }
+      const fecha = fechaDe(o.fecha, e.hoy, cuenta.openedOn);
+      et.push(...etiquetasDeFecha(fecha, e.hoy), ...etiquetasDeMonto(o.monto));
+      if (fecha < cuenta.openedOn) et.push("fecha_antes_de_la_apertura");
+      return ya(
+        {
+          tipo: "crear_movimiento",
+          id: idMov,
+          kind: o.tipo === "gasto" ? "expense" : "refund",
+          amountCents: o.monto,
+          accountId: cuenta.id,
+          counterAccountId: null,
+          categoryId: categoria.id,
+          subcategoryId,
+          occurredOn: fecha,
+        },
+        et,
+      );
+    }
+    case "transferencia": {
+      const origen = cuentaDe(e, o.a, o.mala && o.c % 3 === 0);
+      if (!origen) return null;
+      const otras = activas(e).filter((c) => c.id !== origen.id);
+      let destino: CuentaEspacio | undefined;
+      if (o.mala && o.b % 3 === 0) destino = origen;
+      else if (o.mala && o.b % 3 === 1)
+        destino = pick(
+          e.cuentas.filter((c) => (c.archived || c.deleted) && c.id !== origen.id),
+          o.b,
+        );
+      destino ??=
+        pick(otras, o.b) ??
+        pick(
+          vivas(e).filter((c) => c.id !== origen.id),
+          o.b,
+        ) ??
+        origen;
+      const et = [...etiquetasDeCuenta(origen), ...etiquetasDeCuenta(destino)];
+      if (destino.id === origen.id) et.push("misma_cuenta");
+      const fecha = fechaDe(
+        o.fecha,
+        e.hoy,
+        origen.openedOn > destino.openedOn ? origen.openedOn : destino.openedOn,
+      );
+      et.push(...etiquetasDeFecha(fecha, e.hoy), ...etiquetasDeMonto(o.monto));
+      if (fecha < origen.openedOn || fecha < destino.openedOn) {
+        et.push("fecha_antes_de_la_apertura");
+      }
+      return ya(
+        {
+          tipo: "crear_movimiento",
+          id: idMov,
+          kind: "transfer",
+          amountCents: o.monto,
+          accountId: origen.id,
+          counterAccountId: destino.id,
+          categoryId: null,
+          subcategoryId: null,
+          occurredOn: fecha,
+        },
+        et,
+      );
+    }
+    case "ajustar": {
+      const cuenta =
+        (o.mala && o.d % 2 === 0
+          ? pick(
+              e.cuentas.filter((c) => c.archived),
+              o.a,
+            )
+          : undefined) ??
+        pick(activas(e), o.a) ??
+        pick(vivas(e), o.a);
+      if (!cuenta) return null;
+      const saldo = saldoDe(e, cuenta.id);
+      // Fuera de ±MAX el contrato no deja decir «saldo esperado»: no se genera.
+      if (saldo > MAX || saldo < -MAX) return null;
+      // Un 40 % de las veces el objetivo es 0: deja la cuenta lista para archivarla.
+      const objetivo = o.b % 5 < 2 ? 0n : o.signo ? o.monto : -o.monto;
+      const et = [
+        ...etiquetasDeCuenta(cuenta),
+        ...etiquetasDeMonto(objetivo < 0n ? -objetivo : objetivo),
+      ];
+      let esperado = saldo;
+      if (o.mala && o.c % 2 === 0) {
+        esperado = saldo === MAX ? saldo - 1n : saldo + 1n;
+        et.push("saldo_esperado_viejo");
+      }
+      return ya(
+        {
+          tipo: "ajustar_saldo",
+          id: idMov,
+          accountId: cuenta.id,
+          objetivoCents: objetivo,
+          esperadoCents: esperado,
+        },
+        et,
+      );
+    }
+    case "editar": {
+      const editables = e.movimientos.filter((m) => !m.voided && !esAjusteMov(m.kind));
+      const anulados = e.movimientos.filter((m) => m.voided);
+      const m =
+        (o.mala ? pick(anulados, o.a) : undefined) ??
+        pick(editables, o.a) ??
+        pick(e.movimientos, o.a);
+      if (!m) return null;
+      const et: string[] = [];
+      if (m.voided) et.push("editar_anulado");
+      if (esAjusteMov(m.kind)) et.push("editar_ajuste");
+      const cambios: { -readonly [K in keyof CambiosMovimiento]: CambiosMovimiento[K] } = {};
+      const bits = o.d;
+      if (bits & 1) {
+        // Un séptimo de las veces repite el monto guardado: «sin cambio».
+        cambios.amountCents = o.b % 7 === 0 ? m.amountCents : o.monto;
+        et.push(...etiquetasDeMonto(cambios.amountCents));
+      }
+      const otraCuenta = (sel: number, excluir: string | null) =>
+        pick(
+          activas(e).filter((c) => c.id !== excluir),
+          sel,
+        );
+      if (m.kind === "transfer") {
+        if (bits & 4) cambios.accountId = otraCuenta(o.a, m.counterAccountId)?.id;
+        if (bits & 8) {
+          cambios.counterAccountId =
+            o.mala && bits & 16
+              ? (cambios.accountId ?? m.accountId)
+              : otraCuenta(o.b, m.accountId)?.id;
+          if (cambios.counterAccountId === (cambios.accountId ?? m.accountId)) {
+            et.push("misma_cuenta");
+          }
+        }
+      } else {
+        if (bits & 4) cambios.accountId = otraCuenta(o.a, null)?.id;
+        if (m.kind === "expense" || m.kind === "refund") {
+          if (bits & 8) {
+            const nueva = pick(
+              e.categorias.filter((c) => !c.archived && c.id !== m.categoryId),
+              o.b,
+            );
+            if (nueva) {
+              cambios.categoryId = nueva.id;
+              // Sin `subcategoryId` en el cuerpo, la guardada (de la categoría vieja) queda mal.
+              if (o.c % 3 === 1) cambios.subcategoryId = null;
+              else if (o.c % 3 === 2)
+                cambios.subcategoryId = pick(nueva.subcategorias, o.c)?.id ?? null;
+            }
+          } else if (bits & 16) {
+            const cat = e.categorias.find((c) => c.id === m.categoryId);
+            cambios.subcategoryId =
+              o.c % 2 === 0 ? null : (pick(cat?.subcategorias ?? [], o.c)?.id ?? null);
+          }
+        }
+      }
+      if (bits & 2) {
+        const fecha = fechaDe(o.fecha, e.hoy, aperturaDe(cambios.accountId ?? m.accountId));
+        cambios.occurredOn = fecha;
+        et.push(...etiquetasDeFecha(fecha, e.hoy));
+      }
+      if (Object.values(cambios).every((v) => v === undefined)) {
+        cambios.amountCents = o.monto;
+        et.push(...etiquetasDeMonto(o.monto));
+      }
+      const limpios = Object.fromEntries(
+        Object.entries(cambios).filter(([, v]) => v !== undefined),
+      ) as CambiosMovimiento;
+      return ya({ tipo: "editar_movimiento", movementId: m.id, cambios: limpios }, et);
+    }
+    case "anular": {
+      const vivos = e.movimientos.filter((m) => !m.voided);
+      const m =
+        (o.mala
+          ? pick(
+              e.movimientos.filter((x) => x.voided),
+              o.a,
+            )
+          : undefined) ??
+        pick(vivos, o.a) ??
+        pick(e.movimientos, o.a);
+      if (!m) return null;
+      return ya(
+        { tipo: "anular_movimiento", movementId: m.id },
+        m.voided ? ["anular_anulado"] : [],
+      );
+    }
+    case "archivar_cuenta": {
+      // Prefiere una activa con saldo 0 (la única que se puede archivar).
+      const ceros = activas(e).filter((c) => saldoDe(e, c.id) === 0n);
+      const cuenta =
+        (o.mala ? undefined : pick(ceros, o.a)) ?? pick(activas(e), o.a) ?? pick(vivas(e), o.a);
+      if (!cuenta) return null;
+      return ya({ tipo: "archivar_cuenta", accountId: cuenta.id }, etiquetasDeCuenta(cuenta));
+    }
+    case "desarchivar_cuenta": {
+      const cuenta =
+        pick(
+          e.cuentas.filter((c) => c.archived),
+          o.a,
+        ) ?? pick(vivas(e), o.a);
+      if (!cuenta) return null;
+      return ya({ tipo: "desarchivar_cuenta", accountId: cuenta.id }, []);
+    }
+    case "borrar_cuenta": {
+      const sinMovimientos = vivas(e).filter(
+        (c) => !e.movimientos.some((m) => m.accountId === c.id || m.counterAccountId === c.id),
+      );
+      const cuenta =
+        (o.b % 2 === 0 ? pick(sinMovimientos, o.a) : undefined) ??
+        pick(vivas(e), o.a) ??
+        pick(e.cuentas, o.a);
+      if (!cuenta) return null;
+      return ya({ tipo: "borrar_cuenta", accountId: cuenta.id }, etiquetasDeCuenta(cuenta));
+    }
+    case "archivar_categoria": {
+      const categoria =
+        pick(
+          e.categorias.filter((c) => !c.archived),
+          o.a,
+        ) ?? pick(e.categorias, o.a);
+      if (!categoria) return null;
+      return ya({ tipo: "archivar_categoria", categoryId: categoria.id }, []);
+    }
+    case "desarchivar_categoria": {
+      const categoria =
+        pick(
+          e.categorias.filter((c) => c.archived),
+          o.a,
+        ) ?? pick(e.categorias, o.a);
+      if (!categoria) return null;
+      return ya({ tipo: "desarchivar_categoria", categoryId: categoria.id }, []);
+    }
+  }
+}
+
+// ───────────────────────────── correr una secuencia en el dominio ─────────────────────────────
+
+export type Paso = {
+  readonly abstracta: OpAbstracta;
+  /** `null` si no había con qué armarla (se salta). */
+  readonly concreta: OperacionEspacio | null;
+  readonly etiquetas: string[];
+  readonly antes: EstadoEspacio;
+  readonly resultado: ResultadoEspacio | null;
+};
+
+/** La secuencia sobre el dominio: cada operación se concreta contra el estado de ESE momento. */
+export function correrSecuencia(
+  inicial: EstadoEspacio,
+  secuencia: readonly OpAbstracta[],
+): { pasos: Paso[]; final: EstadoEspacio } {
+  const pasos: Paso[] = [];
+  let estado = inicial;
+  for (const abstracta of secuencia) {
+    const c = concretar(estado, abstracta);
+    if (!c) {
+      pasos.push({ abstracta, concreta: null, etiquetas: [], antes: estado, resultado: null });
+      continue;
+    }
+    const resultado = aplicarOperacion(estado, c.op);
+    pasos.push({ abstracta, concreta: c.op, etiquetas: c.etiquetas, antes: estado, resultado });
+    estado = resultado.estado;
+  }
+  return { pasos, final: estado };
+}
+
+/** P-7 (D-d): anular el viejo + insertar el resultado fusionado SIN validar (lo que dice el caso 56). */
+export function anularEInsertar(
+  estado: EstadoEspacio,
+  movementId: string,
+  cambios: CambiosMovimiento,
+): EstadoEspacio {
+  const viejo = estado.movimientos.find((m) => m.id === movementId);
+  if (!viejo) throw new Error("anularEInsertar: el movimiento no existe");
+  const r = fusionar(
+    {
+      kind: viejo.kind,
+      amountCents: viejo.amountCents,
+      accountId: viejo.accountId,
+      counterAccountId: viejo.counterAccountId,
+      categoryId: viejo.categoryId,
+      subcategoryId: viejo.subcategoryId,
+      occurredOn: viejo.occurredOn,
+      note: null,
+    },
+    cambios,
+  );
+  return {
+    ...estado,
+    movimientos: [
+      ...estado.movimientos.map((m) => (m.id === movementId ? { ...m, voided: true } : m)),
+      {
+        id: `${movementId}-nuevo`,
+        kind: viejo.kind,
+        direction: viejo.direction,
+        amountCents: r.amountCents,
+        accountId: r.accountId,
+        counterAccountId: r.counterAccountId,
+        categoryId: r.categoryId,
+        subcategoryId: r.subcategoryId,
+        occurredOn: r.occurredOn,
+        voided: false,
+        version: 1,
+      },
+    ],
+  };
+}

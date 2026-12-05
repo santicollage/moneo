@@ -1,0 +1,599 @@
+/**
+ * F5-04c · Aplicación de operaciones y derivados del espacio (T-7, D-c, D-d). Cada operación se arma SOLO con
+ * las funciones que ya existían (cuentas/estado, cuentas/reglas, cuentas/saldo, plan/disponible, movimientos/*,
+ * categorias/reglas): aquí se fija QUÉ decide y QUÉ cambia, caso por caso. Las propiedades están en
+ * `propiedades.test.ts`; el generador, en `generador.test.ts`.
+ *
+ * Estado de partida (`estadoInicial` del generador, hoy = 2026-11-20): cuentas a1 (Ana, apertura 500.000,00),
+ * a2 (Beto, 0) y a3 (compartida, 0), abiertas el 2026-06-01; categorías c1 (s1, s2), c2 (s3) y c3 (sin subcategorías).
+ * Montos en centavos.
+ */
+import { describe, expect, it } from "vitest";
+import { estadoInicial } from "../../../tests/generadores/operaciones";
+import { MAX_AMOUNT_CENTS } from "../../contracts/shared/money";
+import {
+  aplicarOperacion,
+  derivados,
+  periodoActual,
+  saldoDe,
+  type EstadoEspacio,
+  type OperacionEspacio,
+} from "./index";
+
+const MAX = MAX_AMOUNT_CENTS as bigint;
+const inicial = (): EstadoEspacio => estadoInicial();
+
+/** Aplica y exige que se acepte. */
+function acepta(e: EstadoEspacio, op: OperacionEspacio): EstadoEspacio {
+  const r = aplicarOperacion(e, op);
+  if (!r.ok) throw new Error(`se esperaba aceptar ${op.tipo} y se rechazó: ${r.motivo}`);
+  return r.estado;
+}
+/** Aplica y exige el rechazo con ese motivo; el estado devuelto es el de antes. */
+function rechaza(e: EstadoEspacio, op: OperacionEspacio, motivo: string): void {
+  const copia = structuredClone(e);
+  const r = aplicarOperacion(e, op);
+  expect(r.ok, `${op.tipo} debía rechazarse con ${motivo}`).toBe(false);
+  if (!r.ok) expect(r.motivo).toBe(motivo);
+  expect(r.estado).toEqual(copia);
+}
+
+const crear = (
+  id: string,
+  kind: "income" | "expense" | "refund" | "transfer",
+  c: Partial<Extract<OperacionEspacio, { tipo: "crear_movimiento" }>> = {},
+): OperacionEspacio => ({
+  tipo: "crear_movimiento",
+  id,
+  kind,
+  amountCents: 10_000n,
+  accountId: "a1",
+  counterAccountId: kind === "transfer" ? "a2" : null,
+  categoryId: kind === "expense" || kind === "refund" ? "c1" : null,
+  subcategoryId: null,
+  occurredOn: "2026-11-10",
+  ...c,
+});
+
+const conAsignacion = (e: EstadoEspacio, categoryId: string, centavos: bigint): EstadoEspacio => ({
+  ...e,
+  asignaciones: [...e.asignaciones, { categoryId, periodo: "2026-11-01", centavos }],
+});
+const conCuenta = (
+  e: EstadoEspacio,
+  id: string,
+  cambios: Partial<EstadoEspacio["cuentas"][number]>,
+): EstadoEspacio => ({
+  ...e,
+  cuentas: e.cuentas.map((c) => (c.id === id ? { ...c, ...cambios } : c)),
+});
+const conCategoria = (
+  e: EstadoEspacio,
+  id: string,
+  cambios: Partial<EstadoEspacio["categorias"][number]>,
+): EstadoEspacio => ({
+  ...e,
+  categorias: e.categorias.map((c) => (c.id === id ? { ...c, ...cambios } : c)),
+});
+
+describe("derivados: saldo, E, PA y D salen de las funciones que ya existen (T-7)", () => {
+  it("RN-02 / RN-06 / RN-04 [c55]: el estado inicial vale lo que dicen las aperturas; periodoActual es el mes de «hoy»", () => {
+    const d = derivados(inicial());
+    expect(d.saldos).toEqual({ a1: 50_000_000n, a2: 0n, a3: 0n });
+    expect(d.entradaCents).toBe(50_000_000n);
+    expect(d.porAsignarCents).toBe(50_000_000n);
+    expect(d.disponibles).toEqual({ c1: 0n, c2: 0n, c3: 0n });
+    expect(periodoActual(inicial())).toBe("2026-11-01");
+  });
+
+  it("RN-06 / RN-10 / RN-23 [c55]: un mismo historial con ingreso, gasto, reembolso, transferencia, anulado y cuenta borrada", () => {
+    let e = conAsignacion(inicial(), "c1", 30_000n);
+    e = acepta(e, crear("m1", "income", { accountId: "a3", amountCents: 20_000n }));
+    e = acepta(e, crear("m2", "expense", { amountCents: 12_000n }));
+    e = acepta(e, crear("m3", "refund", { amountCents: 2_000n, occurredOn: "2026-10-05" }));
+    e = acepta(e, crear("m4", "transfer", { amountCents: 5_000n }));
+    e = acepta(e, crear("m5", "expense", { amountCents: 99_000n }));
+    e = acepta(e, { tipo: "anular_movimiento", movementId: "m5" });
+    const d = derivados(e);
+    // a1: 500.000,00 − gasto 120 + reembolso 20 − transferencia 50; a2: +50; a3: +200.
+    expect(d.saldos).toEqual({
+      a1: 50_000_000n - 12_000n + 2_000n - 5_000n,
+      a2: 5_000n,
+      a3: 20_000n,
+    });
+    expect(d.entradaCents).toBe(50_000_000n + 20_000n);
+    expect(d.porAsignarCents).toBe(50_020_000n - 30_000n);
+    // D(c1, nov) = 300,00 − (gasto 120 − reembolso 20); el gasto anulado no cuenta.
+    expect(d.disponibles.c1).toBe(30_000n - 12_000n + 2_000n);
+    expect(d.disponibles.c2).toBe(0n);
+  });
+
+  it("RN-23: una cuenta borrada sale de los saldos y su apertura sale de E", () => {
+    const e = acepta(inicial(), { tipo: "borrar_cuenta", accountId: "a3" });
+    expect(derivados(e).saldos).toEqual({ a1: 50_000_000n, a2: 0n });
+    const conApertura = acepta(conCuenta(inicial(), "a3", { openingBalanceCents: 700n }), {
+      tipo: "borrar_cuenta",
+      accountId: "a3",
+    });
+    expect(derivados(conApertura).entradaCents).toBe(50_000_000n);
+  });
+
+  it("saldoDe de una cuenta que no existe es un error de uso, no un cero", () => {
+    expect(() => saldoDe(inicial(), "zzz")).toThrow();
+  });
+
+  it("RN-04: D cuenta los gastos hasta el fin del periodo actual y nada después (la fecha de «hoy» manda)", () => {
+    // Un gasto del 2026-11-20 entra en D(nov); uno anterior a las asignaciones también.
+    let e = conAsignacion(inicial(), "c2", 1_000n);
+    e = acepta(
+      e,
+      crear("m1", "expense", { categoryId: "c2", occurredOn: "2026-11-20", amountCents: 400n }),
+    );
+    expect(derivados(e).disponibles.c2).toBe(600n);
+  });
+});
+
+describe("crear cuenta (UC-09, RN-06)", () => {
+  const cuenta: OperacionEspacio = {
+    tipo: "crear_cuenta",
+    id: "a4",
+    holder: { kind: "member", profileId: "beto" },
+    openedOn: "2026-09-01",
+    openingBalanceCents: -2_500n,
+  };
+
+  it("UC-09 [c54]: se acepta con apertura pasada y saldo inicial con signo; el saldo y E la cuentan", () => {
+    const e = acepta(inicial(), cuenta);
+    expect(derivados(e).saldos.a4).toBe(-2_500n);
+    expect(derivados(e).entradaCents).toBe(50_000_000n - 2_500n);
+  });
+
+  it("RN-06 [c54]: una apertura futura o anterior a 2000-01-01 se rechaza (date_out_of_range)", () => {
+    rechaza(
+      inicial(),
+      { ...cuenta, openedOn: "2026-11-21" } as OperacionEspacio,
+      "date_out_of_range",
+    );
+    rechaza(
+      inicial(),
+      { ...cuenta, openedOn: "1999-12-31" } as OperacionEspacio,
+      "date_out_of_range",
+    );
+    acepta(inicial(), { ...cuenta, openedOn: "2000-01-01" } as OperacionEspacio);
+    acepta(inicial(), { ...cuenta, openedOn: "2026-11-20" } as OperacionEspacio);
+  });
+
+  it("A-10: un titular que no es miembro activo se rechaza (invalid_reference)", () => {
+    rechaza(
+      inicial(),
+      { ...cuenta, holder: { kind: "member", profileId: "fantasma" } } as OperacionEspacio,
+      "invalid_reference",
+    );
+    acepta(inicial(), { ...cuenta, holder: { kind: "shared" } } as OperacionEspacio);
+  });
+});
+
+describe("crear movimiento (UC-11, UC-12, UC-13, A-10, RN-06, RN-08, RN-09, M-20)", () => {
+  it("UC-11 [c54]: un gasto baja la cuenta y D; un reembolso los sube; un ingreso sube la cuenta, E y PA", () => {
+    let e = conAsignacion(inicial(), "c1", 50_000n);
+    e = acepta(e, crear("m1", "expense", { amountCents: 20_000n }));
+    expect(saldoDe(e, "a1")).toBe(50_000_000n - 20_000n);
+    expect(derivados(e).disponibles.c1).toBe(30_000n);
+    e = acepta(e, crear("m2", "refund", { amountCents: 5_000n }));
+    expect(derivados(e).disponibles.c1).toBe(35_000n);
+    const antes = derivados(e);
+    e = acepta(e, crear("m3", "income", { accountId: "a3", amountCents: 7_000n }));
+    const despues = derivados(e);
+    expect(despues.entradaCents - antes.entradaCents).toBe(7_000n);
+    expect(despues.porAsignarCents - antes.porAsignarCents).toBe(7_000n);
+    expect(despues.saldos.a3).toBe(7_000n);
+  });
+
+  it("UC-13 [c54]: una transferencia mueve las dos cuentas y no cambia E, PA ni ningún D", () => {
+    const antes = derivados(inicial());
+    const e = acepta(inicial(), crear("m1", "transfer", { amountCents: 3_000n }));
+    const d = derivados(e);
+    expect(d.saldos).toEqual({ a1: 50_000_000n - 3_000n, a2: 3_000n, a3: 0n });
+    expect(d.entradaCents).toBe(antes.entradaCents);
+    expect(d.porAsignarCents).toBe(antes.porAsignarCents);
+    expect(d.disponibles).toEqual(antes.disponibles);
+  });
+
+  it("A-10 [c54]: cuenta archivada, borrada o inexistente → invalid_reference; también la de destino", () => {
+    rechaza(
+      conCuenta(inicial(), "a1", { archived: true }),
+      crear("m1", "income"),
+      "invalid_reference",
+    );
+    rechaza(
+      conCuenta(inicial(), "a1", { deleted: true }),
+      crear("m1", "income"),
+      "invalid_reference",
+    );
+    rechaza(inicial(), crear("m1", "income", { accountId: "zzz" }), "invalid_reference");
+    rechaza(
+      conCuenta(inicial(), "a2", { archived: true }),
+      crear("m1", "transfer"),
+      "invalid_reference",
+    );
+  });
+
+  it("A-10 / RN-08 [c54]: categoría archivada o inexistente, subcategoría de otra categoría o archivada → invalid_reference", () => {
+    rechaza(
+      conCategoria(inicial(), "c1", { archived: true }),
+      crear("m1", "expense"),
+      "invalid_reference",
+    );
+    rechaza(inicial(), crear("m1", "expense", { categoryId: "zzz" }), "invalid_reference");
+    rechaza(inicial(), crear("m1", "expense", { subcategoryId: "s3" }), "invalid_reference");
+    rechaza(
+      conCategoria(inicial(), "c1", {
+        subcategorias: [
+          { id: "s1", archived: true },
+          { id: "s2", archived: false },
+        ],
+      }),
+      crear("m1", "expense", { subcategoryId: "s1" }),
+      "invalid_reference",
+    );
+    const bien = acepta(inicial(), crear("m1", "refund", { subcategoryId: "s2" }));
+    expect(bien.movimientos[0]?.subcategoryId).toBe("s2");
+  });
+
+  it("RN-10 / M-20 [c54]: una transferencia con la misma cuenta de origen y destino se rechaza (same_account)", () => {
+    rechaza(inicial(), crear("m1", "transfer", { counterAccountId: "a1" }), "same_account");
+  });
+
+  it("RN-06 / RN-15 / M-20 [c54]: la fecha no es futura ni anterior a la apertura de NINGUNA de las cuentas que toca", () => {
+    rechaza(inicial(), crear("m1", "income", { occurredOn: "2026-11-21" }), "date_out_of_range");
+    rechaza(inicial(), crear("m1", "income", { occurredOn: "2026-05-31" }), "date_out_of_range");
+    acepta(inicial(), crear("m1", "income", { occurredOn: "2026-06-01" }));
+    acepta(inicial(), crear("m1", "income", { occurredOn: "2026-11-20" }));
+    const tarde = conCuenta(inicial(), "a2", { openedOn: "2026-10-10" });
+    rechaza(tarde, crear("m1", "transfer", { occurredOn: "2026-10-09" }), "date_out_of_range");
+    acepta(tarde, crear("m1", "transfer", { occurredOn: "2026-10-10" }));
+  });
+
+  it("RN-07 / RN-08 [c54]: el sentido sale del tipo (ingreso y reembolso entran; gasto sale; transferencia no tiene)", () => {
+    const e = acepta(
+      acepta(
+        acepta(acepta(inicial(), crear("m1", "income")), crear("m2", "expense")),
+        crear("m3", "refund"),
+      ),
+      crear("m4", "transfer"),
+    );
+    expect(e.movimientos.map((m) => m.direction)).toEqual(["inflow", "outflow", "inflow", null]);
+    expect(e.movimientos.every((m) => !m.voided && m.version === 1)).toBe(true);
+  });
+});
+
+describe("ajustar saldo (UC-16, RN-12, EN-7): lo que diga `aplicar` de cuentas/estado", () => {
+  const ajuste = (objetivo: bigint, esperado: bigint, accountId = "a2"): OperacionEspacio => ({
+    tipo: "ajustar_saldo",
+    id: "m1",
+    accountId,
+    objetivoCents: objetivo,
+    esperadoCents: esperado,
+  });
+
+  it("UC-16 [c54]: crea un ajuste con el sentido y el monto de la diferencia, con fecha de hoy; E lo cuenta", () => {
+    const sube = acepta(inicial(), ajuste(900n, 0n));
+    expect(sube.movimientos[0]).toMatchObject({
+      kind: "balance_adjustment",
+      direction: "inflow",
+      amountCents: 900n,
+      occurredOn: "2026-11-20",
+      voided: false,
+    });
+    expect(derivados(sube).saldos.a2).toBe(900n);
+    expect(derivados(sube).entradaCents).toBe(50_000_900n);
+    const baja = acepta(inicial(), ajuste(-400n, 0n));
+    expect(baja.movimientos[0]).toMatchObject({ direction: "outflow", amountCents: 400n });
+    expect(derivados(baja).entradaCents).toBe(50_000_000n - 400n);
+  });
+
+  it("EN-7 [c54]: objetivo = saldo → se acepta sin escribir; esperado viejo → balance_changed; archivada → resource_archived", () => {
+    const igual = acepta(inicial(), ajuste(0n, 0n));
+    expect(igual).toEqual(inicial());
+    rechaza(inicial(), ajuste(500n, 1n), "balance_changed");
+    rechaza(conCuenta(inicial(), "a2", { archived: true }), ajuste(500n, 0n), "resource_archived");
+  });
+
+  it("A-1 [c54]: una diferencia mayor que MAX_AMOUNT_CENTS se rechaza (amount_out_of_range); exactamente MAX se acepta", () => {
+    rechaza(inicial(), ajuste(MAX + 1n, 0n), "amount_out_of_range");
+    acepta(inicial(), ajuste(MAX, 0n));
+    acepta(inicial(), ajuste(-MAX, 0n));
+  });
+
+  it("RN-23: una cuenta borrada o que no existe no se ajusta (not_found)", () => {
+    rechaza(conCuenta(inicial(), "a2", { deleted: true }), ajuste(5n, 0n), "not_found");
+    rechaza(inicial(), ajuste(5n, 0n, "zzz"), "not_found");
+  });
+});
+
+describe("editar (UC-15, RN-20, RN-21, A-3, A-15): en el lugar, con `edicion.ts`", () => {
+  const conGasto = (): EstadoEspacio =>
+    acepta(inicial(), crear("m1", "expense", { amountCents: 20_000n, subcategoryId: "s1" }));
+  const editar = (movementId: string, cambios: object): OperacionEspacio => ({
+    tipo: "editar_movimiento",
+    movementId,
+    cambios,
+  });
+
+  it("RN-20 / D-d [c56]: editar reemplaza los campos del MISMO movimiento (mismo id) y sube la versión; nadie se anula", () => {
+    const e = acepta(conGasto(), editar("m1", { amountCents: 15_000n, accountId: "a3" }));
+    expect(e.movimientos).toHaveLength(1);
+    expect(e.movimientos[0]).toMatchObject({
+      id: "m1",
+      amountCents: 15_000n,
+      accountId: "a3",
+      voided: false,
+      version: 2,
+    });
+    expect(saldoDe(e, "a3")).toBe(-15_000n);
+    expect(saldoDe(e, "a1")).toBe(50_000_000n);
+  });
+
+  it("A-3 [c56]: los mismos valores que los guardados se aceptan sin cambiar nada (ni versión)", () => {
+    expect(
+      acepta(conGasto(), editar("m1", { amountCents: 20_000n, occurredOn: "2026-11-10" })),
+    ).toEqual(conGasto());
+  });
+
+  it("A-15 / RN-21 [c56]: un ajuste no se edita (not_editable); un anulado, tampoco (already_voided)", () => {
+    const conAjuste = acepta(inicial(), {
+      tipo: "ajustar_saldo",
+      id: "m1",
+      accountId: "a2",
+      objetivoCents: 100n,
+      esperadoCents: 0n,
+    });
+    rechaza(conAjuste, editar("m1", { amountCents: 5n }), "not_editable");
+    const anulado = acepta(conGasto(), { tipo: "anular_movimiento", movementId: "m1" });
+    rechaza(anulado, editar("m1", { amountCents: 5n }), "already_voided");
+  });
+
+  it("RN-21 [c56]: una referencia GUARDADA archivada bloquea la edición (resource_archived), aunque se cambie por otra", () => {
+    rechaza(
+      conCuenta(conGasto(), "a1", { archived: true }),
+      editar("m1", { accountId: "a3" }),
+      "resource_archived",
+    );
+    rechaza(
+      conCategoria(conGasto(), "c1", { archived: true }),
+      editar("m1", { categoryId: "c2", subcategoryId: null }),
+      "resource_archived",
+    );
+    const transf = acepta(inicial(), crear("m1", "transfer"));
+    rechaza(
+      conCuenta(transf, "a2", { archived: true }),
+      editar("m1", { counterAccountId: "a3" }),
+      "resource_archived",
+    );
+  });
+
+  it("A-10 / RN-08 [c56]: una referencia NUEVA archivada, o una subcategoría que no es de la categoría resultante → invalid_reference", () => {
+    rechaza(
+      conCuenta(conGasto(), "a3", { archived: true }),
+      editar("m1", { accountId: "a3" }),
+      "invalid_reference",
+    );
+    rechaza(conGasto(), editar("m1", { categoryId: "c2" }), "invalid_reference");
+    rechaza(conGasto(), editar("m1", { subcategoryId: "s3" }), "invalid_reference");
+    const bien = acepta(conGasto(), editar("m1", { categoryId: "c2", subcategoryId: "s3" }));
+    expect(bien.movimientos[0]).toMatchObject({ categoryId: "c2", subcategoryId: "s3" });
+    const sinSub = acepta(conGasto(), editar("m1", { subcategoryId: null }));
+    expect(sinSub.movimientos[0]?.subcategoryId).toBeNull();
+  });
+
+  it("c43 [c56]: conservar una subcategoría archivada guardada no bloquea editar el monto", () => {
+    const e = conCategoria(conGasto(), "c1", {
+      subcategorias: [
+        { id: "s1", archived: true },
+        { id: "s2", archived: false },
+      ],
+    });
+    const r = acepta(e, editar("m1", { amountCents: 1n }));
+    expect(r.movimientos[0]).toMatchObject({ amountCents: 1n, subcategoryId: "s1" });
+  });
+
+  it("M-20 / RN-06 [c56]: origen = destino sobre el RESULTADO, y las fechas como al crear (futura, antes de la apertura de cada cuenta)", () => {
+    const transf = acepta(inicial(), crear("m1", "transfer"));
+    rechaza(transf, editar("m1", { counterAccountId: "a1" }), "same_account");
+    rechaza(transf, editar("m1", { accountId: "a2" }), "same_account");
+    rechaza(transf, editar("m1", { occurredOn: "2026-11-21" }), "date_out_of_range");
+    rechaza(transf, editar("m1", { occurredOn: "2026-05-31" }), "date_out_of_range");
+    const tarde = conCuenta(transf, "a3", { openedOn: "2026-10-10" });
+    rechaza(
+      tarde,
+      editar("m1", { counterAccountId: "a3", occurredOn: "2026-10-09" }),
+      "date_out_of_range",
+    );
+    const e = acepta(tarde, editar("m1", { counterAccountId: "a3", occurredOn: "2026-10-10" }));
+    expect(e.movimientos[0]).toMatchObject({ counterAccountId: "a3", occurredOn: "2026-10-10" });
+    expect(saldoDe(e, "a2")).toBe(0n);
+    expect(saldoDe(e, "a3")).toBe(10_000n);
+  });
+
+  it("un movimiento que no existe no se edita (not_found)", () => {
+    rechaza(inicial(), editar("zzz", { amountCents: 5n }), "not_found");
+  });
+});
+
+describe("anular (UC-15, RN-17, RN-21, RN-23): el movimiento no se borra", () => {
+  it("RN-23 [c55]: marca `voided`, sube la versión y deja de contar; una transferencia anulada devuelve las dos cuentas", () => {
+    const base = inicial();
+    const e = acepta(base, crear("m1", "transfer", { amountCents: 7_000n }));
+    const r = acepta(e, { tipo: "anular_movimiento", movementId: "m1" });
+    expect(r.movimientos[0]).toMatchObject({ voided: true, version: 2, kind: "transfer" });
+    expect(derivados(r)).toEqual(derivados(base));
+  });
+
+  it("UC-15 [c55]: anular dos veces → already_voided; un movimiento que no existe → not_found", () => {
+    const e = acepta(inicial(), crear("m1", "income"));
+    const r = acepta(e, { tipo: "anular_movimiento", movementId: "m1" });
+    rechaza(r, { tipo: "anular_movimiento", movementId: "m1" }, "already_voided");
+    rechaza(e, { tipo: "anular_movimiento", movementId: "zzz" }, "not_found");
+  });
+
+  it("RN-21 / c48 [c55]: anular con la cuenta (cualquiera de las dos), o la categoría, archivada → resource_archived; un ajuste se anula como cualquier otro", () => {
+    const gasto = acepta(inicial(), crear("m1", "expense"));
+    rechaza(
+      conCuenta(gasto, "a1", { archived: true }),
+      { tipo: "anular_movimiento", movementId: "m1" },
+      "resource_archived",
+    );
+    rechaza(
+      conCategoria(gasto, "c1", { archived: true }),
+      { tipo: "anular_movimiento", movementId: "m1" },
+      "resource_archived",
+    );
+    const transf = acepta(inicial(), crear("m1", "transfer"));
+    rechaza(
+      conCuenta(transf, "a2", { archived: true }),
+      { tipo: "anular_movimiento", movementId: "m1" },
+      "resource_archived",
+    );
+    const ajuste = acepta(inicial(), {
+      tipo: "ajustar_saldo",
+      id: "m1",
+      accountId: "a2",
+      objetivoCents: 100n,
+      esperadoCents: 0n,
+    });
+    expect(
+      acepta(ajuste, { tipo: "anular_movimiento", movementId: "m1" }).movimientos[0]?.voided,
+    ).toBe(true);
+  });
+
+  it("RN-17 [c55]: anular un ingreso puede dejar PA negativo (se permite)", () => {
+    const e = conAsignacion(
+      acepta(inicial(), crear("m1", "income", { accountId: "a3", amountCents: 100n })),
+      "c1",
+      50_000_000n,
+    );
+    const r = acepta(e, { tipo: "anular_movimiento", movementId: "m1" });
+    expect(derivados(r).porAsignarCents).toBe(0n);
+    const sobre = conAsignacion(e, "c2", 100n);
+    expect(
+      derivados(acepta(sobre, { tipo: "anular_movimiento", movementId: "m1" })).porAsignarCents,
+    ).toBe(-100n);
+  });
+});
+
+describe("cuentas: archivar, desarchivar y borrar (RN-13, RN-23, M-20): lo que diga `aplicar` de cuentas/estado", () => {
+  it("RN-13: archivar exige saldo 0 (has_balance); con saldo 0 archiva; ya archivada se acepta sin cambio", () => {
+    rechaza(inicial(), { tipo: "archivar_cuenta", accountId: "a1" }, "has_balance");
+    const e = acepta(inicial(), { tipo: "archivar_cuenta", accountId: "a2" });
+    expect(e.cuentas.find((c) => c.id === "a2")?.archived).toBe(true);
+    expect(acepta(e, { tipo: "archivar_cuenta", accountId: "a2" })).toEqual(e);
+  });
+
+  it("RN-13: desarchivar exige que el titular siga siendo miembro activo (holder_inactive); la compartida siempre; ya activa → sin cambio", () => {
+    const archivada = acepta(inicial(), { tipo: "archivar_cuenta", accountId: "a2" });
+    const sin = { ...archivada, miembros: ["ana"] };
+    rechaza(sin, { tipo: "desarchivar_cuenta", accountId: "a2" }, "holder_inactive");
+    const vuelta = acepta(archivada, { tipo: "desarchivar_cuenta", accountId: "a2" });
+    expect(vuelta.cuentas.find((c) => c.id === "a2")?.archived).toBe(false);
+    const compartida = acepta(inicial(), { tipo: "archivar_cuenta", accountId: "a3" });
+    expect(
+      acepta(
+        { ...compartida, miembros: [] },
+        { tipo: "desarchivar_cuenta", accountId: "a3" },
+      ).cuentas.find((c) => c.id === "a3")?.archived,
+    ).toBe(false);
+    expect(acepta(inicial(), { tipo: "desarchivar_cuenta", accountId: "a2" })).toEqual(inicial());
+  });
+
+  it("RN-23 / M-20: borrar exige que ningún movimiento la toque, ANULADOS incluidos (has_movements), por origen o por destino", () => {
+    const borrada = acepta(inicial(), { tipo: "borrar_cuenta", accountId: "a3" });
+    expect(borrada.cuentas.find((c) => c.id === "a3")?.deleted).toBe(true);
+    const conMov = acepta(inicial(), crear("m1", "transfer"));
+    rechaza(conMov, { tipo: "borrar_cuenta", accountId: "a1" }, "has_movements");
+    rechaza(conMov, { tipo: "borrar_cuenta", accountId: "a2" }, "has_movements");
+    const anulado = acepta(conMov, { tipo: "anular_movimiento", movementId: "m1" });
+    rechaza(anulado, { tipo: "borrar_cuenta", accountId: "a2" }, "has_movements");
+  });
+
+  it("RN-23: una cuenta borrada ya no existe (not_found) para archivar, desarchivar o borrar; una que no existe, igual", () => {
+    const borrada = acepta(inicial(), { tipo: "borrar_cuenta", accountId: "a3" });
+    for (const tipo of ["archivar_cuenta", "desarchivar_cuenta", "borrar_cuenta"] as const) {
+      rechaza(borrada, { tipo, accountId: "a3" }, "not_found");
+      rechaza(inicial(), { tipo, accountId: "zzz" }, "not_found");
+    }
+  });
+});
+
+describe("categorías: archivar y desarchivar (RN-21, UC-18): decidirArchivoCategoria y transicionArchivo", () => {
+  it("RN-21 [c61]: con D > 0 la asignación −D vuelve a Por asignar en el periodo actual; D queda en 0 y PA sube D", () => {
+    const e = conAsignacion(inicial(), "c1", 5_000n);
+    const antes = derivados(e);
+    const r = acepta(e, { tipo: "archivar_categoria", categoryId: "c1" });
+    expect(r.categorias.find((c) => c.id === "c1")?.archived).toBe(true);
+    const d = derivados(r);
+    expect(d.disponibles.c1).toBe(0n);
+    expect(d.porAsignarCents - antes.porAsignarCents).toBe(5_000n);
+    expect(
+      r.asignaciones.filter((a) => a.categoryId === "c1").reduce((s, a) => s + a.centavos, 0n),
+    ).toBe(0n);
+  });
+
+  it("RN-21 [c61]: con D < 0 se rechaza (negative_available); con D = 0 se archiva sin asignación", () => {
+    const sobregirada = acepta(inicial(), crear("m1", "expense", { amountCents: 100n }));
+    rechaza(sobregirada, { tipo: "archivar_categoria", categoryId: "c1" }, "negative_available");
+    const cero = acepta(inicial(), { tipo: "archivar_categoria", categoryId: "c2" });
+    expect(cero.asignaciones).toEqual([]);
+    expect(cero.categorias.find((c) => c.id === "c2")?.archived).toBe(true);
+  });
+
+  it("RN-21 [c61]: archivar lo archivado y desarchivar lo activo se aceptan sin cambio; desarchivar vuelve con D = 0", () => {
+    const archivada = acepta(inicial(), { tipo: "archivar_categoria", categoryId: "c2" });
+    expect(acepta(archivada, { tipo: "archivar_categoria", categoryId: "c2" })).toEqual(archivada);
+    expect(acepta(inicial(), { tipo: "desarchivar_categoria", categoryId: "c2" })).toEqual(
+      inicial(),
+    );
+    const vuelta = acepta(archivada, { tipo: "desarchivar_categoria", categoryId: "c2" });
+    expect(vuelta.categorias.find((c) => c.id === "c2")?.archived).toBe(false);
+    expect(derivados(vuelta).disponibles.c2).toBe(0n);
+  });
+
+  it("una categoría que no existe → not_found; la celda de asignación ya existente se SUMA (no se duplica)", () => {
+    rechaza(inicial(), { tipo: "archivar_categoria", categoryId: "zzz" }, "not_found");
+    rechaza(inicial(), { tipo: "desarchivar_categoria", categoryId: "zzz" }, "not_found");
+    const e = conAsignacion(inicial(), "c1", 5_000n);
+    const una = acepta(e, { tipo: "archivar_categoria", categoryId: "c1" });
+    expect(una.asignaciones.filter((a) => a.categoryId === "c1")).toHaveLength(1);
+    // Desarchivar, gastar 0 y volver a asignar + archivar: la celda sigue siendo una.
+    const otra = acepta(
+      conAsignacion(acepta(una, { tipo: "desarchivar_categoria", categoryId: "c1" }), "c1", 300n),
+      {
+        tipo: "archivar_categoria",
+        categoryId: "c1",
+      },
+    );
+    expect(
+      otra.asignaciones.filter((a) => a.categoryId === "c1" && a.periodo === "2026-11-01"),
+    ).toHaveLength(2);
+    expect(derivados(otra).disponibles.c1).toBe(0n);
+  });
+});
+
+describe("P-13 por construcción NO: un rechazo devuelve exactamente el estado de antes (no una copia modificada)", () => {
+  it("RN-21 [c57]: tras cada rechazo, el estado devuelto es igual al de antes, también en profundidad", () => {
+    const e = acepta(inicial(), crear("m1", "expense", { subcategoryId: "s1" }));
+    const ops: OperacionEspacio[] = [
+      crear("m2", "income", { accountId: "zzz" }),
+      { tipo: "anular_movimiento", movementId: "zzz" },
+      { tipo: "archivar_cuenta", accountId: "a1" },
+      { tipo: "archivar_categoria", categoryId: "zzz" },
+      { tipo: "editar_movimiento", movementId: "m1", cambios: { occurredOn: "2030-01-01" } },
+    ];
+    for (const op of ops) {
+      const copia = structuredClone(e);
+      const r = aplicarOperacion(e, op);
+      expect(r.ok).toBe(false);
+      expect(r.estado).toEqual(copia);
+      expect(e).toEqual(copia);
+    }
+  });
+});
