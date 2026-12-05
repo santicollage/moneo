@@ -16,6 +16,8 @@ import {
   derivados,
   MONTO_MAXIMO_CENTS,
   periodoActual,
+  planActualDe,
+  porAsignarDe,
   saldoDe,
   type EstadoEspacio,
   type OperacionEspacio,
@@ -814,5 +816,35 @@ describe("c41 · categorías que nacen a mitad de la historia", () => {
     });
     expect(derivados(e).disponibles.c4).toBe(0n);
     expect(celda(acepta(e, fijar("c4", 100n, null)), "c4")?.centavos).toBe(100n);
+  });
+});
+
+describe("c46 · planActualDe: el plan del periodo actual del estado, por la gemela pura", () => {
+  it("RN-04 / EN-12: A, G, D, arrastre y version de cada categoría; PA y sobregiros; una archivada sin nada no se ve", () => {
+    let e = acepta(inicial(), fijar("c1", 30_000n, null, OCT));
+    e = acepta(e, fijar("c1", 10_000n, null));
+    e = acepta(e, crear("m1", "expense", { amountCents: 45_000n }));
+    e = acepta(e, { tipo: "archivar_categoria", categoryId: "c3" });
+    const plan = planActualDe(e);
+    const c1 = plan.grupos.flatMap((g) => g.categories).find((c) => c.id === "c1");
+    // Arrastre de octubre 300,00; noviembre: A 100,00, G 450,00, D −50,00.
+    expect(c1).toMatchObject({
+      carryover: 30_000n,
+      allocated: 10_000n,
+      spent: 45_000n,
+      available: -5_000n,
+      allocationVersion: 1,
+      status: "overspent",
+    });
+    expect(plan.overspentCount).toBe(1);
+    expect(plan.porAsignar).toBe(derivados(e).porAsignarCents);
+    expect(plan.porAsignar).toBe(porAsignarDe(e));
+    // c3 está archivada y vacía: no se ve; c2 (activa, vacía) sí.
+    const ids = plan.grupos.flatMap((g) => g.categories.map((c) => c.id));
+    expect(ids).toContain("c2");
+    expect(ids).not.toContain("c3");
+    expect(plan.sumaDisponibles).toBe(
+      Object.values(derivados(e).disponibles).reduce((s, d) => s + d, 0n),
+    );
   });
 });

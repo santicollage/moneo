@@ -3,8 +3,8 @@
  *
  * Dos piezas:
  *   - `armarGrupos`: de las cifras de cada categoría (A, G, D del periodo) saca el arrastre, los fondos, el estado, qué
- *     categorías se ven (D7a, D7b), los 4 grupos en su orden (D7c), las sumas por grupo y `overspentCount` (D7e). Lo usa
- *     E-41 con las cifras que lee del SQL.
+ *     categorías se ven (D7a, D7b), los 4 grupos en su orden fijo (D7c), las sumas por grupo y `overspentCount` (D7e). Lo usa
+ *     E-41 con las cifras que lee del SQL. Dentro de cada grupo conserva el orden en que llegan las cifras.
  *   - `planDelPeriodo`: la gemela. Calcula esas cifras POR SU CUENTA desde las filas crudas (asignaciones, movimientos,
  *     cuentas, categorías), sobre `disponible` y `agregados`. No sabe nada de SQL ni de `src/server`: si lo supiera, el
  *     diferencial contra E-41 sería una tautología.
@@ -84,10 +84,9 @@ export function armarGrupos(cifras: readonly CifrasCategoria[]): GruposArmados {
   let sumaDisponibles = 0n;
   let overspentCount = 0;
   const porGrupo = new Map<GrupoCategoria, CategoriaPlan[]>(GRUPOS.map((g) => [g, []]));
-  const ordenadas = [...cifras].sort((a, b) =>
-    a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0,
-  );
-  for (const c of ordenadas) {
+  // F5-05b (P1, c46b): NO reordena. El orden de cada grupo es el de entrada, que es el del SQL de `leerCifrasDelPlan`
+  // (`ORDER BY name_key, id` con la colación de la base): el mismo de E-32. Reordenar aquí lo haría distinto en los acentos.
+  for (const c of cifras) {
     sumaDisponibles += c.available;
     if (!esVisible(c)) continue;
     const carryover = arrastreDe(c);

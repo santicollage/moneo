@@ -4,8 +4,8 @@
  * Aquí vive, UNA sola vez, la definición de D(c, p) en SQL: los fragmentos `sqlAsignado`, `sqlGastoNeto` y `sqlDisponible`.
  * Los usan `disponibleCategoria` (una categoría: E-35, E-29…) y `leerCifrasDelPlan` (todas las del espacio, o una: E-41 y
  * el `status` de `categoryAfter`). Su gemela pura es `src/domain/plan/` (`disponible`, `planDelPeriodo`). Nadie más escribe
- * estas sumas ni lee `allocation` (lo vigila `tests/politicas/categorias.test.ts`). También vive aquí la única escritura de la
- * celda de asignación que necesita archivar una categoría (E-42 llega en F5-05b).
+ * estas sumas ni lee `allocation` (lo vigila `tests/politicas/categorias.test.ts`). También vive aquí la ÚNICA lectura y escritura de la
+ * celda de asignación (`leerCelda`, `escribirCelda`): las usan E-42, E-43 y el archivo de una categoría.
  *
  * Firma `(tx, spaceId, …)` sin excepciones. Solo se escriben columnas con permiso de `moneo_app`:
  * INSERT en `allocation`; UPDATE de `amount_cents`, `updated_at`, `updated_by_id` y `version`.
@@ -175,12 +175,93 @@ export async function contarSetup(tx: Tx, spaceId: string): Promise<ConteoSetup>
   };
 }
 
+/** La celda de asignación (categoría, periodo) tal como está en la base. */
+export type CeldaGuardada = {
+  readonly id: string;
+  readonly amountCents: bigint;
+  readonly version: number;
+};
+
 /**
- * RN-21 (EN-8): suma `delta` (negativo al archivar) a la celda (categoría, periodo). Nunca `upsert`:
- * si la celda existe, `UPDATE … WHERE version` (con `version + 1`); si no, `INSERT` con `delta`. Bajo el
- * bloqueo del espacio no puede haber choque; si lo hay (0 filas o violación de unicidad) es un error
- * inesperado (500), no un 409. La auditoría es `allocation/create` o `allocation/update` con
- * `amount_cents: [antes | null, después]` en centavos como texto.
+ * La celda (categoría, periodo) de este espacio, o `null` si no hay fila. SE LEE BAJO `withSpaceLock` (EN-8, EN-29.1): quien
+ * llama decide con ella y la `version` que espera el cliente; no hay otra lectura de la celda para escribirla.
+ */
+export async function leerCelda(
+  tx: Tx,
+  spaceId: string,
+  categoryId: string,
+  periodo: string,
+): Promise<CeldaGuardada | null> {
+  const fila = await tx.allocation.findFirst({
+    where: { spaceId, categoryId, period: new Date(`${periodo}T00:00:00.000Z`) },
+    select: { id: true, amountCents: true, version: true },
+  });
+  return fila ?? null;
+}
+
+/**
+ * Qué categorías de ESTE espacio existen y si están archivadas (una de otro espacio o inexistente no aparece). Una sola
+ * lectura de `category`, sin subcategorías: la usan E-42 y E-43 bajo el bloqueo.
+ */
+export async function estadoDeCategorias(
+  tx: Tx,
+  spaceId: string,
+  ids: readonly string[],
+): Promise<Map<string, { readonly archived: boolean }>> {
+  const filas = await tx.category.findMany({
+    where: { spaceId, id: { in: [...ids] } },
+    select: { id: true, archivedAt: true },
+  });
+  return new Map(filas.map((f) => [f.id, { archived: f.archivedAt !== null }]));
+}
+
+/**
+ * EN-8: escribe la celda (categoría, periodo) en `nuevo`. Nunca `upsert`: sin celda leída, `INSERT` con `version` 1; con ella,
+ * `UPDATE … WHERE version = <la leída>` con `version + 1` (la fila queda aunque `nuevo` sea 0, M-10). Bajo el bloqueo del
+ * espacio no puede haber choque: si lo hay (0 filas, o una violación del UNIQUE `(category_id, period)`) es un error
+ * inesperado (500, EN-29): ni se traduce ni se reintenta. La auditoría es `allocation/create` o `allocation/update` con
+ * `amount_cents: [antes | null, después]` en centavos como texto. Devuelve la `version` nueva.
+ */
+export async function escribirCelda(
+  tx: Tx,
+  spaceId: string,
+  categoryId: string,
+  periodo: string,
+  nuevo: bigint,
+  celda: CeldaGuardada | null,
+  actorId: string,
+): Promise<number> {
+  if (!celda) {
+    const { id } = await tx.allocation.create({
+      data: {
+        spaceId,
+        categoryId,
+        period: new Date(`${periodo}T00:00:00.000Z`),
+        amountCents: nuevo,
+        createdById: actorId,
+        updatedById: actorId,
+      },
+      select: { id: true },
+    });
+    await auditar(tx, spaceId, actorId, "allocation", id, "create", {
+      amount_cents: [null, nuevo.toString()],
+    });
+    return 1;
+  }
+  const { count } = await tx.allocation.updateMany({
+    where: { id: celda.id, spaceId, version: celda.version },
+    data: { amountCents: nuevo, updatedById: actorId, version: { increment: 1 } },
+  });
+  if (count !== 1) throw new Error("celda de asignación cambió bajo el bloqueo del espacio");
+  await auditar(tx, spaceId, actorId, "allocation", celda.id, "update", {
+    amount_cents: [celda.amountCents.toString(), nuevo.toString()],
+  });
+  return celda.version + 1;
+}
+
+/**
+ * RN-21 (EN-8): suma `delta` (negativo al archivar) a la celda (categoría, periodo): la lee y la escribe con
+ * `escribirCelda` (INSERT si no hay, UPDATE … WHERE version si la hay).
  */
 export async function sumarACeldaDeAsignacion(
   tx: Tx,
@@ -190,34 +271,14 @@ export async function sumarACeldaDeAsignacion(
   delta: bigint,
   actorId: string,
 ): Promise<void> {
-  const period = new Date(`${periodo}T00:00:00.000Z`);
-  const celda = await tx.allocation.findFirst({
-    where: { spaceId, categoryId, period },
-    select: { id: true, amountCents: true, version: true },
-  });
-  if (!celda) {
-    const { id } = await tx.allocation.create({
-      data: {
-        spaceId,
-        categoryId,
-        period,
-        amountCents: delta,
-        createdById: actorId,
-        updatedById: actorId,
-      },
-      select: { id: true },
-    });
-    await auditar(tx, spaceId, actorId, "allocation", id, "create", {
-      amount_cents: [null, delta.toString()],
-    });
-    return;
-  }
-  const { count } = await tx.allocation.updateMany({
-    where: { id: celda.id, spaceId, version: celda.version },
-    data: { amountCents: { increment: delta }, updatedById: actorId, version: { increment: 1 } },
-  });
-  if (count !== 1) throw new Error("celda de asignación cambió bajo el bloqueo del espacio");
-  await auditar(tx, spaceId, actorId, "allocation", celda.id, "update", {
-    amount_cents: [celda.amountCents.toString(), (celda.amountCents + delta).toString()],
-  });
+  const celda = await leerCelda(tx, spaceId, categoryId, periodo);
+  await escribirCelda(
+    tx,
+    spaceId,
+    categoryId,
+    periodo,
+    (celda?.amountCents ?? 0n) + delta,
+    celda,
+    actorId,
+  );
 }
