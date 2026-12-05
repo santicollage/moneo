@@ -130,13 +130,13 @@ describe("armarGrupos (D7c, D7e)", () => {
     });
   });
 
-  it("D7c [c11]: el orden es por name_key y no por id ni por nombre: ids invertidos y un nombre con mayúscula inicial", () => {
+  it("D7c [c11]: el orden es por name_key y no por id ni por nombre: ids invertidos y un acento (por unidades de código, «á» va después de «z»)", () => {
     const r = armarGrupos([
       cifra({ id: "a", name: "Zapatos", nameKey: "zapatos" }),
       cifra({ id: "z", name: "Árbol", nameKey: "árbol" }),
       cifra({ id: "m", name: "mesa", nameKey: "mesa" }),
     ]);
-    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["m", "z", "a"]);
+    expect(r.grupos[0]!.categories.map((c) => c.id)).toEqual(["m", "a", "z"]);
   });
 
   it("D7a [c13]: una activa sin nada se muestra en todo periodo, con todo en 0 y allocationVersion null", () => {
