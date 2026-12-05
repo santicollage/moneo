@@ -53,6 +53,7 @@ type Rutas = {
   espacios: { POST: Ruta };
   cuentas: { POST: Ruta };
   archivarCuenta: { POST: Ruta };
+  ajustar: { POST: Ruta };
 };
 let R: Rutas;
 let p: PrismaClient;
@@ -76,6 +77,7 @@ beforeAll(async () => {
     espacios: await import("@/app/api/v1/spaces/route"),
     cuentas: await import(`${base}/accounts/route`),
     archivarCuenta: await import(`${base}/accounts/[accountId]/archive/route`),
+    ajustar: await import(`${base}/accounts/[accountId]/balance-adjustments/route`),
   };
   p = clientePrueba();
   dueno = new pg.Pool({ connectionString: URL_DUENO, max: 1 });
@@ -693,6 +695,33 @@ describe("F5-05a E-41 · P-3, setup y periodo", () => {
     expect(pasado.isCurrent).toBe(false);
     expect(pasado.consistency).toBeNull();
     expect(pasado.setup).toBeNull();
+  });
+
+  it("RN-06 / P-3 [c14]: un ajuste de saldo por E-25 entra en E (PA sube 100) y consistency sigue en 0.00", async () => {
+    m = await buildWorld(p);
+    await nuevo(ingreso("1000.00", "2026-11-02"));
+    await asignacion(p, m.X, m.ana, m.categorias.mercado, NOV, centavos(600)); // SQL
+    await nuevo(gasto(m.categorias.mercado, "100.00", "2026-11-03"));
+    expect((await planOk("2026-11")).unassigned).toBe("400.00");
+    // Nequi Ana tiene −100 (el gasto); se ajusta a 0: un ajuste de entrada de +100 (E sube 100, ningún D cambia).
+    const cuenta = m.cuentas.nequiAna;
+    const res = await llamar(
+      m.ana.sesion,
+      R.ajustar.POST,
+      "POST",
+      `${B(m.X)}/accounts/${cuenta}/balance-adjustments`,
+      { spaceId: m.X, accountId: cuenta },
+      { targetBalance: "0.00", expectedBalance: "-100.00" },
+    );
+    expect(res.status).toBe(201);
+    const j = await planOk("2026-11");
+    expect(await refPA(m.X)).toBe(centavos(500));
+    expect(j.unassigned).toBe("500.00");
+    expect(j.consistency).toEqual({
+      totalBalance: "1000.00",
+      unassignedPlusAvailable: "1000.00",
+      difference: "0.00",
+    });
   });
 
   it("P-3 [c14]: se archiva por SQL (como postgres) una cuenta con saldo 300 (viola P-5) → difference -300.00: los dos lados salen de consultas distintas", async () => {
