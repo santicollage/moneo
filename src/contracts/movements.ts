@@ -20,7 +20,7 @@ import { z } from "zod";
 import { normalizarNota } from "@/domain/movimientos/nota";
 import { Dinero, TitularSalida, Version } from "./accounts";
 import { Grupo } from "./categories";
-import { EstadoCategoria } from "./plan";
+import { CategoryAfter, type SalidaCategoryAfter } from "./plan";
 import { PositiveMoney } from "./shared/money";
 
 export const Nota = z
@@ -200,13 +200,8 @@ export const Movimiento = z.strictObject({
 });
 export type SalidaMovimiento = z.output<typeof Movimiento>;
 
-export const CategoryAfter = z.strictObject({
-  categoryId: z.uuid(),
-  period: z.string().regex(/^\d{4}-\d{2}$/),
-  available: Dinero,
-  status: EstadoCategoria,
-});
-export type SalidaCategoryAfter = z.output<typeof CategoryAfter>;
+// `CategoryAfter` vive en `./plan` (lo comparten E-29, E-30, E-31 y E-42); se re-exporta para no mover a sus usuarios.
+export { CategoryAfter, type SalidaCategoryAfter };
 
 /** 201 con el movimiento nuevo; 200 (con `Idempotent-Replayed: true`) con el mismo cuerpo si la clave se repite. */
 export const MovimientoCreado = z.strictObject({
