@@ -444,6 +444,40 @@ describe("F5-04c E-26 · cursor (c51)", () => {
     expect(new Set(union).size).toBe(7);
   });
 
+  it("A-6 [c51]: con limit=1 sobre filas con la MISMA fecha y el MISMO created_at, el cursor desempata por id (sin saltos ni repetidos)", async () => {
+    m = await buildWorld(p);
+    const t = new Date("2026-11-19T12:00:00.000Z");
+    // Por SQL (comentado arriba): cuatro con la misma fecha y el mismo created_at, ids elegidos.
+    const cola = randomUUID().slice(24);
+    const elegidos = ["00000000", "55555555", "aaaaaaaa", "ffffffff"].map(
+      (x) => `${x}-0000-4000-8000-${cola}`,
+    );
+    for (const id of elegidos) {
+      await insertar(m.X, m.ana, {
+        id,
+        cuenta: m.cuentas.nequiAna,
+        fecha: "2026-11-15",
+        creado: t,
+      });
+    }
+    const otro = await insertar(m.X, m.ana, {
+      cuenta: m.cuentas.nequiAna,
+      fecha: "2026-11-15",
+      creado: new Date("2026-11-19T11:00:00.000Z"),
+    });
+    const completa = await ordenSql(m.X);
+    expect(completa).toEqual([...elegidos].reverse().concat(otro));
+    const vistos: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 10; i += 1) {
+      const pagina: ListaJ = await listaOk(`limit=1${cursor ? `&cursor=${cursor}` : ""}`);
+      vistos.push(...ids(pagina));
+      cursor = pagina.nextCursor;
+      if (cursor === null) break;
+    }
+    expect(vistos).toEqual(completa);
+  });
+
   it("A-6 [c51]: el cursor de una página es la posición [occurred_on, created_at, id] del ÚLTIMO ítem devuelto", async () => {
     await sieteMovimientos();
     const p1 = await listaOk("limit=3");
