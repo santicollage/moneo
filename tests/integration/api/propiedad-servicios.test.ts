@@ -876,7 +876,7 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
     await asignacion(p, ctx.spaceId, ctx.ana, idReal(ctx, "c1"), NOVIEMBRE, 30_000n);
     estado = {
       ...estado,
-      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n }],
+      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n, version: 1 }],
     };
     for (const [i, { op, ok, nota }] of CONTROL.entries()) {
       const r = await paso(ctx, estado, op, i % 2 === 0 ? 0 : 1, i, ok).catch((e: unknown) => {
@@ -913,7 +913,7 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
     await asignacion(p, ctx.spaceId, ctx.ana, idReal(ctx, "c1"), NOVIEMBRE, 30_000n);
     estado = {
       ...estado,
-      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n }],
+      asignaciones: [{ categoryId: "c1", periodo: NOVIEMBRE, centavos: 30_000n, version: 1 }],
     };
     const pasos: [OperacionEspacio, boolean][] = [
       [crear("m1", "expense", { amountCents: 20_000n }), true], // D(c1) = 100,00

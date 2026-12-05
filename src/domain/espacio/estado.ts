@@ -43,11 +43,12 @@ export type MovimientoEspacio = {
   readonly version: number;
 };
 
-/** La celda (categoría, periodo) de asignación; `periodo` es `YYYY-MM-01`. */
+/** La celda (categoría, periodo) de asignación; `periodo` es `YYYY-MM-01`. `version` empieza en 1 y sube con cada escritura (EN-8). */
 export type AsignacionEspacio = {
   readonly categoryId: string;
   readonly periodo: string;
   readonly centavos: bigint;
+  readonly version: number;
 };
 
 export type EstadoEspacio = {
@@ -102,6 +103,31 @@ export type OperacionEspacio =
   | {
       readonly tipo: "archivar_categoria" | "desarchivar_categoria";
       readonly categoryId: string;
+    }
+  /** Una categoría que nace a mitad de la historia (E-33): activa, sin subcategorías, sin celdas. */
+  | { readonly tipo: "crear_categoria"; readonly id: string }
+  /**
+   * E-42: pone la celda (categoría, `periodo`) en `centavos` (con signo). `version` es la que el cliente cree vigente
+   * (`null` = «no hay celda»).
+   */
+  | {
+      readonly tipo: "fijar_celda";
+      readonly categoryId: string;
+      /** `YYYY-MM-01`. */
+      readonly periodo: string;
+      readonly centavos: bigint;
+      readonly version: number | null;
+    }
+  /** E-43: mueve `centavos` (> 0) de la celda de `fromCategoryId` a la de `toCategoryId` en `periodo`. */
+  | {
+      readonly tipo: "mover_asignacion";
+      readonly fromCategoryId: string;
+      readonly toCategoryId: string;
+      /** `YYYY-MM-01`. */
+      readonly periodo: string;
+      readonly centavos: bigint;
+      readonly fromVersion: number | null;
+      readonly toVersion: number | null;
     };
 
 export type ResultadoEspacio =
