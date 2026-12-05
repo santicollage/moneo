@@ -747,6 +747,64 @@ describe("F5-05a E-41 · P-3, setup y periodo", () => {
     expect(await refE(m.X)).toBe(centavos(1300));
   });
 
+  it("P-3 [c14]: una categoría ARCHIVADA con D 100 en el mes actual (archivada por SQL, la API no lo produce) entra en unassignedPlusAvailable", async () => {
+    m = await buildWorld(p);
+    const cine = await nuevaCategoria("Cine", "wants");
+    await nuevo(ingreso("1000.00", "2026-11-02"));
+    await asignacion(p, m.X, m.ana, cine, NOV, centavos(100)); // SQL
+    // Estado que la API no produce (E-35 mueve el disponible al archivar): SQL como `postgres`.
+    await dueno.query("UPDATE category SET archived_at = now() WHERE id = $1", [cine]);
+    const j = await planOk("2026-11");
+    expect(categoria(j, cine)).toMatchObject({ archived: true, available: "100.00" });
+    expect(j.unassigned).toBe("900.00");
+    expect(j.consistency).toEqual({
+      totalBalance: "1000.00",
+      unassignedPlusAvailable: "1000.00",
+      difference: "0.00",
+    });
+  });
+
+  it("W-8 [c15]: una cuenta borrada no cuenta y un gasto o un ajuste sin ingreso dan hasIncome false", async () => {
+    m = await buildWorld(p);
+    expect((await planOk("2026-11")).setup).toEqual({
+      members: 2,
+      accounts: 4,
+      categories: 4,
+      hasIncome: false,
+      hasAllocations: false,
+    });
+    await p.account.create({
+      data: {
+        spaceId: m.X,
+        name: "Borrada",
+        type: "cash",
+        holderKind: "shared",
+        openedOn: new Date("2026-01-01T00:00:00.000Z"),
+        openingBalanceCents: 0n,
+        createdById: m.ana.id,
+        updatedById: m.ana.id,
+        deletedAt: new Date(), // SQL: una cuenta borrada sin movimientos sí la produce E-24
+      },
+    });
+    await nuevo(gasto(m.categorias.mercado, "50.00", "2026-11-03"));
+    const ajuste = await llamar(
+      m.ana.sesion,
+      R.ajustar.POST,
+      "POST",
+      `${B(m.X)}/accounts/${m.cuentas.conjunta}/balance-adjustments`,
+      { spaceId: m.X, accountId: m.cuentas.conjunta },
+      { targetBalance: "20.00", expectedBalance: "0.00" },
+    );
+    expect(ajuste.status).toBe(201);
+    expect((await planOk("2026-11")).setup).toEqual({
+      members: 2,
+      accounts: 4,
+      categories: 4,
+      hasIncome: false,
+      hasAllocations: false,
+    });
+  });
+
   it("W-8 [c15]: un espacio nuevo (E-11 con []) da {1, 0, 0, false, false} y cada valor cambia al crear su recurso", async () => {
     const persona = await nuevaPersona(p, "Nuria");
     const res = await llamar(
@@ -971,22 +1029,38 @@ describe("H4 / M-4 [c17] una sola foto", () => {
       ahora: () => AHORA_APP,
       withSpaceRead: (id, fn) => withSpaceRead(id, (tx, s) => fn(conPausa(tx) as typeof tx, s), p),
     });
-    await llego;
-    // Otra conexión confirma un gasto de 80 en Mercado (por SQL, ya confirmado al volver).
-    await p.movement.create({
-      data: {
-        spaceId: m.X,
-        kind: "expense",
-        direction: "outflow",
-        amountCents: centavos(80),
-        accountId: m.cuentas.nequiAna,
-        categoryId: mercado,
-        occurredOn: new Date(`${HOY}T00:00:00.000Z`),
-        createdById: m.ana.id,
-        updatedById: m.ana.id,
-      },
+    // Si E-41 no usa `withSpaceRead` nunca llega a la pausa: falla con mensaje, no cuelga.
+    let temporizador: NodeJS.Timeout | undefined;
+    const plazo = new Promise<never>((_, rechazar) => {
+      temporizador = setTimeout(() => rechazar(new Error("E-41 no pasó por withSpaceRead")), 5_000);
     });
-    abrir();
+    try {
+      await Promise.race([llego, plazo]);
+    } catch (e) {
+      abrir();
+      await lectura.catch(() => undefined);
+      throw e;
+    } finally {
+      clearTimeout(temporizador);
+    }
+    // Otra conexión confirma un gasto de 80 en Mercado (por SQL, ya confirmado al volver).
+    try {
+      await p.movement.create({
+        data: {
+          spaceId: m.X,
+          kind: "expense",
+          direction: "outflow",
+          amountCents: centavos(80),
+          accountId: m.cuentas.nequiAna,
+          categoryId: mercado,
+          occurredOn: new Date(`${HOY}T00:00:00.000Z`),
+          createdById: m.ana.id,
+          updatedById: m.ana.id,
+        },
+      });
+    } finally {
+      abrir();
+    }
     const j = await lectura;
     expect(sentencias).toBeGreaterThanOrEqual(2);
     const merc = j.groups.flatMap((g) => g.categories).find((c) => c.id === mercado);
