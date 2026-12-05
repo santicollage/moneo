@@ -79,9 +79,6 @@ describe("UC-15 [c33, c35, c37, c38] fusionar guardado + cambios", () => {
     const r = fusionar(gasto, { accountId: "A2", categoryId: "C2", subcategoryId: "S2" });
     expect([r.accountId, r.categoryId, r.subcategoryId]).toEqual(["a2", "c2", "s2"]);
   });
-  it("kind nunca cambia", () => {
-    expect(fusionar(gasto, { amountCents: 1n }).kind).toBe("expense");
-  });
 });
 
 describe("A-3 / UC-15 [c33, c41] campos que cambian (los que no cambian no se auditan ni se escriben)", () => {

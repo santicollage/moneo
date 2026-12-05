@@ -434,6 +434,7 @@ describe("F5-04b E-30 editar: efectos en saldos, D y auditoría (c33–c36)", ()
     const g = await nuevo(gasto());
     const saldoAntes = await saldoSql(m.cuentas.nequiAna);
     const dAntes = await dSql(m.categorias.mercado, NOVIEMBRE);
+    const creada = await fila(g.id);
     const res = await editar(m.beto.sesion, g.id, { version: 1, amount: "150.00" });
     expect(res.status).toBe(200);
     const j = await cuerpo<SalidaJ>(res);
@@ -450,6 +451,7 @@ describe("F5-04b E-30 editar: efectos en saldos, D y auditoría (c33–c36)", ()
     expect(j).not.toHaveProperty("previousCategoryAfter");
     const f = await fila(g.id);
     expect(f).toMatchObject({ version: 2, updatedById: m.beto.id, createdById: m.ana.id });
+    expect(f.updatedAt.getTime()).toBeGreaterThan(creada.updatedAt.getTime());
     expect(f.amountCents).toBe(15000n);
     const eventos = await auditoriaDe(g.id);
     expect(eventos.map((e) => e.action)).toEqual(["create", "update"]);
@@ -817,7 +819,11 @@ describe("F5-04b E-30 editar: cuerpo y tipos (c40)", () => {
       ...extra(),
     });
     expect(res.status).toBe(400);
-    expect((await cuerpo<ProblemaJ>(res)).code).toBe("invalid_request");
+    const j = await cuerpo<ProblemaJ>(res);
+    expect(j.code).toBe("invalid_request");
+    // El campo ajeno al tipo lo rechaza el esquema estricto: llega un `errors` con campo y regla (nunca el valor).
+    expect(j.errors?.length ?? 0).toBeGreaterThan(0);
+    expect(j.errors!.every((e) => e.field !== "" && /^[a-z_]+$/.test(e.rule))).toBe(true);
     expect(await huella(m.X)).toBe(antes);
     expect((await fila(original.id)).version).toBe(1);
   });
@@ -1228,6 +1234,7 @@ describe("F5-04b E-31 anular (c45–c49)", () => {
     const saldoPrevio = await saldoSql(m.cuentas.nequiAna);
     const dPrevia = await dSql(m.categorias.mercado, NOVIEMBRE);
     const g = await nuevo(gasto());
+    const creada = await fila(g.id);
     expect(await saldoSql(m.cuentas.nequiAna)).toBe(saldoPrevio - centavos(200));
     const res = await anular(m.beto.sesion, g.id, 1);
     expect(res.status).toBe(200);
@@ -1249,6 +1256,7 @@ describe("F5-04b E-31 anular (c45–c49)", () => {
     });
     // Sigue en la tabla (no se borra) y se lee por E-27.
     const f = await fila(g.id);
+    expect(f.updatedAt.getTime()).toBeGreaterThan(creada.updatedAt.getTime());
     expect(f.voidedAt).not.toBeNull();
     expect(f).toMatchObject({ voidedById: m.beto.id, updatedById: m.beto.id, version: 2 });
     expect(await cuerpo<MovJ>(await leer(m.ana.sesion, g.id))).toMatchObject({
@@ -1582,7 +1590,11 @@ describe("F5-04b T-3 y auditoría de E-27, E-30 y E-31 (c59, c60)", () => {
       () => editar(s, g.id, { version: 1, amount: "150.00" }),
       () => anular(s, g.id, 1),
     ];
-    for (const llamarRuta of todas(null)) expect((await llamarRuta()).status).toBe(401);
+    for (const llamarRuta of todas(null)) {
+      const res = await llamarRuta();
+      expect(res.status).toBe(401);
+      expect((await cuerpo<ProblemaJ>(res)).code).toBe("unauthenticated");
+    }
     for (const intruso of [m.dani.sesion, m.carla.sesion]) {
       for (const llamarRuta of todas(intruso)) {
         const res = await llamarRuta();
@@ -1701,5 +1713,89 @@ describe("F5-04b T-3 y auditoría de E-27, E-30 y E-31 (c59, c60)", () => {
     expect((await p.movement.updateMany({ where: { id: g.id }, data: { note: "ok" } })).count).toBe(
       1,
     );
+  });
+});
+
+// ───────────────────────────── 8. orden de validación y frontera de Bogotá (revisor, pasada 1) ─────────────────────────────
+
+describe("F5-04b orden de validación de E-30 y E-31 (EN-28.5) y «hoy» de Bogotá", () => {
+  it("EN-28.5 [c38/c41]: origen = destino (400) gana a version_conflict; un campo de otro tipo (400) también", async () => {
+    m = await buildWorld(p);
+    const t = await nuevo(transferencia());
+    expect((await editar(m.ana.sesion, t.id, { version: 1, amount: "250.00" })).status).toBe(200);
+    const igual = await editar(m.ana.sesion, t.id, { version: 1, toAccountId: m.cuentas.nequiAna });
+    expect(igual.status).toBe(400);
+    const ajeno = await editar(m.ana.sesion, t.id, { version: 1, categoryId: m.categorias.gatos });
+    expect(ajeno.status).toBe(400);
+  });
+
+  it("EN-28.5 [c42]: la referencia GUARDADA archivada (409) gana a una referencia NUEVA inválida (422)", async () => {
+    m = await buildWorld(p);
+    const g = await nuevo(gasto());
+    await archivarCategoria(m.categorias.mercado);
+    const res = await editar(m.ana.sesion, g.id, { version: 1, accountId: randomUUID() });
+    expect(res.status).toBe(409);
+    expect(await cuerpo<ProblemaJ>(res)).toMatchObject({
+      code: "resource_archived",
+      field: "categoryId",
+    });
+  });
+
+  it("EN-28.5 [c39/c42]: una referencia nueva inválida (422 invalid_reference) gana a una fecha inválida (422 date_out_of_range)", async () => {
+    m = await buildWorld(p);
+    const g = await nuevo(gasto());
+    const res = await editar(m.ana.sesion, g.id, {
+      version: 1,
+      subcategoryId: randomUUID(),
+      occurredOn: "2026-11-21",
+    });
+    expect(res.status).toBe(422);
+    expect(await cuerpo<ProblemaJ>(res)).toMatchObject({
+      code: "invalid_reference",
+      field: "subcategoryId",
+    });
+  });
+
+  it("EN-28.5 [c48]: en E-31 version_conflict gana a resource_archived, y already_voided gana a resource_archived", async () => {
+    m = await buildWorld(p);
+    const g = await nuevo(gasto());
+    await archivarCuenta(m.cuentas.nequiAna);
+    const vieja = await anular(m.ana.sesion, g.id, 7);
+    expect((await cuerpo<ProblemaJ>(vieja)).code).toBe("version_conflict");
+    // Ya anulado (por SQL, para poder tener la cuenta archivada) con la version vigente: already_voided.
+    await p.movement.update({
+      where: { id: g.id },
+      data: { voidedAt: new Date(), voidedById: m.ana.id, version: { increment: 1 } },
+      select: { id: true },
+    });
+    const dos = await anular(m.ana.sesion, g.id, 2);
+    expect((await cuerpo<ProblemaJ>(dos)).code).toBe("already_voided");
+  });
+
+  it("RN-06 / M-19 [c39]: con la hora UTC ya en el día siguiente pero Bogotá aún en noviembre, «hoy» y el periodo son de Bogotá (E-30 y E-31)", async () => {
+    m = await buildWorld(p);
+    await asignacion(p, m.X, m.ana, m.categorias.mercado, NOVIEMBRE, centavos(1000));
+    const g = await nuevo(gasto({ occurredOn: "2026-11-10" }));
+    // 2026-12-01 03:00 UTC = 2026-11-30 22:00 en Bogotá. Es ≤ hoy real (2026-12-04): los CHECK no interfieren.
+    fijarReloj(() => new Date("2026-12-01T03:00:00.000Z"));
+    const futura = await editar(m.ana.sesion, g.id, { version: 1, occurredOn: "2026-12-01" });
+    expect(futura.status).toBe(422);
+    expect(await cuerpo<ProblemaJ>(futura)).toMatchObject({
+      code: "date_out_of_range",
+      field: "occurredOn",
+    });
+    const hoy = await editar(m.ana.sesion, g.id, {
+      version: 1,
+      occurredOn: "2026-11-30",
+      amount: "150.00",
+    });
+    expect(hoy.status).toBe(200);
+    const j = await cuerpo<SalidaJ>(hoy);
+    expect(j.categoryAfter?.period).toBe("2026-11");
+    const anulada = await cuerpo<SalidaJ>(await anular(m.ana.sesion, g.id, 2));
+    expect(anulada.categoryAfter).toMatchObject({
+      period: "2026-11",
+      available: texto(await dSql(m.categorias.mercado, NOVIEMBRE)),
+    });
   });
 });
