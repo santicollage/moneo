@@ -101,7 +101,7 @@ export const montoArb: fc.Arbitrary<bigint> = fc.oneof(
   { weight: 1, arbitrary: fc.bigInt({ min: 1n, max: MAX }) },
 );
 
-const fechaArb: fc.Arbitrary<FechaAbs> = fc.record({
+export const fechaArb: fc.Arbitrary<FechaAbs> = fc.record({
   mes: fc.nat({ max: MESES.length - 1 }),
   // Sesgo al primer y al último día del mes.
   dia: fc.constantFrom("primero", "primero", "medio", "ultimo", "ultimo") as fc.Arbitrary<

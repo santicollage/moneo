@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   correrSecuencia,
   estadoInicial,
+  fechaArb,
+  montoArb,
   secuenciaArb,
   TIPOS_OP,
   type Paso,
@@ -18,6 +20,30 @@ const secuencias = fc.sample(secuenciaArb(12), { numRuns: 200, seed: 54 });
 const corridas = secuencias.map((s) => correrSecuencia(estadoInicial(), s));
 const pasos: Paso[] = corridas.flatMap((c) => c.pasos);
 const etiquetas = new Set(pasos.flatMap((p) => p.etiquetas));
+
+describe("F5-04 [c54] los brazos de montos y fechas, cada uno con peso real (no por casualidad)", () => {
+  const montos = fc.sample(montoArb, { numRuns: 3000, seed: 54 });
+  const fechas = fc.sample(fechaArb, { numRuns: 3000, seed: 54 });
+  const pct = (n: number, total: number) => (100 * n) / total;
+  it("montos: x.01 y x.99 ≥ 3 %, MAX_AMOUNT_CENTS ≥ 1 % y 1 centavo ≥ 1 %", () => {
+    expect(
+      pct(montos.filter((m) => m > 100n && m % 100n === 1n).length, montos.length),
+    ).toBeGreaterThan(3);
+    expect(pct(montos.filter((m) => m % 100n === 99n).length, montos.length)).toBeGreaterThan(3);
+    expect(pct(montos.filter((m) => m === 99_999_999_999n).length, montos.length)).toBeGreaterThan(
+      1,
+    );
+    expect(pct(montos.filter((m) => m === 1n).length, montos.length)).toBeGreaterThan(1);
+  });
+  it("fechas: el día 1 y el último día del mes ≥ 20 % cada uno; modos futura y antes de la apertura presentes", () => {
+    expect(pct(fechas.filter((f) => f.dia === "primero").length, fechas.length)).toBeGreaterThan(
+      20,
+    );
+    expect(pct(fechas.filter((f) => f.dia === "ultimo").length, fechas.length)).toBeGreaterThan(20);
+    expect(fechas.some((f) => f.modo === "futura")).toBe(true);
+    expect(fechas.some((f) => f.modo === "antes_de_la_apertura")).toBe(true);
+  });
+});
 
 describe("F5-04 [c54] generador de §3.1: cobertura de ramas en 200 secuencias", () => {
   it("las 200 secuencias son de 12 operaciones y casi todas se pueden concretar", () => {

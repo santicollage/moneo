@@ -72,6 +72,7 @@ describe("RN-23 [c55] P-6 · crear y anular un movimiento deja saldos, E, PA y t
   });
 
   it("si la anulación se RECHAZA, el estado no cambia (ya anulado, referencia archivada)", () => {
+    let rechazadas = 0;
     fc.assert(
       fc.property(prefijoArb, opAbstractaArb, (prefijo, o) => {
         const antes = prefijoDe(prefijo);
@@ -80,10 +81,16 @@ describe("RN-23 [c55] P-6 · crear y anular un movimiento deja saldos, E, PA y t
         if (c === null) return;
         const copia = structuredClone(antes);
         const r = aplicarOperacion(antes, c.op);
-        if (!r.ok) expect(r.estado).toEqual(copia);
+        expect(antes).toEqual(copia);
+        if (!r.ok) {
+          expect(r.estado).toBe(antes);
+          expect(r.estado).toEqual(copia);
+          rechazadas += 1;
+        }
       }),
       CORRIDAS,
     );
+    expect(rechazadas, "nunca se rechazó una anulación").toBeGreaterThan(0);
   });
 });
 
@@ -158,6 +165,7 @@ describe("RN-20 [c56] P-7 · editar en el lugar = anular el viejo + insertar el 
 describe("RN-09 [c57] P-9 · el orden de registro dentro del mismo día no cambia ninguna decisión ni ningún derivado", () => {
   it("un bloque de creaciones con la misma fecha, en dos órdenes, tras el mismo prefijo", () => {
     let conVariasAceptadas = 0;
+    let reordenadas = 0;
     fc.assert(
       fc.property(
         prefijoArb,
@@ -189,6 +197,7 @@ describe("RN-09 [c57] P-9 · el orden de registro dentro del mismo día no cambi
             }
             return { decisiones, e };
           };
+          if (permutado.some((op, i) => op !== ops[i])) reordenadas += 1;
           const a = correr(ops);
           const b = correr(permutado);
           expect([...b.decisiones].sort()).toEqual([...a.decisiones].sort());
@@ -198,7 +207,10 @@ describe("RN-09 [c57] P-9 · el orden de registro dentro del mismo día no cambi
       ),
       CORRIDAS,
     );
-    expect(conVariasAceptadas, "P-9 casi nunca tuvo dos creaciones aceptadas").toBeGreaterThan(0);
+    expect(conVariasAceptadas, "P-9 casi nunca tuvo dos creaciones aceptadas").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
+    );
+    expect(reordenadas, "P-9 casi nunca cambió el orden").toBeGreaterThan(CORRIDAS.numRuns / 10);
   });
 });
 
@@ -215,6 +227,7 @@ describe("RN-21 [c57] P-13 · una operación rechazada no cambia el estado", () 
           const r = aplicarOperacion(estado, c.op);
           expect(estado, "aplicarOperacion no debe mutar su entrada").toEqual(copia);
           if (!r.ok) {
+            expect(r.estado).toBe(estado);
             expect(r.estado).toEqual(copia);
             expect(derivados(r.estado)).toEqual(derivados(copia));
             rechazos += 1;
@@ -233,7 +246,19 @@ describe("RN-21 [c57] P-13 · una operación rechazada no cambia el estado", () 
         const { final } = correrSecuencia(estadoInicial(), secuencia);
         const d = derivados(final);
         for (const c of final.cuentas.filter((x) => !x.deleted)) {
-          expect(d.saldos[c.id]).toBe(saldoDe(final, c.id));
+          const independiente = final.movimientos.reduce((s, m) => {
+            if (m.voided) return s;
+            if (m.kind === "transfer")
+              return (
+                s +
+                (m.accountId === c.id ? -m.amountCents : 0n) +
+                (m.counterAccountId === c.id ? m.amountCents : 0n)
+              );
+            if (m.accountId !== c.id) return s;
+            return s + (m.direction === "outflow" ? -m.amountCents : m.amountCents);
+          }, c.openingBalanceCents);
+          expect(d.saldos[c.id]).toBe(independiente);
+          expect(saldoDe(final, c.id)).toBe(independiente);
         }
         expect(Object.keys(d.saldos).sort()).toEqual(
           final.cuentas
