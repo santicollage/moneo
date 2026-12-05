@@ -55,6 +55,9 @@ beforeAll(async () => {
     anular: await import(`${base}/movements/[movementId]/void/route`),
   };
   p = clientePrueba();
+  // Calienta el pool de la app (R84: la primera conexión de un archivo a veces tarda más que el plazo de 5 s).
+  m = await buildWorld(p);
+  await lista(m.ana.sesion);
 }, 60_000);
 beforeEach(() => {
   fijarReloj(() => AHORA_APP);
@@ -815,6 +818,11 @@ describe("F5-04c E-26 · filtros (c53)", () => {
     expect(r2.errors).toEqual([{ field: "foo", rule: "unrecognized_keys" }]);
     const r3 = await cuerpo<ProblemaJ>(await lista(m.ana.sesion, "to=2026-10&to=2026-11"));
     expect(r3.errors).toEqual([{ field: "to", rule: "unrecognized_keys" }]);
+    // Los extremos válidos del año (0001 y 9998) pasan; `from=9999-12` también se rechaza (mismo rango que `to`, por simplicidad).
+    for (const ok of ["from=0001-01", "to=9998-12", "from=0001-01&to=9998-12"]) {
+      expect((await lista(m.ana.sesion, ok)).status, ok).toBe(200);
+    }
+    expect((await lista(m.ana.sesion, "from=9999-12")).status).toBe(400);
     // from = to NO es un error.
     expect((await lista(m.ana.sesion, "from=2026-10&to=2026-10")).status).toBe(200);
   });
