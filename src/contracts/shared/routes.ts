@@ -71,7 +71,7 @@ import {
   MovimientoEditado,
   NuevoMovimiento,
 } from "../movements";
-import { Plan } from "../plan";
+import { AsignacionMovida, CeldaFijada, FijarCelda, MoverAsignacion, Plan } from "../plan";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
@@ -692,6 +692,53 @@ export const RUTAS = {
     example: { params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11" } },
     errors: ["invalid_request", "period_out_of_range"],
     output: { 200: Plan },
+  },
+  "E-42": {
+    id: "E-42",
+    method: "PUT",
+    path: "/api/v1/spaces/:spaceId/plan/:period/allocations/:categoryId",
+    action: "plan.allocate",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11", categoryId: CATEGORIA_EJEMPLO },
+      body: { amount: "600.00", version: null },
+    },
+    input: FijarCelda,
+    errors: [
+      "invalid_request",
+      "period_out_of_range",
+      "insufficient_unassigned",
+      "version_conflict",
+      "resource_archived",
+    ],
+    output: { 200: CeldaFijada },
+  },
+  "E-43": {
+    id: "E-43",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/plan/:period/allocation-moves",
+    action: "plan.move",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11" },
+      body: {
+        fromCategoryId: CATEGORIA_EJEMPLO,
+        toCategoryId: "88888888-8888-4888-8888-888888888888",
+        amount: "100.00",
+        fromVersion: 1,
+        toVersion: null,
+      },
+    },
+    input: MoverAsignacion,
+    errors: [
+      "invalid_request",
+      "period_out_of_range",
+      "invalid_reference",
+      "amount_out_of_range",
+      "resource_archived",
+      "version_conflict",
+    ],
+    output: { 200: AsignacionMovida },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 

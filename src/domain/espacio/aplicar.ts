@@ -27,7 +27,8 @@ import {
   type CuerpoMovimiento,
   type FotoReferencias,
 } from "../movimientos";
-import { disponibleDe, periodoActual, saldoDe } from "./derivados";
+import { decidirFijar, decidirMover, periodoEnRango, type LadoMover } from "../plan/asignacion";
+import { disponibleDe, periodoActual, porAsignarDe, saldoDe } from "./derivados";
 import {
   MONTO_MAXIMO_CENTS,
   type AsignacionEspacio,
@@ -303,6 +304,21 @@ function anularMovimiento(
 
 // ───────────────────────────── categorías ─────────────────────────────
 
+const celdaDe = (estado: EstadoEspacio, categoryId: string, periodo: string) =>
+  estado.asignaciones.find((a) => a.categoryId === categoryId && a.periodo === periodo);
+
+/** Pone la celda (categoría, periodo) en `centavos`: si existe, `version + 1`; si no, la crea con `version` 1 (EN-8, M-10). */
+function ponerCelda(
+  asignaciones: readonly AsignacionEspacio[],
+  categoryId: string,
+  periodo: string,
+  centavos: bigint,
+): AsignacionEspacio[] {
+  const i = asignaciones.findIndex((a) => a.categoryId === categoryId && a.periodo === periodo);
+  if (i < 0) return [...asignaciones, { categoryId, periodo, centavos, version: 1 }];
+  return asignaciones.map((a, k) => (k === i ? { ...a, centavos, version: a.version + 1 } : a));
+}
+
 /** Suma `delta` a la celda (categoría, periodo) si existe; si no, la crea (EN-8). */
 function sumarACelda(
   asignaciones: readonly AsignacionEspacio[],
@@ -310,11 +326,9 @@ function sumarACelda(
   periodo: string,
   delta: bigint,
 ): AsignacionEspacio[] {
-  const i = asignaciones.findIndex((a) => a.categoryId === categoryId && a.periodo === periodo);
-  if (i < 0) return [...asignaciones, { categoryId, periodo, centavos: delta, version: 1 }];
-  return asignaciones.map((a, k) =>
-    k === i ? { ...a, centavos: a.centavos + delta, version: a.version + 1 } : a,
-  );
+  const actual =
+    asignaciones.find((a) => a.categoryId === categoryId && a.periodo === periodo)?.centavos ?? 0n;
+  return ponerCelda(asignaciones, categoryId, periodo, actual + delta);
 }
 
 function operarCategoria(
@@ -351,6 +365,100 @@ function operarCategoria(
   });
 }
 
+// ───────────────────────────── asignaciones (F5-05b) ─────────────────────────────
+
+function crearCategoria(
+  estado: EstadoEspacio,
+  op: Extract<OperacionEspacio, { tipo: "crear_categoria" }>,
+): ResultadoEspacio {
+  return acepta({
+    ...estado,
+    categorias: [...estado.categorias, { id: op.id, archived: false, subcategorias: [] }],
+  });
+}
+
+/** E-42: el mismo orden que el servicio (periodo → categoría → versión → sin cambio → archivada → PA → escribir). */
+function fijarCelda(
+  estado: EstadoEspacio,
+  op: Extract<OperacionEspacio, { tipo: "fijar_celda" }>,
+): ResultadoEspacio {
+  if (!periodoEnRango(op.periodo.slice(0, 7), estado.hoy)) {
+    return rechazo(estado, "period_out_of_range");
+  }
+  const categoria = estado.categorias.find((c) => c.id === op.categoryId);
+  if (!categoria) return rechazo(estado, "not_found");
+  const celda = celdaDe(estado, op.categoryId, op.periodo);
+  const decision = decidirFijar({
+    celda: celda ? { centavos: celda.centavos, version: celda.version } : null,
+    versionEsperada: op.version,
+    nuevo: op.centavos,
+    porAsignar: porAsignarDe(estado),
+    archivada: categoria.archived,
+  });
+  switch (decision.tipo) {
+    case "conflicto_version":
+      return rechazo(estado, "version_conflict");
+    case "archivada":
+      return rechazo(estado, "resource_archived");
+    case "sin_por_asignar":
+      return rechazo(estado, "insufficient_unassigned");
+    case "sin_cambio":
+      return acepta(estado);
+    case "escribir":
+      return acepta({
+        ...estado,
+        asignaciones: ponerCelda(estado.asignaciones, op.categoryId, op.periodo, decision.despues),
+      });
+  }
+}
+
+/** E-43: mismo orden que el servicio. Origen = destino es una regla del cuerpo (400), antes de todo. */
+function moverAsignacion(
+  estado: EstadoEspacio,
+  op: Extract<OperacionEspacio, { tipo: "mover_asignacion" }>,
+): ResultadoEspacio {
+  if (op.fromCategoryId === op.toCategoryId) return rechazo(estado, "same_category");
+  if (!periodoEnRango(op.periodo.slice(0, 7), estado.hoy)) {
+    return rechazo(estado, "period_out_of_range");
+  }
+  const lado = (categoryId: string, versionEsperada: number | null): LadoMover => {
+    const categoria = estado.categorias.find((c) => c.id === categoryId);
+    const celda = celdaDe(estado, categoryId, op.periodo);
+    return {
+      existe: categoria !== undefined,
+      archivada: categoria?.archived === true,
+      celda: celda ? { centavos: celda.centavos, version: celda.version } : null,
+      versionEsperada,
+    };
+  };
+  const decision = decidirMover({
+    origen: lado(op.fromCategoryId, op.fromVersion),
+    destino: lado(op.toCategoryId, op.toVersion),
+    monto: op.centavos,
+    maximo: MONTO_MAXIMO_CENTS,
+  });
+  switch (decision.tipo) {
+    case "referencia_invalida":
+      return rechazo(estado, "invalid_reference");
+    case "archivada":
+      return rechazo(estado, "resource_archived");
+    case "conflicto_version":
+      return rechazo(estado, "version_conflict");
+    case "fuera_de_rango":
+      return rechazo(estado, "amount_out_of_range");
+    case "escribir":
+      return acepta({
+        ...estado,
+        asignaciones: ponerCelda(
+          ponerCelda(estado.asignaciones, op.fromCategoryId, op.periodo, decision.origen.despues),
+          op.toCategoryId,
+          op.periodo,
+          decision.destino.despues,
+        ),
+      });
+  }
+}
+
 /** Aplica UNA operación. No muta `estado`: devuelve el nuevo (o el mismo, si se rechaza). */
 export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): ResultadoEspacio {
   switch (op.tipo) {
@@ -372,9 +480,10 @@ export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): R
     case "desarchivar_categoria":
       return operarCategoria(estado, op);
     case "crear_categoria":
+      return crearCategoria(estado, op);
     case "fijar_celda":
+      return fijarCelda(estado, op);
     case "mover_asignacion":
-      // F5-05b: el rojo de las pruebas es exactamente esto; el código llega en el commit siguiente.
-      throw new Error(`F5-05b: «${op.tipo}» sin implementar`);
+      return moverAsignacion(estado, op);
   }
 }

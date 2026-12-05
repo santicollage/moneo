@@ -50,8 +50,7 @@ import {
 } from "@/contracts/movements";
 import type { EntradaSoloVersion } from "@/contracts/accounts";
 import { formatCents } from "@/contracts/shared/money";
-import { estadoDeCifras } from "@/domain/plan/plan";
-import { leerCifrasDelPlan } from "../plan/plan.repo";
+import { categoryAfterDe as categoryAfterDeDelPlan } from "../plan/plan.service";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
 import { codificarCursor } from "../shared/http/cursor";
@@ -164,23 +163,16 @@ async function categoryAfter(
 }
 
 /**
- * `categoryAfter` de una categoría en el periodo ACTUAL: D y `status` salen de las MISMAS cifras que E-41
- * (`leerCifrasDelPlan` filtrada por la categoría, en esta transacción) y del mismo `estadoDeCifras` del dominio (RN-19).
+ * `categoryAfter` de una categoría en el periodo ACTUAL: lo da `categoryAfterDe` del plan (D y `status` de las MISMAS cifras
+ * que E-41, RN-19).
  */
-async function categoryAfterDe(
+function categoryAfterDe(
   tx: Tx,
   spaceId: string,
   categoryId: string,
   periodoActual: { mes: string; primerDia: string },
 ): Promise<SalidaCategoryAfter> {
-  const [cifras] = await leerCifrasDelPlan(tx, spaceId, periodoActual.primerDia, categoryId);
-  if (!cifras) throw new Error("categoryAfter de una categoría sin cifras");
-  return {
-    categoryId,
-    period: periodoActual.mes,
-    available: formatCents(cifras.available),
-    status: estadoDeCifras(cifras),
-  };
+  return categoryAfterDeDelPlan(tx, spaceId, categoryId, periodoActual.mes);
 }
 
 async function respuesta(

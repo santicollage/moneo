@@ -755,7 +755,7 @@ describe("F5-05b E-42 · fijar una celda (UC-19, RN-16, EN-8)", () => {
       actor,
       "2026-11",
       mercado,
-      { amount: 70_000n, version: null },
+      { amount: 40_000n, version: null },
       {
         ahora: () => AHORA_APP,
         withSpaceLock: (a, s, fn) => withSpaceLock(a, s, (tx) => fn(sinLectura(tx)), p),
@@ -874,6 +874,8 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
       return { status: res.status, texto: await res.text() };
     };
     const j = (t: string) => JSON.parse(t) as ProblemaJ;
+    // Los problemas llevan el `requestId` de cada petición: «idénticos» es sin él.
+    const sinId = (t: string) => ({ ...(JSON.parse(t) as object), requestId: undefined });
 
     const misma = await pide(movimiento(mercado, mercado, "10.00", 1, 1));
     expect(misma.status).toBe(400);
@@ -899,14 +901,14 @@ describe("F5-05b E-43 · mover entre categorías (UC-19, RN-16, RN-18)", () => {
     const inventadaTo = await pide(movimiento(gatos, randomUUID(), "10.00", 1, null));
     expect(ajenaTo.status).toBe(422);
     expect(j(ajenaTo.texto)).toMatchObject({ code: "invalid_reference", field: "toCategoryId" });
-    expect(ajenaTo.texto).toBe(inventadaTo.texto);
+    expect(sinId(ajenaTo.texto)).toEqual(sinId(inventadaTo.texto));
     const ajenaFrom = await pide(movimiento(hogar, gatos, "10.00", null, 1));
     const inventadaFrom = await pide(movimiento(randomUUID(), gatos, "10.00", null, 1));
     expect(j(ajenaFrom.texto)).toMatchObject({
       code: "invalid_reference",
       field: "fromCategoryId",
     });
-    expect(ajenaFrom.texto).toBe(inventadaFrom.texto);
+    expect(sinId(ajenaFrom.texto)).toEqual(sinId(inventadaFrom.texto));
 
     const archivadaTo = await pide(movimiento(gatos, ropa, "10.00", 1, vRopa));
     expect(archivadaTo.status).toBe(409);
