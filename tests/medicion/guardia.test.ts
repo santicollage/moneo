@@ -3,7 +3,7 @@
  * afloja lo que protege (mutantes M1 y M2).
  */
 import { describe, expect, it } from "vitest";
-import { exigirBaseLocal, exigirInvarianteApagado } from "./guardia";
+import { exigirBaseLocal, exigirEntornoLocal, exigirInvarianteApagado } from "./guardia";
 
 const con = (host: string, puerto = "54322") =>
   `postgresql://moneo_app:clave@${host}:${puerto}/postgres`;
@@ -71,5 +71,51 @@ describe("F5-05d [c61] exigirInvarianteApagado", () => {
     expect(() => exigirInvarianteApagado({})).not.toThrow();
     expect(() => exigirInvarianteApagado({ MONEO_INVARIANTE_TX: "0" })).not.toThrow();
     expect(() => exigirInvarianteApagado({ MONEO_INVARIANTE_TX: "" })).not.toThrow();
+  });
+});
+
+describe("F5-05d [C1] exigirEntornoLocal: toda URL de base del entorno", () => {
+  const local = con("127.0.0.1");
+  const locales = {
+    TEST_APP_DATABASE_URL: local,
+    TEST_OWNER_DATABASE_URL: local,
+    DATABASE_URL: local,
+    DB_OWNER_URL: local,
+  };
+
+  it("C1 [M8] DATABASE_URL apuntando a *.pooler.supabase.com y las demás locales → lanza", () => {
+    const pooler = con("aws-0-us-east-1.pooler.supabase.com", "6543");
+    expect(() => exigirEntornoLocal({ ...locales, DATABASE_URL: pooler })).toThrow(/DATABASE_URL/);
+  });
+
+  it.each([
+    "DB_OWNER_URL",
+    "TEST_APP_DATABASE_URL",
+    "TEST_OWNER_DATABASE_URL",
+    "SHADOW_DATABASE_URL",
+  ])("C1 %s no local → lanza", (nombre) => {
+    expect(() =>
+      exigirEntornoLocal({ ...locales, [nombre]: con("db.abc.supabase.co", "5432") }),
+    ).toThrow(new RegExp(nombre));
+  });
+
+  it("C1 todas locales, o variables ausentes o vacías → no lanza", () => {
+    expect(() => exigirEntornoLocal(locales)).not.toThrow();
+    expect(() => exigirEntornoLocal({})).not.toThrow();
+    expect(() => exigirEntornoLocal({ DATABASE_URL: "" })).not.toThrow();
+    expect(() => exigirEntornoLocal({ OTRA_COSA: "https://x.supabase.co" })).not.toThrow();
+  });
+
+  it("C1 el error nombra la variable y no repite la contraseña", () => {
+    let mensaje = "";
+    try {
+      exigirEntornoLocal({
+        DATABASE_URL: con("db.abc.supabase.co", "5432").replace("clave", "SECRETO-9"),
+      });
+    } catch (e) {
+      mensaje = String(e);
+    }
+    expect(mensaje).toContain("DATABASE_URL");
+    expect(mensaje).not.toContain("SECRETO-9");
   });
 });

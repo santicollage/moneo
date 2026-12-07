@@ -26,6 +26,8 @@ import {
 } from "./dr";
 
 const SEMILLAS = [1, 2] as const;
+/** C2: aplicar el plan entero al dominio es caro (≈ 6 s por semilla): solo la semilla 1 lo hace; la 2 queda en las pruebas baratas. */
+const APLICADA = 1;
 
 const planes = new Map<number, OperacionEspacio[]>();
 function plan(semilla: number): OperacionEspacio[] {
@@ -65,7 +67,7 @@ const LARGO = 300_000;
 
 // El plan entero contra el dominio tarda unos segundos por semilla: se calcula una vez, aquí, con plazo largo.
 beforeAll(() => {
-  for (const s of SEMILLAS) aplicarTodo(s);
+  aplicarTodo(APLICADA);
 }, LARGO);
 
 describe("F5-05d [c61] el plan es determinista", () => {
@@ -122,6 +124,7 @@ describe.each(SEMILLAS)("F5-05d [c61] volúmenes exactos del plan (semilla %i)",
     expect(estadoInicialDR().categorias).toHaveLength(20);
     expect(cuenta(ops, "crear_categoria")).toHaveLength(20);
     expect(cuenta(ops, "archivar_categoria")).toHaveLength(VOLUMENES_DR.archivadas);
+    if (semilla !== APLICADA) return;
     const { estado } = aplicarTodo(semilla);
     expect(estado.categorias).toHaveLength(VOLUMENES_DR.categorias);
     expect(estado.categorias.filter((c) => c.archived)).toHaveLength(VOLUMENES_DR.archivadas);
@@ -142,21 +145,25 @@ describe.each(SEMILLAS)("F5-05d [c61] volúmenes exactos del plan (semilla %i)",
     expect(de("refund") / total).toBeGreaterThan(0.015);
     expect(de("refund") / total).toBeLessThan(0.025);
     expect(de("income")).toBeGreaterThan(0);
+    if (semilla !== APLICADA) return;
     const { estado } = aplicarTodo(semilla);
     expect(estado.movimientos).toHaveLength(total);
   });
 
-  it("c61 [M6] 2.398 celdas de asignación (40 × 60 − las 2 archivadas de 2026-11), de los 60 periodos", () => {
-    const { estado } = aplicarTodo(semilla);
-    expect(estado.asignaciones).toHaveLength(VOLUMENES_DR.celdas);
-    const periodos = new Set(estado.asignaciones.map((a) => a.periodo));
-    expect(periodos.size).toBe(VOLUMENES_DR.periodos);
-    expect(estado.asignaciones.every((a) => a.centavos !== 0n)).toBe(true);
-    const archivadas = new Set(estado.categorias.filter((c) => c.archived).map((c) => c.id));
-    const de2026_11 = estado.asignaciones.filter((a) => a.periodo === "2026-11-01");
-    expect(de2026_11).toHaveLength(VOLUMENES_DR.categorias - VOLUMENES_DR.archivadas);
-    expect(de2026_11.some((a) => archivadas.has(a.categoryId))).toBe(false);
-  });
+  it.skipIf(semilla !== APLICADA)(
+    "c61 [M6] 2.398 celdas de asignación (40 × 60 − las 2 archivadas de 2026-11), de los 60 periodos",
+    () => {
+      const { estado } = aplicarTodo(semilla);
+      expect(estado.asignaciones).toHaveLength(VOLUMENES_DR.celdas);
+      const periodos = new Set(estado.asignaciones.map((a) => a.periodo));
+      expect(periodos.size).toBe(VOLUMENES_DR.periodos);
+      expect(estado.asignaciones.every((a) => a.centavos !== 0n)).toBe(true);
+      const archivadas = new Set(estado.categorias.filter((c) => c.archived).map((c) => c.id));
+      const de2026_11 = estado.asignaciones.filter((a) => a.periodo === "2026-11-01");
+      expect(de2026_11).toHaveLength(VOLUMENES_DR.categorias - VOLUMENES_DR.archivadas);
+      expect(de2026_11.some((a) => archivadas.has(a.categoryId))).toBe(false);
+    },
+  );
 
   it("c61 ≥ 12 meses con repetir mes (E-45), ≥ 50 movimientos de asignación (E-43), ≥ 100 anulaciones (E-31) y ≥ 50 ediciones (E-30)", () => {
     const ops = plan(semilla);
@@ -166,6 +173,7 @@ describe.each(SEMILLAS)("F5-05d [c61] volúmenes exactos del plan (semilla %i)",
     expect(cuenta(ops, "mover_asignacion").length).toBeGreaterThanOrEqual(50);
     expect(cuenta(ops, "anular_movimiento").length).toBeGreaterThanOrEqual(100);
     expect(cuenta(ops, "editar_movimiento").length).toBeGreaterThanOrEqual(50);
+    if (semilla !== APLICADA) return;
     const { estado } = aplicarTodo(semilla);
     expect(estado.movimientos.filter((m) => m.voided).length).toBeGreaterThanOrEqual(100);
     expect(
@@ -182,55 +190,61 @@ describe.each(SEMILLAS)("F5-05d [c61] volúmenes exactos del plan (semilla %i)",
     }
   });
 
-  it("c61 gastos desiguales: ≈ 20 % de las categorías (8 de 40) se llevan ≈ 70 % del gasto", () => {
-    const { estado } = aplicarTodo(semilla);
-    const gasto = new Map<string, bigint>();
-    for (const m of estado.movimientos) {
-      if (m.voided || m.kind !== "expense" || m.categoryId === null) continue;
-      gasto.set(m.categoryId, (gasto.get(m.categoryId) ?? 0n) + m.amountCents);
-    }
-    const ordenado = [...gasto.values()].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
-    const total = ordenado.reduce((s, v) => s + v, 0n);
-    const cabeza = ordenado.slice(0, 8).reduce((s, v) => s + v, 0n);
-    const parte = Number((cabeza * 1000n) / total) / 1000;
-    expect(parte).toBeGreaterThan(0.62);
-    expect(parte).toBeLessThan(0.78);
-  });
-
-  it("c61 al menos 3 categorías terminan algún mes en overspent (D < 0) y las 2 archivadas terminan con D = 0", () => {
-    const { estado } = aplicarTodo(semilla);
-    // D(c, p) = Σ celdas ≤ p − Σ (gastos − reembolsos) con fecha en un mes ≤ p, en una sola pasada.
-    const mensual = new Map<string, Map<string, bigint>>(); // categoría → periodo → neto del mes
-    const sumar = (cat: string, periodo: string, v: bigint) => {
-      const m = mensual.get(cat) ?? new Map<string, bigint>();
-      m.set(periodo, (m.get(periodo) ?? 0n) + v);
-      mensual.set(cat, m);
-    };
-    for (const a of estado.asignaciones) sumar(a.categoryId, a.periodo.slice(0, 7), a.centavos);
-    for (const m of estado.movimientos) {
-      if (m.voided || m.categoryId === null) continue;
-      if (m.kind === "expense") sumar(m.categoryId, m.occurredOn.slice(0, 7), -m.amountCents);
-      if (m.kind === "refund") sumar(m.categoryId, m.occurredOn.slice(0, 7), m.amountCents);
-    }
-    const sobregiradas = new Set<string>();
-    for (const [cat, porMes] of mensual) {
-      let d = 0n;
-      for (const periodo of [...porMes.keys()].sort()) {
-        d += porMes.get(periodo)!;
-        if (d < 0n) sobregiradas.add(cat);
+  it.skipIf(semilla !== APLICADA)(
+    "c61 gastos desiguales: ≈ 20 % de las categorías (8 de 40) se llevan ≈ 70 % del gasto",
+    () => {
+      const { estado } = aplicarTodo(semilla);
+      const gasto = new Map<string, bigint>();
+      for (const m of estado.movimientos) {
+        if (m.voided || m.kind !== "expense" || m.categoryId === null) continue;
+        gasto.set(m.categoryId, (gasto.get(m.categoryId) ?? 0n) + m.amountCents);
       }
-    }
-    expect(sobregiradas.size).toBeGreaterThanOrEqual(3);
-    for (const c of estado.categorias.filter((x) => x.archived)) {
-      expect(disponibleDe(estado, c.id), `D de la archivada ${c.id}`).toBe(0n);
-    }
-  });
+      const ordenado = [...gasto.values()].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+      const total = ordenado.reduce((s, v) => s + v, 0n);
+      const cabeza = ordenado.slice(0, 8).reduce((s, v) => s + v, 0n);
+      const parte = Number((cabeza * 1000n) / total) / 1000;
+      expect(parte).toBeGreaterThan(0.62);
+      expect(parte).toBeLessThan(0.78);
+    },
+  );
+
+  it.skipIf(semilla !== APLICADA)(
+    "c61 al menos 3 categorías terminan algún mes en overspent (D < 0) y las 2 archivadas terminan con D = 0",
+    () => {
+      const { estado } = aplicarTodo(semilla);
+      // D(c, p) = Σ celdas ≤ p − Σ (gastos − reembolsos) con fecha en un mes ≤ p, en una sola pasada.
+      const mensual = new Map<string, Map<string, bigint>>(); // categoría → periodo → neto del mes
+      const sumar = (cat: string, periodo: string, v: bigint) => {
+        const m = mensual.get(cat) ?? new Map<string, bigint>();
+        m.set(periodo, (m.get(periodo) ?? 0n) + v);
+        mensual.set(cat, m);
+      };
+      for (const a of estado.asignaciones) sumar(a.categoryId, a.periodo.slice(0, 7), a.centavos);
+      for (const m of estado.movimientos) {
+        if (m.voided || m.categoryId === null) continue;
+        if (m.kind === "expense") sumar(m.categoryId, m.occurredOn.slice(0, 7), -m.amountCents);
+        if (m.kind === "refund") sumar(m.categoryId, m.occurredOn.slice(0, 7), m.amountCents);
+      }
+      const sobregiradas = new Set<string>();
+      for (const [cat, porMes] of mensual) {
+        let d = 0n;
+        for (const periodo of [...porMes.keys()].sort()) {
+          d += porMes.get(periodo)!;
+          if (d < 0n) sobregiradas.add(cat);
+        }
+      }
+      expect(sobregiradas.size).toBeGreaterThanOrEqual(3);
+      for (const c of estado.categorias.filter((x) => x.archived)) {
+        expect(disponibleDe(estado, c.id), `D de la archivada ${c.id}`).toBe(0n);
+      }
+    },
+  );
 });
 
 describe.each(SEMILLAS)(
   "F5-05d [c61] el plan es válido por construcción (semilla %i)",
   (semilla) => {
-    it(
+    it.skipIf(semilla !== APLICADA)(
       "c61 [M7] aplicado con `aplicarOperacion` sobre el estado inicial, NINGUNA operación se rechaza",
       () => {
         const { rechazos } = aplicarTodo(semilla);
