@@ -32,6 +32,7 @@ export default defineConfig({
             "tests/lint/**/*.test.ts",
             "tests/politicas/**/*.test.ts",
             "tests/autorizacion/**/*.test.ts",
+            "tests/medicion/**/*.test.ts",
           ],
         },
       },
