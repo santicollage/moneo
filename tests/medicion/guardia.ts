@@ -48,6 +48,7 @@ export function exigirInvarianteApagado(
 /** Las variables del entorno que pueden llevar la URL de una base de datos (las de Prisma, el dueño y las de las pruebas). */
 const VARIABLES_URL = [
   "DATABASE_URL",
+  "DIRECT_URL",
   "DB_OWNER_URL",
   "TEST_APP_DATABASE_URL",
   "TEST_OWNER_DATABASE_URL",

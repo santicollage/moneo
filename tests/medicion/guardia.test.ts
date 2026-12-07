@@ -93,6 +93,7 @@ describe("F5-05d [C1] exigirEntornoLocal: toda URL de base del entorno", () => {
     "TEST_APP_DATABASE_URL",
     "TEST_OWNER_DATABASE_URL",
     "SHADOW_DATABASE_URL",
+    "DIRECT_URL",
   ])("C1 %s no local → lanza", (nombre) => {
     expect(() =>
       exigirEntornoLocal({ ...locales, [nombre]: con("db.abc.supabase.co", "5432") }),
