@@ -17,6 +17,11 @@ export function exigirBaseLocal(url: string): void {
       "Guardia de la medición: la URL de la base no se puede leer (no se repite aquí).",
     );
   }
+  if (u.search !== "") {
+    throw new Error(
+      "Guardia de la medición (D10): la URL de la base no puede llevar parámetros (?host=… cambiaría el destino).",
+    );
+  }
   if (!HOSTS_LOCALES.has(u.hostname)) {
     throw new Error(
       `Guardia de la medición (D10): el host «${u.hostname}» no es local; solo 127.0.0.1, localhost o ::1.`,

@@ -214,6 +214,8 @@ describe("F5-05d [c62] E-41: p95 y EXPLAIN", () => {
           console.warn(`[E-41] serie ${numero} intento ${intento} DESCARTADA: ${String(e)}`);
         }
       }
+      resultados.series = series;
+      resultados.seriesDescartadas = descartadas;
       expect(hecha, `la serie ${numero} falló ${REINTENTOS_POR_SERIE} veces`).toBe(true);
     }
     const peor: Record<string, number> = {};

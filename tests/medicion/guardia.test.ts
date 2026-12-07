@@ -45,6 +45,11 @@ describe("F5-05d [c61] exigirBaseLocal", () => {
     expect(() => exigirBaseLocal("")).toThrow();
   });
 
+  it("D10 [c61] rechaza una URL local con parámetros (?host=… o ?port=… cambian el destino en `pg`)", () => {
+    expect(() => exigirBaseLocal(`${con("127.0.0.1")}?host=db.abc.supabase.co`)).toThrow();
+    expect(() => exigirBaseLocal(`${con("127.0.0.1")}?port=5432`)).toThrow();
+  });
+
   it("D10 [c61] el error no repite la contraseña de la URL", () => {
     let mensaje = "";
     try {
