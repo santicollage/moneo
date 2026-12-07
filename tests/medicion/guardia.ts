@@ -1,10 +1,41 @@
-/** Guardia de la medición (F5-05d, D10). STUB del commit de pruebas en rojo. */
+/**
+ * Guardia de la medición (F5-05d, D10): la carga y las mediciones corren SOLO contra la base local de Supabase (`127.0.0.1`,
+ * `localhost` o `::1`, puerto 54322). Staging y prod nunca: cargar el DR allí dejaría perfiles sin usuario de Auth y rompería M-2
+ * en F5-07. Cada `*.medicion.ts` la llama en `beforeAll`, ANTES de crear cualquier cliente, con cada URL que use.
+ *
+ * Los mensajes de error dicen el host y el puerto, nunca la URL completa (lleva la contraseña).
+ */
+const HOSTS_LOCALES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const PUERTO_LOCAL = "54322";
+
 export function exigirBaseLocal(url: string): void {
-  void url;
-  throw new Error("exigirBaseLocal: sin implementar");
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(
+      "Guardia de la medición: la URL de la base no se puede leer (no se repite aquí).",
+    );
+  }
+  if (!HOSTS_LOCALES.has(u.hostname)) {
+    throw new Error(
+      `Guardia de la medición (D10): el host «${u.hostname}» no es local; solo 127.0.0.1, localhost o ::1.`,
+    );
+  }
+  if (u.port !== PUERTO_LOCAL) {
+    throw new Error(
+      `Guardia de la medición (D10): el puerto «${u.port || "(ninguno)"}» no es el de la base local (${PUERTO_LOCAL}).`,
+    );
+  }
 }
 
-export function exigirInvarianteApagado(env?: Record<string, string | undefined>): void {
-  void env;
-  throw new Error("exigirInvarianteApagado: sin implementar");
+/** La medición corre con el invariante APAGADO; solo R68 lo enciende, por su cuenta y lo restaura. */
+export function exigirInvarianteApagado(
+  env: Record<string, string | undefined> = process.env,
+): void {
+  if (env.MONEO_INVARIANTE_TX?.trim() === "1") {
+    throw new Error(
+      "Guardia de la medición: MONEO_INVARIANTE_TX está encendida; la medición la necesita apagada (solo R68 la enciende).",
+    );
+  }
 }

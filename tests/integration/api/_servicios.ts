@@ -8,18 +8,21 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import type { EstadoEspacio, OperacionEspacio } from "@/domain/espacio";
+import { SEMILLA } from "@/domain/categorias/semilla";
 import { CrearCuenta, SoloVersion, AjustarSaldo } from "@/contracts/accounts";
 import { CrearCategoria } from "@/contracts/categories";
 import { NuevoMovimiento } from "@/contracts/movements";
 import { FijarCelda, MoverAsignacion, RepetirMes } from "@/contracts/plan";
+import { CrearEspacio } from "@/contracts/spaces";
 import { formatCents } from "@/contracts/shared/money";
 import * as cuentas from "@/server/accounts/accounts.service";
 import * as categorias from "@/server/categories/categories.service";
 import * as movimientos from "@/server/movements/movements.service";
 import * as planes from "@/server/plan/plan.service";
+import { crearEspacio } from "@/server/spaces/spaces.service";
 import type { PrismaClient } from "@/server/shared/db/generated/client";
 import type { Actor } from "@/server/shared/auth/politica";
-import { withSpaceLock, withSpaceRead, type Tx } from "@/server/shared/db/locks";
+import { withNewSpace, withSpaceLock, withSpaceRead, type Tx } from "@/server/shared/db/locks";
 import { ErrorApi } from "@/server/shared/http/errores";
 import { CATALOGO } from "@/server/shared/http/problem";
 import { validar } from "@/server/shared/http/validar";
@@ -291,4 +294,51 @@ async function llamarServicio(ctx: Contexto, actor: Actor, op: OperacionEspacio)
       return;
     }
   }
+}
+
+// ───────────────────────────── F5-05d: el espacio del DR ─────────────────────────────
+
+/**
+ * F5-05d [c61, E2]: el espacio del dataset de referencia, creado POR EL SERVICIO de E-11 (`crearEspacio`) con las `claves` de la
+ * semilla (S8) y Beto como colaborador (como en `sembrar`: la membresía por Prisma). NO crea cuentas ni movimientos: el plan del DR
+ * los trae como operaciones y se ejecutan con `ejecutar`. Va al lado de `sembrar`, que no cambia. `idDeClave` da el id del dominio
+ * de cada categoría de la semilla; el id real se busca por el nombre de la semilla.
+ */
+export async function sembrarDR(
+  nombre: string,
+  claves: readonly string[],
+  idDeClave: (clave: string) => string,
+): Promise<Contexto> {
+  const crearPersona = async (visible: string): Promise<Persona> => {
+    const id = randomUUID();
+    await p.profile.create({ data: { id, displayName: visible } });
+    return { id, sesion: { profileId: id, amr: [], correo: `${id}@moneo.test` } };
+  };
+  const ana = await crearPersona("Ana");
+  const beto = await crearPersona("Beto");
+  const { spaceId } = await crearEspacio(
+    { profileId: ana.id, spaceId: null, rol: null },
+    validar(CrearEspacio, { name: nombre, seedCategories: [...claves] }),
+    {
+      withNewSpace: (fn) => withNewSpace(fn, p),
+      withSpaceRead: (s, fn) => withSpaceRead(s, fn, p),
+    },
+  );
+  await p.membership.create({ data: { spaceId, profileId: beto.id, role: "collaborator" } });
+  const real = new Map<string, string>([
+    ["ana", ana.id],
+    ["beto", beto.id],
+  ]);
+  const filas = await p.category.findMany({ where: { spaceId }, select: { id: true, name: true } });
+  for (const clave of claves) {
+    const nombreSemilla = SEMILLA.find((c) => c.clave === clave)?.nombre;
+    const fila = filas.find((f) => f.name === nombreSemilla);
+    if (!fila) throw new Error(`sembrarDR: la semilla no creó la categoría de «${clave}»`);
+    real.set(idDeClave(clave), fila.id);
+  }
+  const actores: [Actor, Actor] = [
+    { profileId: ana.id, spaceId, rol: "owner" },
+    { profileId: beto.id, spaceId, rol: "collaborator" },
+  ];
+  return { spaceId, actores, real, fantasmas: new Map(), ana };
 }
