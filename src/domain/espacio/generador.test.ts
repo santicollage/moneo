@@ -17,7 +17,9 @@ import {
 } from "../../../tests/generadores/operaciones";
 import { MONTO_MAXIMO_CENTS } from "./estado";
 
-const secuencias = fc.sample(secuenciaArb(12), { numRuns: 200, seed: 54 });
+// F5-05c: al sumar `repetir_mes` cambió el flujo aleatorio y la semilla 54 dejó de producir `asignacion_categoria_archivada`;
+// la 55 produce todas las etiquetas (los brazos de montos y fechas siguen con la 54: no dependen de los tipos).
+const secuencias = fc.sample(secuenciaArb(12), { numRuns: 200, seed: 55 });
 const corridas = secuencias.map((s) => correrSecuencia(estadoInicial(), s));
 const pasos: Paso[] = corridas.flatMap((c) => c.pasos);
 const etiquetas = new Set(pasos.flatMap((p) => p.etiquetas));

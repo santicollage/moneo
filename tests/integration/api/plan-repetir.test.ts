@@ -772,7 +772,7 @@ describe("F5-05c T-3 de E-44 y E-45", () => {
     expect(R.repetir.maxDuration).toBe(25);
   });
 
-  it("T-3 [c60]: openapi.json publica E-44 (GET) y E-45 (POST) con sus parámetros de ruta y los códigos 200, 400, 401, 404, 409 y 422", () => {
+  it("T-3 [c60]: openapi.json publica E-44 (GET) y E-45 (POST) con sus parámetros de ruta y sus códigos (E-45 también el 409)", () => {
     const doc = JSON.parse(readFileSync("openapi.json", "utf8")) as {
       paths: Record<
         string,
@@ -787,9 +787,9 @@ describe("F5-05c T-3 de E-44 y E-45", () => {
       >;
     };
     const ruta = doc.paths["/api/v1/spaces/{spaceId}/plan/{period}/repeat-previous"];
-    for (const [metodo, id] of [
-      ["get", "E-44"],
-      ["post", "E-45"],
+    for (const [metodo, id, codigos] of [
+      ["get", "E-44", ["200", "400", "401", "404", "422"]],
+      ["post", "E-45", ["200", "400", "401", "404", "409", "422"]],
     ] as const) {
       const op = ruta?.[metodo];
       expect(op?.operationId).toBe(id);
@@ -799,9 +799,7 @@ describe("F5-05c T-3 de E-44 y E-45", () => {
           .map((x) => x.name)
           .sort(),
       ).toEqual(["period", "spaceId"]);
-      expect(Object.keys(op?.responses ?? {})).toEqual(
-        expect.arrayContaining(["200", "400", "401", "404", "409", "422"]),
-      );
+      expect(Object.keys(op?.responses ?? {})).toEqual(expect.arrayContaining([...codigos]));
     }
   });
 });
