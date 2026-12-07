@@ -4,7 +4,7 @@
  * (`tests/medicion/*.test.ts`) sí entran en `unit`.
  */
 import { matchesGlob, resolve } from "node:path";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pathToFileURL } from "node:url";
 
@@ -66,5 +66,34 @@ describe("F5-05d · proyectos de Vitest", () => {
     expect(paquete.scripts["test:medicion"]).toBe("vitest run --project medicion");
     expect(paquete.scripts.test).not.toContain("medicion");
     expect(paquete.scripts["test:integration"]).not.toContain("medicion");
+  });
+});
+
+describe("F5-05d [C1] todo *.medicion.ts pasa por la guardia antes de conectar", () => {
+  const archivos = readdirSync("tests/medicion").filter((f) => f.endsWith(".medicion.ts"));
+  it("hay 4 mediciones", () => {
+    expect([...archivos].sort()).toEqual([
+      "dr.medicion.ts",
+      "e41.medicion.ts",
+      "r63.medicion.ts",
+      "r68.medicion.ts",
+    ]);
+  });
+  it.each(archivos)(
+    "%s llama a prepararEntorno( antes de importar _servicios y no crea clientes por su cuenta",
+    (archivo) => {
+      const fuente = readFileSync(`tests/medicion/${archivo}`, "utf8");
+      const guardia = fuente.indexOf("prepararEntorno(");
+      expect(guardia).toBeGreaterThan(-1);
+      const servicios = fuente.indexOf('await import("../integration/api/_servicios")');
+      expect(servicios).toBeGreaterThan(guardia);
+      expect(fuente).not.toMatch(/new\s+(pg\.)?(Client|Pool)\(/);
+      expect(fuente).not.toMatch(/^import[^;]*_servicios/m);
+    },
+  );
+  it("solo _entorno.ts crea clientes pg, y lo hace pasando por exigirBaseLocal", () => {
+    const fuente = readFileSync("tests/medicion/_entorno.ts", "utf8");
+    expect(fuente.indexOf("exigirBaseLocal(url)")).toBeGreaterThan(-1);
+    expect(fuente.indexOf("exigirBaseLocal(url)")).toBeLessThan(fuente.indexOf("new pg.Client("));
   });
 });

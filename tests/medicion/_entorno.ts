@@ -50,7 +50,11 @@ export async function conectar(url: string): Promise<pg.Client> {
   exigirBaseLocal(url);
   const c = new pg.Client({ connectionString: url });
   // Un corte de conexión (R84) no debe tumbar el proceso con un evento sin atender: lo verá la siguiente consulta.
-  c.on("error", () => {});
+  c.on("error", (e) =>
+    console.warn(
+      `[medicion] error del cliente pg (se verá en la siguiente consulta): ${e.message}`,
+    ),
+  );
   await c.connect();
   return c;
 }
