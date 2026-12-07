@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { exigirBaseLocal, exigirInvarianteApagado } from "./guardia";
+import { exigirBaseLocal, exigirEntornoLocal, exigirInvarianteApagado } from "./guardia";
 
 /** Donde van las salidas (fuera del repo: `Claude outputs/` está excluido de git). */
 export const DIR_SALIDA = join(process.cwd(), "Claude outputs", "F5-05d", "mediciones");
@@ -33,6 +33,7 @@ export function prepararEntorno(opciones: { dueno: boolean }): {
   app: string;
   dueno: string | null;
 } {
+  exigirEntornoLocal(); // C1: toda URL de base del entorno, antes de crear cualquier cliente
   const app = variable("TEST_APP_DATABASE_URL");
   exigirBaseLocal(app);
   let dueno: string | null = null;

@@ -1,6 +1,7 @@
 /**
  * F5-05d [c64] · R63: ¿cuánto cuesta una política de RLS de LECTURA por espacio? Es SOLO un informe: no deja migración ni nada
- * escrito. Como `postgres` (dueño), SOLO contra la base local (guardia D10) y SOLO dentro de `BEGIN … ROLLBACK`:
+ * escrito. Como `postgres` (dueño), SOLO contra la base local (guardia D10) y SOLO dentro de `BEGIN … ROLLBACK` (también la membresía que
+ * permite `SET LOCAL ROLE moneo_app`, autorizada por el autor solo dentro de esa transacción):
  *
  *   · base (sin políticas),
  *   · variante A: política `AS RESTRICTIVE FOR SELECT TO moneo_app USING (space_id = current_setting('moneo.space_id')::uuid)`,
@@ -49,7 +50,7 @@ let S: Servicios;
 let dueno: pg.Client;
 let actor: Actor;
 let inicio = 0;
-const resultados: Record<string, unknown> = { inicio: ahoraTexto() };
+const resultados: Record<string, unknown> = { inicio: ahoraTexto(), comprobaciones: {} };
 const planes: string[] = [];
 
 function condicion(variante: Exclude<Variante, "base">, tabla: string): string {
@@ -92,12 +93,71 @@ async function capturar(): Promise<Record<Consulta, Sentencia>> {
 
 type Medida = { tiemposMs: number[]; medianaMs: number; esqueleto: string };
 
+/**
+ * C3: lo que debe quedar IDÉNTICO antes, entre variantes y al terminar (fuera de toda transacción):
+ *   · políticas `medicion_%` = 0;
+ *   · la membresía de `postgres` en `moneo_app` (la trae Supabase: admin_option sí, inherit y set no) igual que al empezar.
+ */
+const MEMBRESIA_DE_SUPABASE = "grantor=supabase_admin admin=true inherit=false set=false";
+let membresiaInicial = "";
+async function comprobaciones(): Promise<{ politicas: number; membresia: string }> {
+  const p = await dueno.query<{ n: string }>(
+    "SELECT count(*)::text AS n FROM pg_policies WHERE policyname LIKE 'medicion_%'",
+  );
+  const m = await dueno.query<{ s: string }>(
+    `SELECT g.rolname || ' ' AS g, m.admin_option, m.inherit_option, m.set_option
+       FROM pg_auth_members m
+       JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles u ON u.oid = m.member JOIN pg_roles g ON g.oid = m.grantor
+      WHERE r.rolname = 'moneo_app' AND u.rolname = 'postgres'`,
+  );
+  const filas = m.rows as unknown as {
+    g: string;
+    admin_option: boolean;
+    inherit_option: boolean;
+    set_option: boolean;
+  }[];
+  const membresia =
+    filas.length === 0
+      ? "ninguna"
+      : filas
+          .map(
+            (x) =>
+              `grantor=${x.g.trim()} admin=${x.admin_option} inherit=${x.inherit_option} set=${x.set_option}`,
+          )
+          .join(" | ");
+  return { politicas: Number(p.rows[0]!.n), membresia };
+}
+
+/** Si algo no es lo esperado, se PARA y se pregunta: no se intenta otra vía (nada se deshace por fuera de la transacción). */
+async function exigirIgual(momento: string): Promise<void> {
+  const c = await comprobaciones();
+  (resultados.comprobaciones as Record<string, unknown>)[momento] = c;
+  if (momento === "antes") membresiaInicial = c.membresia;
+  const mal =
+    c.politicas !== 0 ||
+    c.membresia !== membresiaInicial ||
+    (momento === "antes" && c.membresia !== MEMBRESIA_DE_SUPABASE);
+  if (mal) {
+    throw new Error(
+      `PARAR Y PREGUNTAR (${momento}): políticas medicion_% = ${c.politicas}; membresía postgres→moneo_app = «${c.membresia}» (esperada: «${membresiaInicial || MEMBRESIA_DE_SUPABASE}»).`,
+    );
+  }
+}
+
 async function medir(
   variante: Variante,
   consultas: Record<Consulta, Sentencia>,
 ): Promise<Record<Consulta, Medida> | null> {
   await dueno.query("BEGIN");
   try {
+    // C3 (autorizado por el autor): la opción SET de la membresía vive SOLO dentro de esta transacción y el ROLLBACK la deshace. Si falla, se para.
+    try {
+      await dueno.query("GRANT moneo_app TO postgres WITH SET TRUE");
+    } catch (e) {
+      throw new Error(`PARAR Y PREGUNTAR: el GRANT de moneo_app a postgres falló: ${String(e)}`, {
+        cause: e,
+      });
+    }
     if (variante !== "base") {
       for (const t of TABLAS) {
         await dueno.query(
@@ -155,16 +215,14 @@ beforeAll(async () => {
     throw new Error(`No existe «${nombreDelDR(SEMILLA_ESPACIO_1)}»: corre antes dr.medicion.ts.`);
   actor = { profileId: dr.anaId, spaceId: dr.spaceId, rol: "owner" };
   await S.p.$queryRaw`SELECT 1`;
+  await exigirIgual("antes");
   inicio = performance.now();
 }, 120_000);
 
 afterAll(async () => {
   try {
     // Pase lo que pase, la base no se queda con ninguna política de la medición.
-    const r = await dueno?.query<{ n: string }>(
-      "SELECT count(*)::text AS n FROM pg_policies WHERE policyname LIKE 'medicion_%'",
-    );
-    resultados.politicasMedicionAlFinal = r ? Number(r.rows[0]!.n) : null;
+    resultados.comprobacionesAlFinal = dueno ? await comprobaciones() : null;
   } finally {
     resultados.fin = ahoraTexto();
     guardarSalida("r63-resultados.json", resultados);
@@ -198,7 +256,10 @@ describe("F5-05d [c64] R63: costo de RLS de lectura por espacio (todo dentro de 
       ]),
     );
     const porVariante: Record<string, Record<Consulta, Medida> | null> = {};
-    for (const v of ["base", "A", "B"] as const) porVariante[v] = await medir(v, consultas);
+    for (const v of ["base", "A", "B"] as const) {
+      porVariante[v] = await medir(v, consultas);
+      await exigirIgual(`despues_de_${v}`);
+    }
     resultados.variantes = porVariante;
 
     const resumen: Record<string, unknown> = {};
@@ -221,11 +282,11 @@ describe("F5-05d [c64] R63: costo de RLS de lectura por espacio (todo dentro de 
     expect(porVariante.base, "la variante base se midió").not.toBeNull();
   });
 
-  it("c64 al terminar, pg_policies WHERE policyname LIKE 'medicion_%' da 0 (el ROLLBACK no dejó nada)", async () => {
-    const r = await dueno.query<{ n: string }>(
-      "SELECT count(*)::text AS n FROM pg_policies WHERE policyname LIKE 'medicion_%'",
-    );
-    resultados.politicasMedicionDespuesDelRollback = Number(r.rows[0]!.n);
-    expect(Number(r.rows[0]!.n)).toBe(0);
+  it("c64 al terminar, políticas medicion_% = 0 y la membresía de postgres en moneo_app idéntica a la inicial (el ROLLBACK no dejó nada)", async () => {
+    await exigirIgual("al_terminar");
+    expect((resultados.comprobaciones as Record<string, unknown>).al_terminar).toEqual({
+      politicas: 0,
+      membresia: MEMBRESIA_DE_SUPABASE,
+    });
   });
 });

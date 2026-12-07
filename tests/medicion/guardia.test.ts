@@ -2,7 +2,7 @@
  * F5-05d [c61] · La guardia: la medición corre SOLO contra la base local (D10: staging y prod nunca). Cada prueba falla si se
  * afloja lo que protege (mutantes M1 y M2).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { exigirBaseLocal, exigirEntornoLocal, exigirInvarianteApagado } from "./guardia";
 
 const con = (host: string, puerto = "54322") =>
@@ -117,5 +117,23 @@ describe("F5-05d [C1] exigirEntornoLocal: toda URL de base del entorno", () => {
     }
     expect(mensaje).toContain("DATABASE_URL");
     expect(mensaje).not.toContain("SECRETO-9");
+  });
+});
+
+describe("F5-05d [C1] prepararEntorno aplica la guardia a todo el entorno", () => {
+  it("C1 con DATABASE_URL en el pooler y las TEST_* locales, prepararEntorno lanza antes de devolver nada", async () => {
+    const { prepararEntorno } = await import("./_entorno");
+    const local = con("127.0.0.1");
+    vi.stubEnv("TEST_APP_DATABASE_URL", local);
+    vi.stubEnv("TEST_OWNER_DATABASE_URL", local);
+    vi.stubEnv("MONEO_INVARIANTE_TX", "");
+    vi.stubEnv("DATABASE_URL", con("aws-0-us-east-1.pooler.supabase.com", "6543"));
+    try {
+      expect(() => prepararEntorno({ dueno: true })).toThrow(/DATABASE_URL/);
+      vi.stubEnv("DATABASE_URL", local);
+      expect(prepararEntorno({ dueno: true })).toEqual({ app: local, dueno: local });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
