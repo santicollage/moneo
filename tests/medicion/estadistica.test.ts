@@ -30,6 +30,11 @@ describe("F5-05d [c62] percentil (rango más cercano)", () => {
     expect(percentil(cincuenta, 50)).toBe(25);
     expect(percentil(cincuenta, 95)).toBe(48); // ⌈47,5⌉ = 48
   });
+  it("c62 redondea hacia ARRIBA con parte fraccionaria menor que 0,5: n=10, k=51 → ⌈5,1⌉ = el 6.º (no el 5.º)", () => {
+    const diez = Array.from({ length: 10 }, (_, i) => i + 1);
+    expect(percentil(diez, 51)).toBe(6);
+    expect(percentil(diez, 41)).toBe(5);
+  });
   it("c62 sin valores es un error de uso, no un NaN", () => {
     expect(() => percentil([], 95)).toThrow();
   });
