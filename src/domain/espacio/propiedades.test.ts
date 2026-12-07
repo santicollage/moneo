@@ -362,6 +362,12 @@ describe("RN-03 [c43] P-2 · E = PA + Σ A, y Σ A = Σ G + Σ D(actual)", () =>
   });
 });
 
+/** `YYYY-MM-01` → el primer día del mes anterior (el estado inicial vive en 2026). */
+const anteriorDe = (periodo: string): string => {
+  const mes = Number(periodo.slice(5, 7));
+  return `${periodo.slice(0, 5)}${String(mes - 1).padStart(2, "0")}-01`;
+};
+
 describe("RN-16 [c44] P-4 · con PA ≥ 0, una asignación o un movimiento de asignación ACEPTADOS dejan PA ≥ 0", () => {
   it("F5-05c [c57]: repetir mes (aceptado) con PA ≥ 0 deja PA ≥ 0 y baja PA exactamente lo copiado; rechazado, el estado queda igual", () => {
     const vistos = { escribe: 0, vacia: 0, rechazada: 0 };
@@ -377,11 +383,18 @@ describe("RN-16 [c44] P-4 · con PA ≥ 0, una asignación o un movimiento de as
       const paAntes = porAsignarDe(antes);
       const paDespues = porAsignarDe(r.estado);
       if (paAntes >= 0n) expect(paDespues, "PA tras repetir mes").toBeGreaterThanOrEqual(0n);
-      if (paDespues === paAntes) vistos.vacia += 1;
-      else {
-        expect(paDespues).toBeLessThan(paAntes);
-        vistos.escribe += 1;
+      // Lo copiado, calculado AQUÍ y aparte: el neto del mes anterior de cada categoría activa con celda vacía este mes.
+      const prev = `${anteriorDe(op.periodo)}`;
+      const celda = (e: EstadoEspacio, id: string, per: string) =>
+        e.asignaciones.find((x) => x.categoryId === id && x.periodo === per)?.centavos ?? 0n;
+      let copiado = 0n;
+      for (const c of antes.categorias) {
+        const previo = celda(antes, c.id, prev);
+        if (!c.archived && previo > 0n && celda(antes, c.id, op.periodo) === 0n) copiado += previo;
       }
+      expect(paAntes - paDespues, "PA baja exactamente lo copiado").toBe(copiado);
+      if (copiado === 0n) vistos.vacia += 1;
+      else vistos.escribe += 1;
     };
     fc.assert(
       fc.property(secuenciaLarga, (secuencia) => {
@@ -392,7 +405,8 @@ describe("RN-16 [c44] P-4 · con PA ≥ 0, una asignación o un movimiento de as
           revisar(final, { tipo: "repetir_mes", periodo: `2026-${mes}-01` });
         }
       }),
-      CORRIDAS,
+      // Semilla fija: los contadores de abajo no dependen del azar de cada corrida.
+      { ...CORRIDAS, seed: 57 },
     );
     expect(vistos.escribe, "P-4 nunca vio un repetir mes que escribe").toBeGreaterThan(0);
     expect(vistos.vacia, "P-4 nunca vio un repetir mes vacío").toBeGreaterThan(0);
