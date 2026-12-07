@@ -365,26 +365,32 @@ describe("RN-03 [c43] P-2 · E = PA + Σ A, y Σ A = Σ G + Σ D(actual)", () =>
 describe("RN-16 [c44] P-4 · con PA ≥ 0, una asignación o un movimiento de asignación ACEPTADOS dejan PA ≥ 0", () => {
   it("F5-05c [c57]: repetir mes (aceptado) con PA ≥ 0 deja PA ≥ 0 y baja PA exactamente lo copiado; rechazado, el estado queda igual", () => {
     const vistos = { escribe: 0, vacia: 0, rechazada: 0 };
+    const revisar = (antes: EstadoEspacio, op: OperacionEspacio) => {
+      if (op.tipo !== "repetir_mes") return;
+      const r = aplicarOperacion(antes, op);
+      if (!r.ok) {
+        expect(r.motivo).toBe("insufficient_unassigned");
+        expect(r.estado).toBe(antes);
+        vistos.rechazada += 1;
+        return;
+      }
+      const paAntes = porAsignarDe(antes);
+      const paDespues = porAsignarDe(r.estado);
+      if (paAntes >= 0n) expect(paDespues, "PA tras repetir mes").toBeGreaterThanOrEqual(0n);
+      if (paDespues === paAntes) vistos.vacia += 1;
+      else {
+        expect(paDespues).toBeLessThan(paAntes);
+        vistos.escribe += 1;
+      }
+    };
     fc.assert(
       fc.property(secuenciaLarga, (secuencia) => {
-        recorrer(secuencia, (antes, op, r) => {
-          if (op.tipo !== "repetir_mes") return;
-          if (!r.ok) {
-            if (r.motivo === "insufficient_unassigned") {
-              expect(r.estado).toBe(antes);
-              vistos.rechazada += 1;
-            }
-            return;
-          }
-          const paAntes = porAsignarDe(antes);
-          const paDespues = porAsignarDe(r.estado);
-          if (paAntes >= 0n) expect(paDespues, "PA tras repetir mes").toBeGreaterThanOrEqual(0n);
-          if (paDespues === paAntes) vistos.vacia += 1;
-          else {
-            expect(paDespues).toBeLessThan(paAntes);
-            vistos.escribe += 1;
-          }
-        });
+        recorrer(secuencia, (antes, op) => revisar(antes, op));
+        // Y, para no depender de que el azar cuele repetir mes con PA justo: al final, cada periodo con datos del generador.
+        const { final } = correrSecuencia(estadoInicial(), secuencia);
+        for (const mes of ["06", "07", "08", "09", "10", "11"]) {
+          revisar(final, { tipo: "repetir_mes", periodo: `2026-${mes}-01` });
+        }
       }),
       CORRIDAS,
     );

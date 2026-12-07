@@ -764,9 +764,14 @@ function concretarMover(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
 
 // ───────────────────────────── repetir mes (F5-05c) ─────────────────────────────
 
-/** Lo que falta de PA para repetir el mes anterior en `periodo` (0 si alcanza o no hay nada que copiar). */
-const faltanteDeRepetir = (e: EstadoEspacio, periodo: string): bigint =>
-  vistaRepetirDe(e, periodo).faltanteCents;
+/**
+ * Lo que falta de PA para repetir el mes anterior en `periodo`: 0 si alcanza o si NO hay nada que copiar (con PA negativo y sin
+ * items el faltante de la vista es > 0, pero el conjunto vacío se acepta sin mirar PA, D5).
+ */
+const faltanteDeRepetir = (e: EstadoEspacio, periodo: string): bigint => {
+  const vista = vistaRepetirDe(e, periodo);
+  return vista.items.length > 0 ? vista.faltanteCents : 0n;
+};
 
 function concretarRepetir(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
   let periodo = periodoDeCelda(e, o);
