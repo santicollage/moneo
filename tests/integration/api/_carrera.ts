@@ -37,6 +37,56 @@ export async function esperandoA(p: PrismaClient, pid: number): Promise<number> 
   return Number(filas[0]?.n ?? 0n);
 }
 
+/** Cuántos ms de diferencia entre `Date.now()` y `performance.now()` se toman como un salto del reloj (R83). */
+const SALTO_RELOJ_MS = 250;
+
+/**
+ * Diagnóstico cuando vence el plazo de `carrera()` (heredado del fix R84): el último `esperandoA`, el tiempo transcurrido con
+ * `Date.now()` y con `performance.now()` (si difieren, `salto de reloj`) y, por cada `client backend` de la base, su pid,
+ * estado, evento de espera y quién lo bloquea. Sin la columna `query` (no lleva montos ni textos de consultas). Si la consulta
+ * falla, lo dice y deja el error original en el mensaje.
+ */
+async function diagnosticoDeVencimiento(
+  p: PrismaClient,
+  ultimo: number | null,
+  inicio: { fecha: number; relojPerf: number },
+  original: unknown,
+): Promise<string> {
+  const porFecha = Date.now() - inicio.fecha;
+  const porPerf = Math.round(performance.now() - inicio.relojPerf);
+  const lineas = [
+    `carrera(): venció el plazo. Error original: ${original instanceof Error ? original.message : String(original)}`,
+    `esperandoA = ${ultimo ?? "sin medir"}; transcurrido: Date.now() ${porFecha} ms, performance.now() ${porPerf} ms${
+      Math.abs(porFecha - porPerf) > SALTO_RELOJ_MS ? " (salto de reloj)" : ""
+    }`,
+  ];
+  try {
+    const filas = await p.$queryRaw<
+      {
+        pid: number;
+        state: string | null;
+        wait_event_type: string | null;
+        wait_event: string | null;
+        bloqueado_por: number[];
+      }[]
+    >`
+      SELECT pid, state, wait_event_type, wait_event, pg_blocking_pids(pid) AS bloqueado_por
+        FROM pg_stat_activity
+       WHERE backend_type = 'client backend' AND datname = current_database()
+       ORDER BY pid`;
+    for (const f of filas) {
+      lineas.push(
+        `  pid=${f.pid} state=${f.state ?? "-"} wait=${f.wait_event_type ?? "-"}/${f.wait_event ?? "-"} bloqueado_por=[${f.bloqueado_por.join(",")}]`,
+      );
+    }
+  } catch (err) {
+    lineas.push(
+      `  (la consulta de diagnóstico falló: ${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  return lineas.join("\n");
+}
+
 export async function carrera(
   p: PrismaClient,
   mundo: Mundo,
@@ -63,9 +113,17 @@ export async function carrera(
   const pid = await dentro;
   // Cada petición lleva su sesión en una cabecera; `como()` global no sirve con varias a la vez.
   fijarVerificador((req) => Promise.resolve(sesiones[req.headers.get("x-quien") ?? ""] ?? null));
+  const inicio = { fecha: Date.now(), relojPerf: performance.now() };
   const todas = Promise.all(pedidos.map((f, i) => f(`p${i}`)));
+  let ultimo: number | null = null;
   try {
-    await hasta(async () => (await esperandoA(p, pid)) >= pedidos.length, 2_000);
+    await hasta(async () => {
+      ultimo = await esperandoA(p, pid);
+      return ultimo >= pedidos.length;
+    }, 2_000);
+  } catch (err) {
+    // La consulta corre ANTES de soltar (el `finally` sigue soltando): aún se ve quién espera a quién.
+    throw new Error(await diagnosticoDeVencimiento(p, ultimo, inicio, err), { cause: err });
   } finally {
     soltar();
     await bloqueo;
