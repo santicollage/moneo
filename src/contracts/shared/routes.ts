@@ -71,7 +71,16 @@ import {
   MovimientoEditado,
   NuevoMovimiento,
 } from "../movements";
-import { AsignacionMovida, CeldaFijada, FijarCelda, MoverAsignacion, Plan } from "../plan";
+import {
+  AsignacionMovida,
+  CeldaFijada,
+  FijarCelda,
+  MesRepetido,
+  MoverAsignacion,
+  Plan,
+  RepetirMes,
+  VistaPreviaRepetir,
+} from "../plan";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
@@ -739,6 +748,31 @@ export const RUTAS = {
       "version_conflict",
     ],
     output: { 200: AsignacionMovida },
+  },
+  // La acción es la misma en los dos métodos (texto del diseño, §3.3): `RUTAS` no exige una acción distinta por método.
+  "E-44": {
+    id: "E-44",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/plan/:period/repeat-previous",
+    action: "plan.repeat_previous",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11" } },
+    errors: ["invalid_request", "period_out_of_range"],
+    output: { 200: VistaPreviaRepetir },
+  },
+  "E-45": {
+    id: "E-45",
+    method: "POST",
+    path: "/api/v1/spaces/:spaceId/plan/:period/repeat-previous",
+    action: "plan.repeat_previous",
+    access: "member",
+    example: {
+      params: { spaceId: ESPACIO_EJEMPLO, period: "2026-11" },
+      body: { fingerprint: "0123456789abcdef".repeat(4) },
+    },
+    input: RepetirMes,
+    errors: ["invalid_request", "period_out_of_range", "preview_stale", "insufficient_unassigned"],
+    output: { 200: MesRepetido },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 

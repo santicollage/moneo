@@ -5,8 +5,9 @@
  */
 import { agregados, saldoDeCuenta, type MovimientoSaldo } from "../cuentas/saldo";
 import { disponible, type AsignacionDominio, type MovimientoDominio } from "../plan/disponible";
+import { periodoAnterior } from "../plan/asignacion";
 import { planDelPeriodo, type EntradaPlan, type PlanDominio } from "../plan/plan";
-import type { VistaPreviaDeRepetir } from "../plan/repetir";
+import { vistaPreviaDeRepetir, type VistaPreviaDeRepetir } from "../plan/repetir";
 import type { Derivados, EstadoEspacio } from "./estado";
 
 /** El periodo actual (`YYYY-MM-01`): el mes de «hoy» según el reloj de la app (RN-15). */
@@ -123,11 +124,23 @@ export function planActualDe(estado: EstadoEspacio): PlanDominio {
   return planDelPeriodo(entradaDePlan(estado), periodoActual(estado));
 }
 
-// ───────────────────────────── F5-05c: repetir mes (stub del commit en rojo) ─────────────────────────────
-
-export const vistaRepetirDe: (
-  estado: EstadoEspacio,
-  periodo: string,
-) => VistaPreviaDeRepetir = () => {
-  throw new Error("vistaRepetirDe: sin implementar");
-};
+/**
+ * La vista previa de repetir mes (E-44) del estado en `periodo` (`YYYY-MM-01`): la MISMA función de `plan/repetir` que usa el
+ * servicio, con las celdas de `periodo` y de su periodo anterior y PA del estado. El dominio del espacio no guarda nombres: el
+ * nombre es el id.
+ */
+export function vistaRepetirDe(estado: EstadoEspacio, periodo: string): VistaPreviaDeRepetir {
+  const anterior = `${periodoAnterior(periodo.slice(0, 7))}-01`;
+  const celda = (categoryId: string, p: string) =>
+    estado.asignaciones.find((a) => a.categoryId === categoryId && a.periodo === p)?.centavos ?? 0n;
+  return vistaPreviaDeRepetir(
+    estado.categorias.map((c) => ({
+      id: c.id,
+      name: c.id,
+      archived: c.archived,
+      anteriorCents: celda(c.id, anterior),
+      actualCents: celda(c.id, periodo),
+    })),
+    porAsignarDe(estado),
+  );
+}
