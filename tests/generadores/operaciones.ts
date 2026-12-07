@@ -156,6 +156,32 @@ export const opAbstractaArb: fc.Arbitrary<OpAbstracta> = fc.record({
 export const secuenciaArb = (largo = 12): fc.Arbitrary<OpAbstracta[]> =>
   fc.array(opAbstractaArb, { minLength: largo, maxLength: largo });
 
+/**
+ * F5-05c (c58) · Una HISTORIA para el diferencial del plan: cuatro operaciones fijas al principio (dos gastos y dos asignaciones
+ * en DOS meses distintos, el actual y el anterior, todas válidas porque el estado de partida las acepta) y después `largo`
+ * operaciones aleatorias del mismo generador. Sin ese comienzo, el 98 % de las historias de 12 operaciones no tiene ni dos
+ * periodos con asignaciones ni dos con gastos y el diferencial compararía casi solo el mes actual (vacuidad). Lo que sigue (anular,
+ * editar, archivar, mover, repetir mes…) sí lo decide el azar. Mismo generador, mismos tipos: no hay operaciones nuevas.
+ */
+export const historiaArb = (largo = 12): fc.Arbitrary<OpAbstracta[]> =>
+  fc
+    .tuple(fc.array(opAbstractaArb, { minLength: 4, maxLength: 4 }), secuenciaArb(largo))
+    .map(([base, resto]) => {
+      const normal = (o: OpAbstracta, mes: number): OpAbstracta["fecha"] => ({
+        ...o.fecha,
+        mes,
+        modo: "normal",
+      });
+      return [
+        { ...base[0]!, tipo: "gasto", mala: false, fecha: normal(base[0]!, 0) },
+        { ...base[1]!, tipo: "gasto", mala: false, fecha: normal(base[1]!, 1) },
+        // `periodoDeCelda`: con `d % 3 ≠ 0` es el mes actual; con `d % 3 = 0`, el mes `fecha.mes`. `b = 1`: sube dentro de lo que alcanza.
+        { ...base[2]!, tipo: "fijar_celda", mala: false, b: 1, d: 1, fecha: normal(base[2]!, 0) },
+        { ...base[3]!, tipo: "fijar_celda", mala: false, b: 1, d: 0, fecha: normal(base[3]!, 1) },
+        ...resto,
+      ];
+    });
+
 // ───────────────────────────── el estado inicial ─────────────────────────────
 
 /**
@@ -759,6 +785,24 @@ function concretarMover(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
       toVersion,
     },
     et,
+  );
+}
+
+/**
+ * No vacuidad del diferencial (c58): el estado tiene asignaciones (celda ≠ 0) y gastos vigentes, y entre las dos cosas al menos
+ * dos periodos distintos (`YYYY-MM`).
+ */
+export function tieneAsignacionesYGastosEnDosPeriodos(estado: EstadoEspacio): boolean {
+  const asignados = new Set(
+    estado.asignaciones.filter((a) => a.centavos !== 0n).map((a) => a.periodo.slice(0, 7)),
+  );
+  const gastados = new Set(
+    estado.movimientos
+      .filter((m) => !m.voided && (m.kind === "expense" || m.kind === "refund"))
+      .map((m) => m.occurredOn.slice(0, 7)),
+  );
+  return (
+    asignados.size >= 1 && gastados.size >= 1 && new Set([...asignados, ...gastados]).size >= 2
   );
 }
 

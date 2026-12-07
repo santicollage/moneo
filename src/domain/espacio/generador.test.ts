@@ -10,8 +10,10 @@ import {
   correrSecuencia,
   estadoInicial,
   fechaArb,
+  historiaArb,
   montoArb,
   secuenciaArb,
+  tieneAsignacionesYGastosEnDosPeriodos,
   TIPOS_OP,
   type Paso,
 } from "../../../tests/generadores/operaciones";
@@ -216,5 +218,36 @@ describe("F5-05c [c57] el generador produce repetir mes (no solo lo trae en la l
         (p) => p.resultado?.ok === false && p.resultado.motivo === "insufficient_unassigned",
       ),
     ).toBe(true);
+  });
+});
+
+describe("F5-05c [c58] la historia del diferencial (historiaArb) no es vacía: deja datos en más de un periodo", () => {
+  const historias = fc.sample(historiaArb(12), { numRuns: 200, seed: 58 });
+  const finales = historias.map((h) => correrSecuencia(estadoInicial(), h).final);
+
+  it("cada historia son 4 operaciones fijas (dos gastos y dos asignaciones, en dos meses) y 12 aleatorias", () => {
+    expect(historias.every((h) => h.length === 16)).toBe(true);
+    expect(
+      historias.every(
+        (h) =>
+          h
+            .slice(0, 4)
+            .map((o) => o.tipo)
+            .join() === "gasto,gasto,fijar_celda,fijar_celda",
+      ),
+    ).toBe(true);
+    expect(historias.every((h) => h.slice(0, 4).every((o) => !o.mala))).toBe(true);
+  });
+
+  it("al menos el 80 % termina con asignaciones y gastos en ≥ 2 periodos (el diferencial exige la mitad)", () => {
+    const con = finales.filter(tieneAsignacionesYGastosEnDosPeriodos).length;
+    expect(con / finales.length).toBeGreaterThan(0.8);
+  });
+
+  it("las asignaciones caen en el mes actual y en uno pasado (no solo en el actual)", () => {
+    const periodos = new Set(finales.flatMap((f) => f.asignaciones.map((a) => a.periodo)));
+    expect(periodos.has("2026-11-01")).toBe(true);
+    expect(periodos.has("2026-10-01")).toBe(true);
+    expect(periodos.size).toBeGreaterThanOrEqual(3);
   });
 });
