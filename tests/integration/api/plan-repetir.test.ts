@@ -471,6 +471,20 @@ describe("F5-05c UC-23 · repetir el mes anterior (E-44 y E-45)", () => {
     expect(nuevas.map((a) => `${a.action} ${JSON.stringify(a.changes)}`)).toEqual([
       `update ${JSON.stringify({ amount_cents: ["0", "5000"] })}`,
     ]);
+
+    // Y Gatos con −20 en noviembre queda excluida: la celda negativa no se toca y no hay nada que repetir.
+    m = await buildWorld(p);
+    await ingreso("2000.00");
+    await fijarOk(m.categorias.gatos, "50.00", null, OCT);
+    await fijarOk(m.categorias.gatos, "-20.00", null, NOV);
+    const negativa = await previaOk(NOV);
+    expect(negativa.items).toEqual([]);
+    expect(negativa.emptyReason).toBe("all_already_allocated");
+    expect(await repiteOk(negativa.fingerprint)).toMatchObject({ created: 0 });
+    expect(await celdaSql(m.categorias.gatos, "2026-11-01")).toMatchObject({
+      amountCents: -2_000n,
+      version: 1,
+    });
   });
 
   it("UC-23 A3 [c51]: una categoría con neto de octubre > 0 archivada en noviembre queda excluida (y si era la única, la razón es no_previous_allocations)", async () => {
@@ -485,6 +499,22 @@ describe("F5-05c UC-23 · repetir el mes anterior (E-44 y E-45)", () => {
     expect(await repiteOk(v.fingerprint)).toMatchObject({ created: 1 });
     // Archivar Gatos devolvió su D a PA con una celda de noviembre en −50; la repetición no la toca.
     expect((await celdaSql(gatos, "2026-11-01"))!.amountCents).toBe(-5_000n);
+
+    // Archivada SIN celda de noviembre (D = 0 al archivar: se gastó todo lo asignado): lo único que la excluye es estar archivada.
+    m = await buildWorld(p);
+    await ingreso("2000.00");
+    await fijarOk(m.categorias.mercado, "600.00", null, OCT);
+    await fijarOk(m.categorias.gatos, "50.00", null, OCT);
+    await nuevoMov({
+      kind: "expense",
+      amount: "50.00",
+      accountId: m.cuentas.nequiAna,
+      categoryId: m.categorias.gatos,
+      occurredOn: "2026-11-05",
+    });
+    expect((await archivarCategoria(m.categorias.gatos)).status).toBe(200);
+    expect(await celdaSql(m.categorias.gatos, "2026-11-01")).toBeNull();
+    expect(nombres(await previaOk(NOV))).toEqual(["Mercado 600.00"]);
 
     // P1 [c52b]: octubre con netos > 0 SOLO en categorías hoy archivadas → no_previous_allocations.
     m = await buildWorld(p);

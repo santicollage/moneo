@@ -126,11 +126,12 @@ describe("P1 [c52 y c52b] · emptyReason con items vacíos", () => {
 
 describe("c56 · la huella", () => {
   const items = [
-    { categoryId: "b", amountCents: p(900) },
-    { categoryId: "a", amountCents: p(600) },
+    // El orden por id (a, b) es el contrario al orden por monto: ordenar por otra cosa cambia la huella.
+    { categoryId: "b", amountCents: p(600) },
+    { categoryId: "a", amountCents: p(900) },
   ];
   it("es el SHA-256 hexadecimal de `${categoryId}:${amountCents}` ordenadas por categoryId y unidas con \\n", () => {
-    expect(huellaDeItems(items)).toBe(sha("a:60000\nb:90000"));
+    expect(huellaDeItems(items)).toBe(sha("a:90000\nb:60000"));
     expect(huellaDeItems(items)).toMatch(/^[0-9a-f]{64}$/);
   });
   it("M1: no depende del orden de entrada", () => {
@@ -138,10 +139,10 @@ describe("c56 · la huella", () => {
   });
   it("cambia si cambia cualquier monto o cualquier categoría; son centavos enteros (sin decimales)", () => {
     const base = huellaDeItems(items);
-    expect(huellaDeItems([items[0]!, { categoryId: "a", amountCents: p(600) + 1n }])).not.toBe(
+    expect(huellaDeItems([items[0]!, { categoryId: "a", amountCents: p(900) + 1n }])).not.toBe(
       base,
     );
-    expect(huellaDeItems([items[0]!, { categoryId: "c", amountCents: p(600) }])).not.toBe(base);
+    expect(huellaDeItems([items[0]!, { categoryId: "c", amountCents: p(900) }])).not.toBe(base);
     expect(huellaDeItems([items[0]!])).not.toBe(base);
   });
   it("el conjunto vacío tiene una huella fija: el SHA-256 de la cadena vacía", () => {
@@ -151,14 +152,14 @@ describe("c56 · la huella", () => {
     );
   });
   it("M2: la vista previa lleva la huella de sus items y NO depende de PA ni del nombre", () => {
-    const categorias = [cat("b", 900), cat("a", 600)];
+    const categorias = [cat("b", 600), cat("a", 900)];
     const v1 = vistaPreviaDeRepetir(categorias, p(5000));
     const v2 = vistaPreviaDeRepetir(categorias, -p(100));
     const v3 = vistaPreviaDeRepetir(
       categorias.map((c) => ({ ...c, name: `otro ${c.id}` })),
       0n,
     );
-    expect(v1.fingerprint).toBe(sha("a:60000\nb:90000"));
+    expect(v1.fingerprint).toBe(sha("a:90000\nb:60000"));
     expect(v2.fingerprint).toBe(v1.fingerprint);
     expect(v3.fingerprint).toBe(v1.fingerprint);
     // El orden de entrada tampoco: la huella ordena por categoryId, los items conservan el orden recibido.

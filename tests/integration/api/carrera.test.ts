@@ -35,6 +35,8 @@ describe("carrera(): diagnóstico al vencer el plazo", () => {
     expect(texto).toMatch(/Date\.now\(\) \d+ ms, performance\.now\(\) \d+ ms/);
     // Al menos una fila de diagnóstico: la conexión que retiene el bloqueo (`pid=… state=… wait=…/… bloqueado_por=[…]`).
     expect(texto).toMatch(/pid=\d+ state=\S+ wait=\S+\/\S+ bloqueado_por=\[[\d,]*\]/);
+    // La conexión que retiene el bloqueo aparece (`idle in transaction`), no solo la de la consulta de diagnóstico.
+    expect(texto).toMatch(/pid=\d+ state=idle in transaction /);
     // Sin la columna `query`: ningún texto de consultas en el mensaje.
     expect(texto).not.toMatch(/SELECT|INSERT|UPDATE/);
     // El error original se conserva como causa.
