@@ -67,12 +67,34 @@ export function periodoEnRango(periodo: string, hoy: string): boolean {
   return periodo >= PRIMER_PERIODO && periodo <= hoy.slice(0, 7);
 }
 
+/** El mes anterior a `periodo` (`YYYY-MM`); enero cruza el año (`2026-01` → `2025-12`, P3). */
+export function periodoAnterior(periodo: string): string {
+  const [anio = 0, mes = 1] = periodo.split("-").map(Number);
+  return mes === 1
+    ? `${String(anio - 1).padStart(4, "0")}-12`
+    : `${String(anio).padStart(4, "0")}-${String(mes - 1).padStart(2, "0")}`;
+}
+
+/** UC-23 / D6: `periodo` está en rango Y tiene un periodo anterior en rango (`2000-01` no lo tiene). */
+export function periodoRepetible(periodo: string, hoy: string): boolean {
+  return periodoEnRango(periodo, hoy) && periodoEnRango(periodoAnterior(periodo), hoy);
+}
+
+/**
+ * RN-16: lo que falta de PA para subir `subida` (> 0) centavos: `max(0, subida − PA)`. Con PA negativo cuenta entero lo que ya se
+ * debe (P2). Es LA comparación de PA del plan: la usan `decidirFijar` (E-42), repetir mes (E-45) y su vista previa (E-44).
+ */
+export function faltaPorAsignar(porAsignar: bigint, subida: bigint): bigint {
+  const falta = subida - porAsignar;
+  return falta > 0n ? falta : 0n;
+}
+
 /** `null` con celda, un número sin celda o una versión que no es la vigente: el cliente miró una foto vieja (EN-8, A-3). */
 const versionDistinta = (celda: CeldaActual | null, esperada: number | null): boolean =>
   esperada !== (celda?.version ?? null);
 
 /**
- * E-42. RN-16: subir una celda exige PA suficiente (`nuevo > actual` y `PA − (nuevo − actual) < 0` → no); bajar siempre se
+ * E-42. RN-16: subir una celda exige PA suficiente (`nuevo > actual` y `faltaPorAsignar(PA, nuevo − actual) > 0` → no); bajar siempre se
  * permite, aunque PA siga negativo (D3). `maxAssignable` = celda actual + max(PA, 0) (D3, EN-29.2).
  */
 export function decidirFijar(entrada: EntradaFijar): DecisionFijar {
@@ -81,7 +103,7 @@ export function decidirFijar(entrada: EntradaFijar): DecisionFijar {
   const actual = celda?.centavos ?? 0n;
   if (nuevo === actual) return { tipo: "sin_cambio" };
   if (archivada) return { tipo: "archivada" };
-  if (nuevo > actual && porAsignar - (nuevo - actual) < 0n) {
+  if (nuevo > actual && faltaPorAsignar(porAsignar, nuevo - actual) > 0n) {
     return {
       tipo: "sin_por_asignar",
       maxAssignable: actual + (porAsignar > 0n ? porAsignar : 0n),
@@ -121,17 +143,3 @@ export function decidirMover(entrada: EntradaMover): DecisionMover {
     destino: { antes: entrada.destino.celda?.centavos ?? null, despues: despuesDestino },
   };
 }
-
-// ───────────────────────────── F5-05c: repetir el mes anterior (stubs del commit en rojo) ─────────────────────────────
-
-export const faltaPorAsignar: (porAsignar: bigint, subida: bigint) => bigint = () => {
-  throw new Error("faltaPorAsignar: sin implementar");
-};
-
-export const periodoAnterior: (periodo: string) => string = () => {
-  throw new Error("periodoAnterior: sin implementar");
-};
-
-export const periodoRepetible: (periodo: string, hoy: string) => boolean = () => {
-  throw new Error("periodoRepetible: sin implementar");
-};

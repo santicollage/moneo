@@ -25,9 +25,16 @@ import { totalesDeSaldos, type CuentaConSaldo } from "@/domain/cuentas";
 import {
   decidirFijar,
   decidirMover,
+  periodoAnterior,
   periodoEnRango,
+  periodoRepetible,
   type CeldaActual,
 } from "@/domain/plan/asignacion";
+import {
+  decidirRepetir,
+  vistaPreviaDeRepetir,
+  type VistaPreviaDeRepetir,
+} from "@/domain/plan/repetir";
 import { armarGrupos, estadoDeCifras } from "@/domain/plan/plan";
 import { listarCuentas, miembrosActivos } from "../accounts/accounts.repo";
 import type { Actor } from "../shared/auth/politica";
@@ -305,20 +312,102 @@ export async function moverAsignacion(
   });
 }
 
-// ───────────────────────────── F5-05c: repetir el mes anterior (stubs del commit en rojo) ─────────────────────────────
+// ───────────────────────────── F5-05c: repetir el mes anterior (E-44 y E-45) ─────────────────────────────
 
 export type EntradaRepetirMes = { fingerprint: string };
 
-export const vistaPreviaRepetir: (
+/** La vista previa del dominio en su forma de contrato (Dinero en texto). */
+function aSalidaVista(periodo: string, v: VistaPreviaDeRepetir): SalidaVistaPreviaRepetir {
+  return {
+    period: periodo,
+    previousPeriod: periodoAnterior(periodo),
+    fingerprint: v.fingerprint,
+    items: v.items.map((i) => ({
+      categoryId: i.categoryId,
+      name: i.name,
+      amount: formatCents(i.amountCents),
+    })),
+    total: formatCents(v.totalCents),
+    unassignedNow: formatCents(v.porAsignarAhoraCents),
+    unassignedAfter: formatCents(v.porAsignarDespuesCents),
+    shortfall: formatCents(v.faltanteCents),
+    emptyReason: v.emptyReason,
+  };
+}
+
+/** La MISMA lectura y la MISMA función del dominio para E-44 (foto) y E-45 (bajo el bloqueo): PA y las celdas de p−1 y de p. */
+async function vistaDe(tx: Tx, spaceId: string, periodo: string): Promise<VistaPreviaDeRepetir> {
+  const porAsignar = await repo.porAsignar(tx, spaceId);
+  const categorias = await repo.leerCategoriasParaRepetir(
+    tx,
+    spaceId,
+    `${periodo}-01`,
+    `${periodoAnterior(periodo)}-01`,
+  );
+  return vistaPreviaDeRepetir(categorias, porAsignar);
+}
+
+/**
+ * E-44 (UC-23, A-11). `periodo` es `YYYY-MM` ya bien formado (`leerPeriodo`). El rango (≥ `2000-02`, porque `2000-01` no tiene
+ * periodo anterior, y ≤ el mes actual) lo decide el reloj de la app, leído ANTES de la transacción (EN-6). Lee en
+ * `withSpaceRead`: PA y las celdas salen de UNA foto. No escribe.
+ */
+export async function vistaPreviaRepetir(
   actor: Actor,
   periodo: string,
-  d?: Dependencias,
-) => Promise<SalidaVistaPreviaRepetir> = () =>
-  Promise.reject(new Error("vistaPreviaRepetir: sin implementar"));
+  d: Dependencias = porDefecto,
+): Promise<SalidaVistaPreviaRepetir> {
+  const spaceId = espacioDe(actor);
+  if (!periodoRepetible(periodo, fechaBogota(d.ahora()))) throw new ErrorApi("period_out_of_range");
+  const vista = await d.withSpaceRead(spaceId, (tx, id) => vistaDe(tx, id, periodo));
+  return aSalidaVista(periodo, vista);
+}
 
-export const repetirMes: (
+/**
+ * E-45 (UC-23, A-11, EN-29.3, D5, RN-16, EN-8). Bajo el bloqueo del espacio: recalcula la vista previa con la MISMA función →
+ * conjunto vacío (200 `{ created: 0 }`, sin importar la huella) → huella distinta (409 `preview_stale` con la vista recalculada)
+ * → PA (`faltaPorAsignar`, 409 `insufficient_unassigned` con `shortfall`) → una celda por categoría con `leerCelda` y
+ * `escribirCelda` (INSERT sin fila, UPDATE … WHERE version con ella; nunca `upsert`) y su auditoría. Todo o nada: una sola
+ * transacción.
+ */
+export async function repetirMes(
   actor: Actor,
   periodo: string,
   entrada: EntradaRepetirMes,
-  d?: DependenciasEscritura,
-) => Promise<SalidaMesRepetido> = () => Promise.reject(new Error("repetirMes: sin implementar"));
+  d: DependenciasEscritura = porDefectoEscritura,
+): Promise<SalidaMesRepetido> {
+  const spaceId = espacioDe(actor);
+  if (!periodoRepetible(periodo, fechaBogota(d.ahora()))) throw new ErrorApi("period_out_of_range");
+  const primerDia = `${periodo}-01`;
+  return d.withSpaceLock(actor, spaceId, async (tx) => {
+    const vista = await vistaDe(tx, spaceId, periodo);
+    const decision = decidirRepetir(vista, entrada.fingerprint);
+    switch (decision.tipo) {
+      case "vacio":
+        return { created: 0, unassigned: formatCents(vista.porAsignarAhoraCents) };
+      case "preview_stale":
+        throw new ErrorApi("preview_stale", { preview: aSalidaVista(periodo, vista) });
+      case "sin_por_asignar":
+        throw new ErrorApi("insufficient_unassigned", {
+          shortfall: formatCents(decision.faltanteCents),
+        });
+      case "escribir":
+        for (const item of decision.items) {
+          const celda = await repo.leerCelda(tx, spaceId, item.categoryId, primerDia);
+          await repo.escribirCelda(
+            tx,
+            spaceId,
+            item.categoryId,
+            primerDia,
+            item.amountCents,
+            celda,
+            actor.profileId,
+          );
+        }
+        return {
+          created: decision.items.length,
+          unassigned: formatCents(await repo.porAsignar(tx, spaceId)),
+        };
+    }
+  });
+}

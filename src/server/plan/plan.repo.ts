@@ -175,6 +175,45 @@ export async function contarSetup(tx: Tx, spaceId: string): Promise<ConteoSetup>
   };
 }
 
+/** Una categoría con lo que repetir mes necesita: su celda del mes anterior y la de este (0 si no hay fila). */
+export type CategoriaParaRepetirFila = {
+  readonly id: string;
+  readonly name: string;
+  readonly archived: boolean;
+  readonly anteriorCents: bigint;
+  readonly actualCents: bigint;
+};
+
+/**
+ * Las categorías del espacio (activas y archivadas) con el monto de su celda de `anterior` y de `periodo` (`YYYY-MM-01`; 0 sin
+ * fila), en el orden de E-41 (`name_key`, id). Una sola sentencia, dentro de la foto (E-44) o del bloqueo (E-45) de quien
+ * llama. Lee `allocation` aquí y solo aquí (`tests/politicas/categorias.test.ts`).
+ */
+export async function leerCategoriasParaRepetir(
+  tx: Tx,
+  spaceId: string,
+  periodo: string,
+  anterior: string,
+): Promise<CategoriaParaRepetirFila[]> {
+  const celda = (p: string) => sql`COALESCE((SELECT a.amount_cents FROM allocation a
+      WHERE a.space_id = ${spaceId}::uuid AND a.category_id = c.id AND a.period = ${p}::date), 0)::bigint`;
+  const filas = await tx.$queryRaw<
+    { id: string; name: string; archived: boolean; anterior: bigint; actual: bigint }[]
+  >`
+    SELECT c.id::text AS id, c.name, (c.archived_at IS NOT NULL) AS archived,
+           ${celda(anterior)} AS anterior, ${celda(periodo)} AS actual
+      FROM category c
+     WHERE c.space_id = ${spaceId}::uuid
+     ORDER BY c.name_key, c.id`;
+  return filas.map((f) => ({
+    id: f.id,
+    name: f.name,
+    archived: f.archived,
+    anteriorCents: f.anterior,
+    actualCents: f.actual,
+  }));
+}
+
 /** La celda de asignación (categoría, periodo) tal como está en la base. */
 export type CeldaGuardada = {
   readonly id: string;

@@ -27,8 +27,15 @@ import {
   type CuerpoMovimiento,
   type FotoReferencias,
 } from "../movimientos";
-import { decidirFijar, decidirMover, periodoEnRango, type LadoMover } from "../plan/asignacion";
-import { disponibleDe, periodoActual, porAsignarDe, saldoDe } from "./derivados";
+import {
+  decidirFijar,
+  decidirMover,
+  periodoEnRango,
+  periodoRepetible,
+  type LadoMover,
+} from "../plan/asignacion";
+import { decidirRepetir } from "../plan/repetir";
+import { disponibleDe, periodoActual, porAsignarDe, saldoDe, vistaRepetirDe } from "./derivados";
 import {
   MONTO_MAXIMO_CENTS,
   type AsignacionEspacio,
@@ -459,6 +466,37 @@ function moverAsignacion(
   }
 }
 
+/**
+ * E-45 (UC-23): el mismo orden que el servicio (periodo → vacío → huella → PA → escribir). El dominio no tiene cliente: la huella
+ * que «recibe» es la de su propia vista (siempre coincide), así que `preview_stale` no se da aquí.
+ */
+function repetirMes(
+  estado: EstadoEspacio,
+  op: Extract<OperacionEspacio, { tipo: "repetir_mes" }>,
+): ResultadoEspacio {
+  if (!periodoRepetible(op.periodo.slice(0, 7), estado.hoy)) {
+    return rechazo(estado, "period_out_of_range");
+  }
+  const vista = vistaRepetirDe(estado, op.periodo);
+  const decision = decidirRepetir(vista, vista.fingerprint);
+  switch (decision.tipo) {
+    case "vacio":
+      return acepta(estado);
+    case "preview_stale":
+      return rechazo(estado, "preview_stale");
+    case "sin_por_asignar":
+      return rechazo(estado, "insufficient_unassigned");
+    case "escribir":
+      return acepta({
+        ...estado,
+        asignaciones: decision.items.reduce(
+          (asignaciones, i) => ponerCelda(asignaciones, i.categoryId, op.periodo, i.amountCents),
+          estado.asignaciones,
+        ),
+      });
+  }
+}
+
 /** Aplica UNA operación. No muta `estado`: devuelve el nuevo (o el mismo, si se rechaza). */
 export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): ResultadoEspacio {
   switch (op.tipo) {
@@ -486,6 +524,6 @@ export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): R
     case "mover_asignacion":
       return moverAsignacion(estado, op);
     case "repetir_mes":
-      throw new Error("repetir_mes: sin implementar");
+      return repetirMes(estado, op);
   }
 }
