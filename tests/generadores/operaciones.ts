@@ -16,7 +16,9 @@
  * categoría y celda fuera de rango (etiquetas `asignacion_*`, `mover_*` y `celda_fuera_de_rango`). Una etiqueta de una inválida
  * se pone SOLO si el dominio rechaza de seguro esa operación, aunque otra regla también la rechace.
  *
- * Fuera de alcance (F5-05): repetir mes.
+ * F5-05c (c57): entra `repetir_mes` (E-45) con su inválida a propósito: PA insuficiente (etiqueta `repetir_sin_pa`, SOLO cuando
+ * la vista previa tiene items y su total no cabe en PA: el dominio la rechaza de seguro). Con `mala`, busca un periodo (desde el
+ * elegido, dando la vuelta a los seis meses) en que no quepa.
  */
 import fc from "fast-check";
 import { fusionar, type CambiosMovimiento } from "@/domain/movimientos";
@@ -24,6 +26,7 @@ import {
   aplicarOperacion,
   derivados,
   saldoDe,
+  vistaRepetirDe,
   type CuentaEspacio,
   type EstadoEspacio,
   type OperacionEspacio,
@@ -53,6 +56,7 @@ export const TIPOS_OP = [
   "crear_categoria",
   "fijar_celda",
   "mover",
+  "repetir_mes",
 ] as const;
 export type TipoOp = (typeof TIPOS_OP)[number];
 
@@ -74,6 +78,7 @@ const PESOS: Record<TipoOp, number> = {
   crear_categoria: 1,
   fijar_celda: 6,
   mover: 4,
+  repetir_mes: 3,
 };
 const TIPOS_PONDERADOS = TIPOS_OP.flatMap((t) => Array.from({ length: PESOS[t] }, () => t));
 
@@ -571,6 +576,8 @@ export function concretar(e: EstadoEspacio, o: OpAbstracta, indice = 0): Concret
       return concretarFijar(e, o);
     case "mover":
       return concretarMover(e, o);
+    case "repetir_mes":
+      return concretarRepetir(e, o);
   }
 }
 
@@ -753,6 +760,29 @@ function concretarMover(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
     },
     et,
   );
+}
+
+// ───────────────────────────── repetir mes (F5-05c) ─────────────────────────────
+
+/** Lo que falta de PA para repetir el mes anterior en `periodo` (0 si alcanza o no hay nada que copiar). */
+const faltanteDeRepetir = (e: EstadoEspacio, periodo: string): bigint =>
+  vistaRepetirDe(e, periodo).faltanteCents;
+
+function concretarRepetir(e: EstadoEspacio, o: OpAbstracta): Concretada | null {
+  let periodo = periodoDeCelda(e, o);
+  if (o.mala) {
+    // La inválida a propósito: un periodo (desde el elegido) cuyo total no cabe en PA, si lo hay.
+    const desde = Math.max(0, MESES.indexOf(periodo.slice(0, 7) as (typeof MESES)[number]));
+    for (let i = 0; i < MESES.length; i++) {
+      const candidato = `${MESES[(desde + i) % MESES.length]!}-01`;
+      if (faltanteDeRepetir(e, candidato) > 0n) {
+        periodo = candidato;
+        break;
+      }
+    }
+  }
+  const et = faltanteDeRepetir(e, periodo) > 0n ? ["repetir_sin_pa"] : [];
+  return ya({ tipo: "repetir_mes", periodo }, et);
 }
 
 // ───────────────────────────── correr una secuencia en el dominio ─────────────────────────────

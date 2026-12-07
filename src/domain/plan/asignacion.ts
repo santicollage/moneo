@@ -121,3 +121,17 @@ export function decidirMover(entrada: EntradaMover): DecisionMover {
     destino: { antes: entrada.destino.celda?.centavos ?? null, despues: despuesDestino },
   };
 }
+
+// ───────────────────────────── F5-05c: repetir el mes anterior (stubs del commit en rojo) ─────────────────────────────
+
+export const faltaPorAsignar: (porAsignar: bigint, subida: bigint) => bigint = () => {
+  throw new Error("faltaPorAsignar: sin implementar");
+};
+
+export const periodoAnterior: (periodo: string) => string = () => {
+  throw new Error("periodoAnterior: sin implementar");
+};
+
+export const periodoRepetible: (periodo: string, hoy: string) => boolean = () => {
+  throw new Error("periodoRepetible: sin implementar");
+};

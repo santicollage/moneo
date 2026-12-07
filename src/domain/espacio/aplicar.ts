@@ -485,5 +485,7 @@ export function aplicarOperacion(estado: EstadoEspacio, op: OperacionEspacio): R
       return fijarCelda(estado, op);
     case "mover_asignacion":
       return moverAsignacion(estado, op);
+    case "repetir_mes":
+      throw new Error("repetir_mes: sin implementar");
   }
 }

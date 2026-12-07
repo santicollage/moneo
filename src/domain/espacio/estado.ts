@@ -128,6 +128,15 @@ export type OperacionEspacio =
       readonly centavos: bigint;
       readonly fromVersion: number | null;
       readonly toVersion: number | null;
+    }
+  /**
+   * E-45 (F5-05c, UC-23): copia a las categorías elegibles de `periodo` el neto del mes anterior. Sin huella: el dominio decide
+   * con lo que ve (la huella siempre coincide); su inválida a propósito es PA insuficiente.
+   */
+  | {
+      readonly tipo: "repetir_mes";
+      /** `YYYY-MM-01`. */
+      readonly periodo: string;
     };
 
 export type ResultadoEspacio =

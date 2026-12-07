@@ -75,6 +75,8 @@ describe("F5-04 [c54] generador de §3.1: cobertura de ramas en 200 secuencias",
     ["mover_misma_categoria"],
     ["mover_categoria_archivada"],
     ["celda_fuera_de_rango"],
+    // F5-05c [c57]: la inválida de repetir mes.
+    ["repetir_sin_pa"],
   ])("aparece la inválida a propósito «%s» y el dominio SIEMPRE la rechaza", (etiqueta) => {
     const con = pasos.filter((p) => p.etiquetas.includes(etiqueta));
     expect(con.length, `ninguna operación con ${etiqueta}`).toBeGreaterThan(0);
@@ -189,5 +191,28 @@ describe("F5-05b [c41] el generador produce asignaciones (no solo las trae en la
       }),
     );
     expect(hubo).toBe(true);
+  });
+});
+
+describe("F5-05c [c57] el generador produce repetir mes (no solo lo trae en la lista de tipos)", () => {
+  const repeticiones = pasos.filter((p) => p.concreta?.tipo === "repetir_mes");
+
+  it("se ACEPTAN repeticiones que escriben celdas (suben el número de celdas) y otras que no escriben nada (vacías)", () => {
+    const aceptadas = repeticiones.filter((p) => p.resultado?.ok === true);
+    const escriben = aceptadas.filter(
+      (p) => p.resultado?.ok && p.resultado.estado.asignaciones !== p.antes.asignaciones,
+    );
+    expect(escriben.length, "ninguna repetición escribió celdas").toBeGreaterThan(0);
+    expect(aceptadas.length - escriben.length, "ninguna repetición vacía").toBeGreaterThan(0);
+  });
+
+  it("repetir mes se RECHAZA por PA insuficiente (la inválida a propósito) con insufficient_unassigned", () => {
+    const sinPa = repeticiones.filter((p) => p.etiquetas.includes("repetir_sin_pa"));
+    expect(sinPa.length).toBeGreaterThan(0);
+    expect(
+      sinPa.every(
+        (p) => p.resultado?.ok === false && p.resultado.motivo === "insufficient_unassigned",
+      ),
+    ).toBe(true);
   });
 });

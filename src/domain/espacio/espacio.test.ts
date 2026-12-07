@@ -848,3 +848,83 @@ describe("c46 · planActualDe: el plan del periodo actual del estado, por la gem
     );
   });
 });
+
+describe("UC-23 [c57] repetir mes (E-45) en el dominio", () => {
+  const repetir = (periodo = NOV): OperacionEspacio => ({ tipo: "repetir_mes", periodo });
+  /** Octubre: c1 600,00, c2 50,00 y c3 900,00 (por E-42). */
+  const conOctubre = (): EstadoEspacio =>
+    acepta(
+      acepta(acepta(inicial(), fijar("c1", 60_000n, null, OCT)), fijar("c2", 5_000n, null, OCT)),
+      fijar("c3", 90_000n, null, OCT),
+    );
+
+  it("UC-23 [c47]: copia el neto de octubre a las de celda vacía (version 1), deja la que ya tiene monto, y PA baja el total", () => {
+    const base = acepta(conOctubre(), fijar("c2", 3_000n, null));
+    const e = acepta(base, repetir());
+    expect(celda(e, "c1")).toEqual({
+      categoryId: "c1",
+      periodo: NOV,
+      centavos: 60_000n,
+      version: 1,
+    });
+    expect(celda(e, "c3")).toMatchObject({ centavos: 90_000n, version: 1 });
+    expect(celda(e, "c2")).toEqual(celda(base, "c2"));
+    expect(derivados(e).porAsignarCents).toBe(derivados(base).porAsignarCents - 150_000n);
+  });
+
+  it("M-10 [c50]: una celda de este mes en 0 (con fila) recibe el neto y sube su version; una negativa se excluye", () => {
+    const quitada = acepta(acepta(conOctubre(), fijar("c2", 1_000n, null)), fijar("c2", 0n, 1));
+    expect(celda(quitada, "c2")).toMatchObject({ centavos: 0n, version: 2 });
+    const e = acepta(quitada, repetir());
+    expect(celda(e, "c2")).toMatchObject({ centavos: 5_000n, version: 3 });
+    const negativa = acepta(conOctubre(), fijar("c2", -2_000n, null));
+    expect(celda(acepta(negativa, repetir()), "c2")).toEqual(celda(negativa, "c2"));
+  });
+
+  it("A3 [c51] y S7 [c49]: una archivada no se copia; un neto de octubre ≤ 0 (movido a otra) tampoco", () => {
+    const movido = acepta(conOctubre(), mover("c2", "c1", 7_000n, 1, 1, OCT));
+    expect(celda(movido, "c2", OCT)?.centavos).toBe(-2_000n);
+    const archivada = conCategoria(movido, "c3", { archived: true });
+    const e = acepta(archivada, repetir());
+    expect(celda(e, "c1")).toMatchObject({ centavos: 67_000n });
+    expect(celda(e, "c2")).toBeUndefined();
+    expect(celda(e, "c3")).toBeUndefined();
+  });
+
+  it("D5 [c52, c54]: sin nada que copiar se acepta sin escribir (el mismo estado); repetir dos veces no suma", () => {
+    expect(acepta(inicial(), repetir())).toEqual(inicial());
+    const una = acepta(conOctubre(), repetir());
+    expect(acepta(una, repetir())).toBe(una);
+  });
+
+  it("RN-16 [c48, M16]: si el total no cabe en PA se rechaza (insufficient_unassigned) y no se crea nada; con PA justo se acepta", () => {
+    const casi = acepta(inicial(), fijar("c1", 49_900_000n, null, OCT));
+    // PA = 100.000 centavos; el total de c1 es 49.900.000.
+    rechaza(casi, repetir(), "insufficient_unassigned");
+    const holgado = acepta(inicial(), fijar("c1", 50_000_000n, null, OCT));
+    // PA = 0: no alcanza para nada.
+    rechaza(holgado, repetir(), "insufficient_unassigned");
+    const justo = acepta(
+      acepta(inicial(), fijar("c1", 20_000_000n, null, OCT)),
+      fijar("c2", 30_000_000n, null, OCT),
+    );
+    expect(derivados(justo).porAsignarCents).toBe(0n);
+    // Octubre ya asignó todo el PA: repetir en noviembre pide otro tanto.
+    rechaza(justo, repetir(), "insufficient_unassigned");
+    const cabe = acepta(inicial(), fijar("c1", 25_000_000n, null, OCT));
+    expect(derivados(acepta(cabe, repetir())).porAsignarCents).toBe(0n);
+  });
+
+  it("D6 [c55]: un periodo futuro, o 2000-01 (sin periodo anterior), → period_out_of_range", () => {
+    rechaza(conOctubre(), repetir("2026-12-01"), "period_out_of_range");
+    rechaza(conOctubre(), repetir("2000-01-01"), "period_out_of_range");
+    rechaza(conOctubre(), repetir("1999-12-01"), "period_out_of_range");
+  });
+
+  it("P3 [c55b]: octubre es el anterior de noviembre y noviembre el actual; repetir sobre octubre copia septiembre", () => {
+    const sep = acepta(inicial(), fijar("c1", 8_000n, null, "2026-09-01"));
+    const e = acepta(sep, repetir(OCT));
+    expect(celda(e, "c1", OCT)).toMatchObject({ centavos: 8_000n, version: 1 });
+    expect(celda(e, "c1")).toBeUndefined();
+  });
+});

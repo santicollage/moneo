@@ -114,3 +114,33 @@ export type EntradaMoverAsignacionContrato = z.output<typeof MoverAsignacion>;
 
 export const AsignacionMovida = z.strictObject({ from: Celda, to: Celda });
 export type SalidaAsignacionMovida = z.output<typeof AsignacionMovida>;
+
+// ───────────────────────────── F5-05c: repetir el mes anterior (E-44 y E-45, UC-23, A-11) ─────────────────────────────
+
+/** SHA-256 en hexadecimal, en minúscula (la huella de la vista previa, §3.3). */
+export const Huella = z.string().regex(/^[0-9a-f]{64}$/);
+
+/**
+ * E-44 (`GET …/plan/{period}/repeat-previous`): la vista previa. `items` son las categorías elegibles en el orden de E-41
+ * (`name_key`, id); `unassignedAfter` = PA − `total` (puede ser negativo); `shortfall` = max(0, `total` − PA); `emptyReason` solo
+ * con `items` vacío. También viaja en el 409 `preview_stale` de E-45.
+ */
+export const VistaPreviaRepetir = z.strictObject({
+  period: Periodo,
+  previousPeriod: Periodo,
+  fingerprint: Huella,
+  items: z.array(z.strictObject({ categoryId: z.uuid(), name: z.string(), amount: Dinero })),
+  total: Dinero,
+  unassignedNow: Dinero,
+  unassignedAfter: Dinero,
+  shortfall: Dinero,
+  emptyReason: z.enum(["no_previous_allocations", "all_already_allocated"]).nullable(),
+});
+export type SalidaVistaPreviaRepetir = z.output<typeof VistaPreviaRepetir>;
+
+/** E-45 (`POST …/plan/{period}/repeat-previous`): la huella que el cliente vio. */
+export const RepetirMes = z.strictObject({ fingerprint: Huella });
+export type EntradaRepetirMesContrato = z.output<typeof RepetirMes>;
+
+export const MesRepetido = z.strictObject({ created: z.int().min(0), unassigned: Dinero });
+export type SalidaMesRepetido = z.output<typeof MesRepetido>;

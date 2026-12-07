@@ -17,7 +17,9 @@ import type {
   SalidaAsignacionMovida,
   SalidaCategoryAfter,
   SalidaCeldaFijada,
+  SalidaMesRepetido,
   SalidaPlan,
+  SalidaVistaPreviaRepetir,
 } from "@/contracts/plan";
 import { totalesDeSaldos, type CuentaConSaldo } from "@/domain/cuentas";
 import {
@@ -302,3 +304,21 @@ export async function moverAsignacion(
     }
   });
 }
+
+// ───────────────────────────── F5-05c: repetir el mes anterior (stubs del commit en rojo) ─────────────────────────────
+
+export type EntradaRepetirMes = { fingerprint: string };
+
+export const vistaPreviaRepetir: (
+  actor: Actor,
+  periodo: string,
+  d?: Dependencias,
+) => Promise<SalidaVistaPreviaRepetir> = () =>
+  Promise.reject(new Error("vistaPreviaRepetir: sin implementar"));
+
+export const repetirMes: (
+  actor: Actor,
+  periodo: string,
+  entrada: EntradaRepetirMes,
+  d?: DependenciasEscritura,
+) => Promise<SalidaMesRepetido> = () => Promise.reject(new Error("repetirMes: sin implementar"));
