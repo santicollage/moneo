@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   decidirFijar,
   decidirMover,
+  faltaPorAsignar,
+  periodoAnterior,
   periodoEnRango,
+  periodoRepetible,
   type EntradaFijar,
   type EntradaMover,
   type LadoMover,
@@ -305,5 +308,51 @@ describe("RN-18 / D8 / A-1 · decidirMover, en el orden de la tabla (referencia 
         }),
       ),
     ).toEqual({ tipo: "conflicto_version", campo: "toCategoryId" });
+  });
+});
+
+describe("RN-16 [c47, c48, c48b] · faltaPorAsignar(PA, subida) = max(0, subida − PA)", () => {
+  it("M11: nunca devuelve un negativo (PA de sobra → 0) y el borde exacto (subida = PA) es 0", () => {
+    expect(faltaPorAsignar(p(2000), p(1500))).toBe(0n);
+    expect(faltaPorAsignar(p(1500), p(1500))).toBe(0n);
+    expect(faltaPorAsignar(p(5), 0n)).toBe(0n);
+  });
+  it("lo que falta cuando no alcanza: 150 con PA 500 y subida 650; 1 centavo cuenta", () => {
+    expect(faltaPorAsignar(p(500), p(650))).toBe(p(150));
+    expect(faltaPorAsignar(p(500), p(500) + 1n)).toBe(1n);
+  });
+  it("con PA 0 falta toda la subida; con PA negativo falta la subida MÁS lo que ya se debe (P2)", () => {
+    expect(faltaPorAsignar(0n, p(650))).toBe(p(650));
+    expect(faltaPorAsignar(-p(100), p(500))).toBe(p(600));
+  });
+  it("es la misma regla de decidirFijar: sube con PA justo se acepta, con 1 centavo menos no", () => {
+    const entrada = (porAsignar: bigint): EntradaFijar => ({
+      celda: { centavos: p(100), version: 1 },
+      versionEsperada: 1,
+      nuevo: p(300),
+      porAsignar,
+      archivada: false,
+    });
+    expect(decidirFijar(entrada(p(200))).tipo).toBe("escribir");
+    expect(decidirFijar(entrada(p(200) - 1n)).tipo).toBe("sin_por_asignar");
+  });
+});
+
+describe("P3 [c55b] · periodoAnterior y periodoRepetible", () => {
+  it("el mes anterior; enero cruza el año (2026-01 → 2025-12) y el resto no toca el año", () => {
+    expect(periodoAnterior("2026-01")).toBe("2025-12");
+    expect(periodoAnterior("2026-11")).toBe("2026-10");
+    expect(periodoAnterior("2000-02")).toBe("2000-01");
+    expect(periodoAnterior("2026-12")).toBe("2026-11");
+    expect(periodoAnterior("2001-01")).toBe("2000-12");
+  });
+  it("M17 [c55]: repetible = en rango Y con periodo anterior en rango: 2000-01 no; 2000-02 sí; el mes actual sí; el futuro no", () => {
+    expect(periodoRepetible("2000-01", "2026-11-20")).toBe(false);
+    expect(periodoRepetible("2000-02", "2026-11-20")).toBe(true);
+    expect(periodoRepetible("2026-11", "2026-11-20")).toBe(true);
+    expect(periodoRepetible("2026-10", "2026-11-20")).toBe(true);
+    expect(periodoRepetible("2026-12", "2026-11-20")).toBe(false);
+    expect(periodoRepetible("1999-12", "2026-11-20")).toBe(false);
+    expect(periodoRepetible("2026-01", "2026-01-15")).toBe(true);
   });
 });

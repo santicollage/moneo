@@ -22,6 +22,9 @@
  * actual (A, G, D, arrastre y `version` de cada categoría, PA y sobregiros) por SQL escrito aquí = `planActualDe` del dominio,
  * y la secuencia fija suma una inválida por cada regla nueva.
  *
+ * F5-05c (c57): suma `repetir_mes` (E-44 para leer la huella y E-45 para aplicarla) con su inválida a propósito (PA insuficiente),
+ * en el generador, en `aplicar` y en la secuencia fija.
+ *
  * Corridas: `PROP_API_RUNS` (10 por defecto) × 12 operaciones, cada una en su espacio nuevo. La semilla se imprime
  * SIEMPRE (`PROP_API_SEED` la fija). La reducción de una falla se acota a 20 s. La nocturna ×10 espera a Postgres en
  * `nightly.yml` (F5-05).
@@ -40,7 +43,7 @@ import {
 import { CrearCuenta, SoloVersion, AjustarSaldo } from "@/contracts/accounts";
 import { CrearCategoria } from "@/contracts/categories";
 import { NuevoMovimiento } from "@/contracts/movements";
-import { FijarCelda, MoverAsignacion } from "@/contracts/plan";
+import { FijarCelda, MoverAsignacion, RepetirMes } from "@/contracts/plan";
 import { formatCents, MAX_AMOUNT_CENTS } from "@/contracts/shared/money";
 import * as cuentas from "@/server/accounts/accounts.service";
 import * as categorias from "@/server/categories/categories.service";
@@ -322,6 +325,14 @@ async function llamarServicio(ctx: Contexto, actor: Actor, op: OperacionEspacio)
         toVersion: op.toVersion,
       });
       await planes.moverAsignacion(actor, op.periodo.slice(0, 7), entrada, deps);
+      return;
+    }
+    case "repetir_mes": {
+      // F5-05c: E-44 da la huella y E-45 la usa (como el cliente); sin escrituras entre las dos.
+      const periodo = op.periodo.slice(0, 7);
+      const vista = await planes.vistaPreviaRepetir(actor, periodo, deps);
+      const entrada = validar(RepetirMes, { fingerprint: vista.fingerprint });
+      await planes.repetirMes(actor, periodo, entrada, deps);
       return;
     }
     case "archivar_categoria":
@@ -746,6 +757,8 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
     toVersion,
   });
 
+  const repetir = (periodo: string): OperacionEspacio => ({ tipo: "repetir_mes", periodo });
+
   /**
    * Cada paso dice qué decide el DOMINIO (`ok`); el runner exige que el servicio coincida y que el resto de
    * invariantes se cumpla. Ids del dominio: cuentas a1–a3 (sembradas), a4 y a5 (creadas aquí); categorías c1–c3
@@ -1094,6 +1107,17 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
       ok: false,
       nota: "E-43: versión vieja del destino, antes que el rango",
     },
+    // ── F5-05c (c57): repetir mes (E-44 + E-45) ──
+    {
+      op: repetir("2026-12-01"),
+      ok: false,
+      nota: "E-45: un periodo futuro (la base lo aceptaría)",
+    },
+    {
+      op: repetir("2000-01-01"),
+      ok: false,
+      nota: "E-45: 2000-01 no tiene periodo anterior",
+    },
   ];
 
   it("[c61] cada paso: acuerdo, P-13 por SQL en cada rechazo y derivados por SQL = dominio", async () => {
@@ -1132,6 +1156,46 @@ describe("F5-04c CT-08 [c61] secuencia FIJA de control: una operación inválida
     ]) {
       expect(motivos.has(motivo), `el control no ejerce el rechazo ${motivo}`).toBe(true);
     }
+  }, 120_000);
+
+  it("[c57] control de repetir mes: la inválida (PA insuficiente) no deja rastro; con PA se escribe una vez y repetir de nuevo no suma", async () => {
+    const ctx = await sembrar();
+    let estado = estadoInicial();
+    // a1 abre con 500.000,00: PA parte en 50.000.000 centavos. Octubre usa 450.000,00 → PA 5.000.000.
+    const pasos: [OperacionEspacio, boolean, string][] = [
+      [fijar("c1", 20_000_000n, null, "2026-10-01"), true, "E-42: c1 en octubre"],
+      [fijar("c2", 25_000_000n, null, "2026-10-01"), true, "E-42: c2 en octubre"],
+      [
+        repetir(NOVIEMBRE),
+        false,
+        "E-45: el total (450.000,00) no cabe en PA (50.000,00): insufficient_unassigned",
+      ],
+      [repetir("2026-12-01"), false, "E-45: periodo futuro"],
+      [crear("m1", "income", { amountCents: 100_000_000n }), true, "un ingreso: PA ahora alcanza"],
+      [repetir(NOVIEMBRE), true, "E-45: copia c1 y c2 a noviembre (version 1)"],
+      [
+        repetir(NOVIEMBRE),
+        true,
+        "E-45: otra vez, el conjunto es vacío: 200 { created: 0 } sin escribir",
+      ],
+      [repetir(OCTUBRE), true, "E-45: octubre copia septiembre, que no tiene nada: vacío"],
+      [fijar("c1", 0n, 1), true, "E-42: c1 en noviembre queda en 0 (version 2)"],
+      [
+        repetir(NOVIEMBRE),
+        true,
+        "E-45: c1 (celda en 0) vuelve a recibir su neto de octubre (version 3)",
+      ],
+    ];
+    for (const [i, [op, ok, nota]] of pasos.entries()) {
+      const r = await paso(ctx, estado, op, i % 2 === 0 ? 0 : 1, i, ok).catch((e: unknown) => {
+        throw new Error(`paso ${i} («${nota}»): ${e instanceof Error ? e.message : String(e)}`, {
+          cause: e,
+        });
+      });
+      estado = r.estado;
+    }
+    const c1 = estado.asignaciones.find((a) => a.categoryId === "c1" && a.periodo === NOVIEMBRE);
+    expect(c1).toMatchObject({ centavos: 20_000_000n, version: 3 });
   }, 120_000);
 
   it("[c61] control de categorías: archivar con D > 0 devuelve D (asignación −D), con D = 0 archiva sin asignación, con D < 0 se rechaza; y lo guardado en una categoría archivada es de solo lectura", async () => {

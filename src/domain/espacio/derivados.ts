@@ -6,6 +6,7 @@
 import { agregados, saldoDeCuenta, type MovimientoSaldo } from "../cuentas/saldo";
 import { disponible, type AsignacionDominio, type MovimientoDominio } from "../plan/disponible";
 import { planDelPeriodo, type EntradaPlan, type PlanDominio } from "../plan/plan";
+import type { VistaPreviaDeRepetir } from "../plan/repetir";
 import type { Derivados, EstadoEspacio } from "./estado";
 
 /** El periodo actual (`YYYY-MM-01`): el mes de «hoy» según el reloj de la app (RN-15). */
@@ -121,3 +122,12 @@ export function entradaDePlan(estado: EstadoEspacio): EntradaPlan {
 export function planActualDe(estado: EstadoEspacio): PlanDominio {
   return planDelPeriodo(entradaDePlan(estado), periodoActual(estado));
 }
+
+// ───────────────────────────── F5-05c: repetir mes (stub del commit en rojo) ─────────────────────────────
+
+export const vistaRepetirDe: (
+  estado: EstadoEspacio,
+  periodo: string,
+) => VistaPreviaDeRepetir = () => {
+  throw new Error("vistaRepetirDe: sin implementar");
+};
