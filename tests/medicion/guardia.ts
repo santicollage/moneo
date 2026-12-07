@@ -45,8 +45,29 @@ export function exigirInvarianteApagado(
   }
 }
 
-/** C1 (F5-05d): TODA URL de base presente en el entorno tiene que ser local. STUB del commit de pruebas en rojo. */
-export function exigirEntornoLocal(env?: Record<string, string | undefined>): void {
-  void env;
-  throw new Error("exigirEntornoLocal: sin implementar");
+/** Las variables del entorno que pueden llevar la URL de una base de datos (las de Prisma, el dueño y las de las pruebas). */
+const VARIABLES_URL = [
+  "DATABASE_URL",
+  "DB_OWNER_URL",
+  "TEST_APP_DATABASE_URL",
+  "TEST_OWNER_DATABASE_URL",
+  "SHADOW_DATABASE_URL",
+];
+
+/**
+ * C1 (F5-05d): TODA URL de base presente en el entorno tiene que ser local, además de las que la medición use directamente. Una
+ * variable ausente o vacía no es error. El error nombra la variable, nunca la URL.
+ */
+export function exigirEntornoLocal(env: Record<string, string | undefined> = process.env): void {
+  for (const nombre of VARIABLES_URL) {
+    const url = env[nombre];
+    if (!url) continue;
+    try {
+      exigirBaseLocal(url);
+    } catch (e) {
+      throw new Error(`Variable ${nombre}: ${e instanceof Error ? e.message : "URL no local"}`, {
+        cause: e,
+      });
+    }
+  }
 }
