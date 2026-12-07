@@ -2,6 +2,7 @@
 //   unit        → rápidas, sin red ni base de datos. Es lo que corre `pnpm test` y el pre-push.
 //   integration → contra Postgres real como `moneo_app` (F4-03b: tests/integration/db). `pnpm test:integration`.
 //   pooler-real → MANUAL contra el pooler de Supabase real, solo staging (F4-03d). `pnpm test:pooler-real`.
+//   medicion    → MANUAL contra Supabase LOCAL (F5-05d): DR, p95 de E-41, R68 y R63. `pnpm test:medicion`; ni `pnpm test` ni el CI.
 //   auth-local  → contra Supabase Auth LOCAL (F4-05a, R49). `pnpm test:auth-local`; en el CI, job `e2e` (F4-05c).
 // Cada proyecto declara su propio include: nada se "descubre" por accidente.
 import { fileURLToPath } from "node:url";
@@ -74,6 +75,19 @@ export default defineConfig({
           fileParallelism: false,
           testTimeout: 30_000,
           hookTimeout: 30_000,
+        },
+      },
+      {
+        // F5-05d: MANUAL, solo contra la base local (la guardia de tests/medicion lo exige). No fija MONEO_INVARIANTE_TX:
+        // R68 la enciende y apaga por su cuenta. Plazos de 1 h: la carga del DR dura decenas de minutos.
+        resolve: { alias },
+        test: {
+          name: "medicion",
+          environment: "node",
+          include: ["tests/medicion/**/*.medicion.ts"],
+          fileParallelism: false,
+          testTimeout: 3_600_000,
+          hookTimeout: 3_600_000,
         },
       },
     ],

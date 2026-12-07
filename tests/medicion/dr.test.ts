@@ -6,7 +6,7 @@
  * texto de `dr.ts` (sin comentarios).
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   aplicarOperacion,
   disponibleDe,
@@ -63,6 +63,11 @@ const cuenta = <T extends OperacionEspacio["tipo"]>(ops: readonly OperacionEspac
 
 const LARGO = 300_000;
 
+// El plan entero contra el dominio tarda unos segundos por semilla: se calcula una vez, aquí, con plazo largo.
+beforeAll(() => {
+  for (const s of SEMILLAS) aplicarTodo(s);
+}, LARGO);
+
 describe("F5-05d [c61] el plan es determinista", () => {
   it("c61 [M4] la misma semilla da la misma huella (dos llamadas independientes) y el mismo plan", () => {
     const a = planDR(1);
@@ -100,7 +105,7 @@ describe("F5-05d [c61] el plan es determinista", () => {
 });
 
 describe.each(SEMILLAS)("F5-05d [c61] volúmenes exactos del plan (semilla %i)", (semilla) => {
-  it("c61 [M6] 8 cuentas abiertas el 2022-12-01, de los dos titulares y la conjunta, y al menos una marcada como tarjeta", () => {
+  it("c61 [M6] 8 cuentas abiertas el 2021-12-01, de los dos titulares y la conjunta, y al menos una marcada como tarjeta", () => {
     const cuentas = cuenta(plan(semilla), "crear_cuenta");
     expect(cuentas).toHaveLength(VOLUMENES_DR.cuentas);
     expect(new Set(cuentas.map((c) => c.openedOn))).toEqual(new Set([APERTURA_DR]));
@@ -234,7 +239,7 @@ describe.each(SEMILLAS)(
       LARGO,
     );
 
-    it("c61 ningún periodo fuera de 2022-12…2026-11 y ninguna fecha posterior a 2026-11-20 (ni anterior a la apertura)", () => {
+    it("c61 ningún periodo fuera de 2021-12…2026-11 y ninguna fecha posterior a 2026-11-20 (ni anterior a la apertura)", () => {
       const desde = `${PRIMER_PERIODO_DR}-01`;
       const hasta = `${ULTIMO_PERIODO_DR}-01`;
       for (const op of plan(semilla)) {
