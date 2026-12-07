@@ -44,3 +44,9 @@ export function exigirInvarianteApagado(
     );
   }
 }
+
+/** C1 (F5-05d): TODA URL de base presente en el entorno tiene que ser local. STUB del commit de pruebas en rojo. */
+export function exigirEntornoLocal(env?: Record<string, string | undefined>): void {
+  void env;
+  throw new Error("exigirEntornoLocal: sin implementar");
+}
