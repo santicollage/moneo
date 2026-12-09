@@ -60,7 +60,9 @@ const mesArb = fc.constantFrom(
 const rangoArb: fc.Arbitrary<RangoEstadisticas> = fc
   .tuple(mesArb, mesArb)
   .map(([a, b]) => (a <= b ? { from: a, to: b } : { from: b, to: a }));
-const opcional = <T>(a: fc.Arbitrary<T>) => fc.option(a, { nil: undefined, freq: 5 });
+/** Un filtro presente una de cada cinco veces: casi todas las consultas conservan datos que comparar. */
+const opcional = <T>(a: fc.Arbitrary<T>) =>
+  fc.oneof({ weight: 4, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary: a });
 const filtrosArb: fc.Arbitrary<FiltrosEstadisticas> = fc
   .record({
     accountId: opcional(fc.constantFrom("a1", "a2", "a3", "zz")),

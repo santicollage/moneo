@@ -82,6 +82,7 @@ import {
   VistaPreviaRepetir,
 } from "../plan";
 import { CrearEspacio, Espacio, EspacioCreado } from "../spaces";
+import { ConsultaStats, Stats } from "../stats";
 
 const ESPACIO_EJEMPLO = "11111111-1111-4111-8111-111111111111";
 const CUENTA_EJEMPLO = "44444444-4444-4444-8444-444444444444";
@@ -773,6 +774,17 @@ export const RUTAS = {
     input: RepetirMes,
     errors: ["invalid_request", "period_out_of_range", "preview_stale", "insufficient_unassigned"],
     output: { 200: MesRepetido },
+  },
+  "E-46": {
+    id: "E-46",
+    method: "GET",
+    path: "/api/v1/spaces/:spaceId/stats",
+    action: "stats.read",
+    access: "member",
+    example: { params: { spaceId: ESPACIO_EJEMPLO }, query: { from: "2026-10", to: "2026-11" } },
+    query: ConsultaStats,
+    errors: ["invalid_request", "period_out_of_range", "range_too_large"],
+    output: { 200: Stats },
   },
 } as const satisfies Record<string, DefinicionRuta>;
 

@@ -72,7 +72,7 @@ export type TotalesDeSaldos = {
   }[];
 };
 
-const porNombre = (a: Miembro, b: Miembro) =>
+export const porNombre = (a: Miembro, b: Miembro) =>
   a.displayName.localeCompare(b.displayName, "es") || a.profileId.localeCompare(b.profileId);
 
 /** E-18. Los totales suman solo las cuentas activas (ni archivadas ni borradas). */
