@@ -211,6 +211,62 @@ describe("F5-05b · toda escritura de la celda de asignación vive en plan.repo.
   });
 });
 
+// ───────────────────────────── F5-06a · R40: una sola definición de «gasto que cuenta» ─────────────────────────────
+
+describe("R40 [F5-06a] · una sola definición de «gasto que cuenta» (tipos, signo, anulados y cuentas no borradas)", () => {
+  const GASTO = "src/server/shared/db/gasto.ts";
+  const STATS_REPO = "src/server/stats/stats.repo.ts";
+  /**
+   * Un archivo que SUMA gastos o reembolsos por su cuenta: tiene un `SUM(` y nombra el tipo `'expense'` o `'refund'`.
+   * `invariante.ts` queda fuera A PROPÓSITO: es el control CT-08 (E − ΣG) y debe seguir siendo una definición independiente,
+   * sin el `EXISTS` de las cuentas, porque verifica justamente lo que el fragmento deja fuera.
+   */
+  const SUMA_GASTOS = /SUM\(/;
+  const NOMBRA_EL_TIPO = /'(expense|refund)'/;
+  const sumaGastos = (c: string) => SUMA_GASTOS.test(c) && NOMBRA_EL_TIPO.test(c);
+  const FUERA = new Set([GASTO, "src/server/shared/db/invariante.ts"]);
+
+  it("el fragmento vive en shared/db/gasto.ts con el tipo, el signo, voided_at IS NULL y el EXISTS de las dos cuentas, sin JOIN", () => {
+    const f = sinComentarios(leer(GASTO));
+    expect(f).toMatch(/'expense'/);
+    expect(f).toMatch(/'refund'/);
+    expect(f).toMatch(/voided_at IS NULL/);
+    expect(f.match(/EXISTS/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(f).toMatch(/deleted_at IS NULL/);
+    expect(f).not.toMatch(/\bJOIN\b/i);
+    expect(f).not.toMatch(/\bIN\s*\(\s*(m\.)?(account_id|counter_account_id)/i);
+  });
+
+  it("ningún otro archivo de src/server suma gastos o reembolsos (salvo el invariante CT-08, independiente a propósito)", () => {
+    const otros = servidor
+      .filter(([a]) => !FUERA.has(a))
+      .filter(([, c]) => sumaGastos(c))
+      .map(([a]) => a);
+    expect(otros).toEqual([]);
+  });
+
+  it("el plan y las estadísticas usan el fragmento y no escriben el tipo ni el signo por su cuenta", () => {
+    for (const a of [PLAN_REPO, STATS_REPO]) {
+      const c = sinComentarios(leer(a));
+      expect(c, a).toMatch(/sqlGastoQueCuenta\(/);
+      expect(c, a).not.toMatch(NOMBRA_EL_TIPO);
+    }
+  });
+
+  it("el detector atrapa una suma de gastos escrita aparte, y no confunde sumas de otros tipos (prueba del propio control)", () => {
+    expect(
+      sumaGastos(
+        "SELECT SUM(CASE WHEN m.kind = 'expense' THEN m.amount_cents END) FROM movement m",
+      ),
+    ).toBe(true);
+    expect(sumaGastos("SELECT SUM(a.amount_cents) FROM movement a WHERE a.kind = 'refund'")).toBe(
+      true,
+    );
+    expect(sumaGastos("SELECT SUM(amount_cents) FROM movement WHERE kind = 'income'")).toBe(false);
+    expect(sumaGastos("WHERE m.kind IN ('expense', 'refund') GROUP BY m.category_id")).toBe(false);
+  });
+});
+
 describe("S8 [c26, c27] SeedKey y la semilla son lo mismo", () => {
   it("las claves de SeedKey y las de la semilla son las mismas, 20 y sin repetidas", () => {
     const claves = (SeedKey as unknown as { options: string[] }).options;
