@@ -174,7 +174,7 @@ async function auditorias(categoryId: string, celdaId: string | null) {
   const ids = celdaId ? [categoryId, celdaId] : [categoryId];
   return p.auditEvent.findMany({
     where: { spaceId: m.X, entityId: { in: ids } },
-    orderBy: { occurredAt: "asc" },
+    orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
     select: { entity: true, action: true, changes: true },
   });
 }
