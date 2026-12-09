@@ -96,6 +96,8 @@ describe("D-a [c18] · una sola definición de D(c, p), ampliada a todas las cat
     cuerpoDe(repo, "sqlDisponible"),
     cuerpoDe(repo, "sqlAsignado"),
     cuerpoDe(repo, "sqlGastoNeto"),
+    // R40 (F5-06a): el tipo, el signo, los anulados y las cuentas no borradas viven en UN fragmento compartido con las estadísticas.
+    sinComentarios(leer("src/server/shared/db/gasto.ts")),
   ].join(" ");
 
   it("el fragmento sqlDisponible (con sus dos sumas) vive en plan.repo.ts, con ::bigint, EXISTS, voided_at IS NULL, period <= y sin JOIN", () => {
