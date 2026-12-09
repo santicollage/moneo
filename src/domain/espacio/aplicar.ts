@@ -352,7 +352,11 @@ function operarCategoria(
   }
   let asignaciones = estado.asignaciones;
   if (archivando) {
-    const decision = decidirArchivoCategoria(disponibleDe(estado, categoria.id));
+    const decision = decidirArchivoCategoria(
+      disponibleDe(estado, categoria.id),
+      0n,
+      MONTO_MAXIMO_CENTS,
+    );
     if (decision.tipo === "negativo") return rechazo(estado, "negative_available");
     if (decision.tipo === "devolver") {
       asignaciones = sumarACelda(

@@ -592,6 +592,16 @@ describe("categorías: archivar y desarchivar (RN-21, UC-18): decidirArchivoCate
     expect(derivados(vuelta).disponibles.c2).toBe(0n);
   });
 
+  it("RN-21 + A-1 [c58-cB]: con D = MAX + 1 y celda(p) = 0, archivar se rechaza con amount_out_of_range y el estado queda idéntico", () => {
+    // D = MAX + 1 con dos reembolsos en c1 (a2 y a3 parten de saldo 0; el segundo suma 1).
+    let e = acepta(inicial(), crear("r1", "refund", { amountCents: MAX, accountId: "a2" }));
+    e = acepta(e, crear("r2", "refund", { amountCents: 1n, accountId: "a3" }));
+    expect(derivados(e).disponibles.c1).toBe(MAX + 1n);
+    expect(e.asignaciones.filter((a) => a.categoryId === "c1")).toEqual([]);
+    rechaza(e, { tipo: "archivar_categoria", categoryId: "c1" }, "amount_out_of_range");
+    expect(e.categorias.find((c) => c.id === "c1")?.archived).toBe(false);
+  });
+
   it("una categoría que no existe → not_found; la celda de asignación ya existente se SUMA (no se duplica)", () => {
     rechaza(inicial(), { tipo: "archivar_categoria", categoryId: "zzz" }, "not_found");
     rechaza(inicial(), { tipo: "desarchivar_categoria", categoryId: "zzz" }, "not_found");

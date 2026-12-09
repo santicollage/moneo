@@ -28,7 +28,7 @@ import type {
   SalidaSubcategoria,
 } from "@/contracts/categories";
 import type { EntradaSoloVersion } from "@/contracts/accounts";
-import { formatCents } from "@/contracts/shared/money";
+import { formatCents, MAX_AMOUNT_CENTS } from "@/contracts/shared/money";
 import { disponibleCategoria, sumarACeldaDeAsignacion } from "../plan/plan.repo";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
@@ -225,6 +225,8 @@ export async function archivarCategoria(
     }
     const decision = decidirArchivoCategoria(
       await disponibleCategoria(tx, spaceId, categoria.id, periodo),
+      0n,
+      MAX_AMOUNT_CENTS,
     );
     if (decision.tipo === "negativo") throw new ErrorApi("negative_available");
     if (decision.tipo === "devolver") {

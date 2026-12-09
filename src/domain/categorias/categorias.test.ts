@@ -4,6 +4,7 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MAX_AMOUNT_CENTS } from "../../contracts/shared/money";
 import {
   claveNombre,
   decidirArchivoCategoria,
@@ -13,6 +14,8 @@ import {
   SEMILLA,
   transicionArchivo,
 } from "./index";
+
+const MAX = MAX_AMOUNT_CENTS as bigint;
 
 describe("M-9 [c1] claveNombre", () => {
   it("recorta y pasa a minúsculas: «  Mercado » → «mercado»; «ÁRBOL Ñandú» → «árbol ñandú»", () => {
@@ -233,10 +236,28 @@ describe("RN-21 / RN-22 · reglas de archivo y edición", () => {
   });
 
   it("RN-21 [c12, c14, c15]: D > 0 devuelve D; D = 0 archiva sin asignación; D < 0 se rechaza", () => {
-    expect(decidirArchivoCategoria(7000n)).toEqual({ tipo: "devolver", centavos: 7000n });
-    expect(decidirArchivoCategoria(1n)).toEqual({ tipo: "devolver", centavos: 1n });
-    expect(decidirArchivoCategoria(0n)).toEqual({ tipo: "sin_asignacion" });
-    expect(decidirArchivoCategoria(-1n)).toEqual({ tipo: "negativo" });
-    expect(decidirArchivoCategoria(-12000n)).toEqual({ tipo: "negativo" });
+    expect(decidirArchivoCategoria(7000n, 0n, MAX)).toEqual({ tipo: "devolver", centavos: 7000n });
+    expect(decidirArchivoCategoria(1n, 0n, MAX)).toEqual({ tipo: "devolver", centavos: 1n });
+    expect(decidirArchivoCategoria(0n, 0n, MAX)).toEqual({ tipo: "sin_asignacion" });
+    expect(decidirArchivoCategoria(-1n, 0n, MAX)).toEqual({ tipo: "negativo" });
+    expect(decidirArchivoCategoria(-12000n, 0n, MAX)).toEqual({ tipo: "negativo" });
+  });
+
+  it("RN-21 + A-1 [c58-cA]: la decisión mira la celda actual: devolver hasta que la celda nueva sea −MAX; más allá, fuera de rango", () => {
+    expect(decidirArchivoCategoria(7000n, 0n, MAX)).toEqual({ tipo: "devolver", centavos: 7000n });
+    expect(decidirArchivoCategoria(MAX, 0n, MAX)).toEqual({ tipo: "devolver", centavos: MAX });
+    expect(decidirArchivoCategoria(MAX + 1n, 1n, MAX)).toEqual({
+      tipo: "devolver",
+      centavos: MAX + 1n,
+    });
+    expect(decidirArchivoCategoria(MAX + 1n, 0n, MAX)).toEqual({ tipo: "fuera_de_rango" });
+    expect(decidirArchivoCategoria(1n, -MAX, MAX)).toEqual({ tipo: "fuera_de_rango" });
+  });
+
+  it("RN-21 [c58-cA]: D = 0 → sin asignación y D < 0 → negativo con cualquier celda (negative_available gana aunque la celda esté en −MAX)", () => {
+    expect(decidirArchivoCategoria(0n, 5n, MAX)).toEqual({ tipo: "sin_asignacion" });
+    expect(decidirArchivoCategoria(0n, -MAX, MAX)).toEqual({ tipo: "sin_asignacion" });
+    expect(decidirArchivoCategoria(-1n, -MAX, MAX)).toEqual({ tipo: "negativo" });
+    expect(decidirArchivoCategoria(-MAX, -MAX, MAX)).toEqual({ tipo: "negativo" });
   });
 });
