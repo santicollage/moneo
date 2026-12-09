@@ -598,7 +598,7 @@ describe("ADR-006 / UC-21 A2 [c6] E-46 · qué no cuenta y qué sí", () => {
     ]);
     sumasCuadran(j);
   });
-  it("ADR-006 [c6]: gasto, ingreso y ajuste de una cuenta BORRADA no cuentan (ni sus pares en otra cuenta viva)", async () => {
+  it("ADR-006 [c6]: una cuenta BORRADA no aporta sus gastos, ingresos ni ajustes; la cuenta viva sí", async () => {
     m = await buildWorld(p);
     const cuenta = await nuevaCuenta("Se borrará", "0.00");
     await nuevo(ingreso("90.00", "2026-10-02", { accountId: cuenta }));
@@ -802,11 +802,9 @@ describe("D2 [c14] E-46 · categorías", () => {
     await nuevo(gasto(gatos, "80.00", "2026-10-13"));
     await nuevo(gasto(mercado, "120.00", "2026-10-14"));
     // Más empates en 80, creadas en orden INVERSO al alfabético: el desempate por name_key no puede salir del id ni de la creación.
-    const extras: [string, string][] = [];
     for (const nombre of ["Zeta", "Beta", "Alfa"]) {
       const id = await nuevaCategoria(nombre, "needs");
       await nuevo(gasto(id, "80.00", "2026-10-15"));
-      extras.push([nombre, "80.00"]);
     }
     const j = await statsOk(OCT);
     expect(j.byCategory.map((c) => [c.name, c.expenses])).toEqual([
@@ -996,6 +994,7 @@ describe("D5 / EN-30 [c16] E-46 · ingresos y descuadre con filtros de categorí
       const j = await statsOk(`${OCT}&${filtro}`);
       expect(j.totals.income, filtro).toBeNull();
       expect(j.totals.discrepancy, filtro).toBeNull();
+      expect(j.totals.expenses, filtro).not.toBeNull();
       expect(j.totals.expenses, filtro).not.toBe("0.00");
     }
   });
