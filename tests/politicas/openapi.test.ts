@@ -92,11 +92,11 @@ describe("OpenAPI generado desde el registro de rutas", () => {
   });
 
   // F5-04c, D-b: los parámetros de consulta viven en el registro (campo `query`) y salen como `in: query`.
-  it("solo E-26 declara `query` en el registro: ninguna otra ruta publica parámetros de consulta", () => {
+  it("solo E-26 y E-46 declaran `query` en el registro: ninguna otra ruta publica parámetros de consulta", () => {
     const conConsulta = (Object.values(RUTAS) as (DefinicionRuta & { query?: unknown })[])
       .filter((d) => d.query !== undefined)
       .map((d) => d.id);
-    expect(conConsulta).toEqual(["E-26"]);
+    expect(conConsulta).toEqual(["E-26", "E-46"]);
     const doc = documentoOpenApi() as unknown as {
       paths: Record<string, Record<string, { parameters?: { name: string; in: string }[] }>>;
     };
@@ -105,6 +105,9 @@ describe("OpenAPI generado desde el registro de rutas", () => {
         (op.parameters ?? []).some((x) => x.in === "query") ? [`${metodo} ${ruta}`] : [],
       ),
     );
-    expect(enConsulta).toEqual(["get /api/v1/spaces/{spaceId}/movements"]);
+    expect(enConsulta.sort()).toEqual([
+      "get /api/v1/spaces/{spaceId}/movements",
+      "get /api/v1/spaces/{spaceId}/stats",
+    ]);
   });
 });

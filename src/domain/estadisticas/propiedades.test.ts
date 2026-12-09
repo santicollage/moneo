@@ -1,0 +1,271 @@
+/**
+ * F5-06a · Propiedades de Estadísticas (UC-21) con fast-check y el generador único (`tests/generadores/operaciones.ts`):
+ * P-11 (c20) y la parte de Estadísticas de P-6, P-7, P-8 y P-10 (c21). Filtros y rangos aleatorios. 200 corridas cada una
+ * (`PROP_NUM_RUNS`); cada propiedad cuenta cuántas veces NO fue vacía y lo exige. El diferencial contra la base es de F5-06b.
+ */
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import {
+  anularEInsertar,
+  concretar,
+  correrSecuencia,
+  estadoInicial,
+  historiaArb,
+  opAbstractaArb,
+  type OpAbstracta,
+} from "../../../tests/generadores/operaciones";
+import { aplicarOperacion, type EstadoEspacio } from "../espacio";
+import {
+  estadisticas,
+  GRUPOS,
+  type CatalogoEstadisticas,
+  type FiltrosEstadisticas,
+  type RangoEstadisticas,
+  type ResultadoEstadisticas,
+} from "./index";
+
+const CORRIDAS = { numRuns: Number(process.env.PROP_NUM_RUNS ?? 200) };
+
+/** Lo que el estado no guarda: el grupo de cada categoría (por posición) y un nombre por persona. */
+function catalogoDe(e: EstadoEspacio): CatalogoEstadisticas {
+  return {
+    categorias: e.categorias.map((c, i) => ({
+      id: c.id,
+      name: c.id,
+      nameKey: c.id,
+      group: GRUPOS[i % GRUPOS.length]!,
+    })),
+    nombres: Object.fromEntries(
+      e.cuentas.flatMap((c) =>
+        c.holder.kind === "member" ? [[c.holder.profileId, `P-${c.holder.profileId}`]] : [],
+      ),
+    ),
+  };
+}
+const calcular = (
+  e: EstadoEspacio,
+  f: FiltrosEstadisticas,
+  r: RangoEstadisticas,
+): ResultadoEstadisticas => estadisticas(e, f, r, catalogoDe(e));
+
+const mesArb = fc.constantFrom(
+  "2026-05",
+  "2026-06",
+  "2026-07",
+  "2026-08",
+  "2026-09",
+  "2026-10",
+  "2026-11",
+);
+const rangoArb: fc.Arbitrary<RangoEstadisticas> = fc
+  .tuple(mesArb, mesArb)
+  .map(([a, b]) => (a <= b ? { from: a, to: b } : { from: b, to: a }));
+const opcional = <T>(a: fc.Arbitrary<T>) => fc.option(a, { nil: undefined, freq: 5 });
+const filtrosArb: fc.Arbitrary<FiltrosEstadisticas> = fc
+  .record({
+    accountId: opcional(fc.constantFrom("a1", "a2", "a3", "zz")),
+    group: opcional(fc.constantFrom(...GRUPOS)),
+    categoryId: opcional(fc.constantFrom("c1", "c2", "c3", "zz")),
+    subcategoryId: opcional(fc.constantFrom("s1", "s2", "s3", "zz")),
+    holder: opcional(fc.constantFrom("shared", "ana", "beto", "zz")),
+    trendCategoryId: opcional(fc.constantFrom("c1", "c2", "c3", "zz")),
+  })
+  .map(
+    (f) =>
+      Object.fromEntries(
+        Object.entries(f).filter(([, v]) => v !== undefined),
+      ) as FiltrosEstadisticas,
+  );
+
+const suma = (xs: readonly { expensesCents: bigint }[]) =>
+  xs.reduce((s, x) => s + x.expensesCents, 0n);
+const historiaFinal = (h: readonly OpAbstracta[]): EstadoEspacio =>
+  correrSecuencia(estadoInicial(), h).final;
+const prefijoArb = fc.array(opAbstractaArb, { maxLength: 10 });
+const prefijoDe = (ops: readonly OpAbstracta[]): EstadoEspacio =>
+  correrSecuencia(estadoInicial(), ops).final;
+
+describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.expenses", () => {
+  it("para cualquier historia, filtros y rango aleatorios", () => {
+    let conDatos = 0;
+    let conTendencia = 0;
+    fc.assert(
+      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
+        const r = calcular(historiaFinal(historia), filtros, rango);
+        const total = r.totals.expensesCents;
+        expect(suma(r.byCategory)).toBe(total);
+        expect(suma(r.byGroup)).toBe(total);
+        expect(suma(r.byHolder)).toBe(total);
+        expect(r.byGroup.map((g) => g.group)).toEqual([...GRUPOS]);
+        if (r.byCategory.length > 0) conDatos += 1;
+        if (r.trend) conTendencia += 1;
+      }),
+      CORRIDAS,
+    );
+    expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 5);
+    expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThan(CORRIDAS.numRuns / 20);
+  });
+
+  it("metamórfica: quitar las transferencias, los saldos iniciales y los ajustes no cambia expenses ni income", () => {
+    let conIngresos = 0;
+    fc.assert(
+      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
+        const e = historiaFinal(historia);
+        const limpio: EstadoEspacio = {
+          ...e,
+          cuentas: e.cuentas.map((c) => ({ ...c, openingBalanceCents: 0n })),
+          movimientos: e.movimientos.filter(
+            (m) =>
+              m.kind !== "transfer" &&
+              m.kind !== "balance_adjustment" &&
+              m.kind !== "closing_adjustment",
+          ),
+        };
+        const con = calcular(e, filtros, rango);
+        const sin = calcular(limpio, filtros, rango);
+        expect(sin.totals.expensesCents).toBe(con.totals.expensesCents);
+        expect(sin.totals.incomeCents).toBe(con.totals.incomeCents);
+        expect(sin.byCategory).toEqual(con.byCategory);
+        if ((con.totals.incomeCents ?? 0n) > 0n) conIngresos += 1;
+      }),
+      CORRIDAS,
+    );
+    expect(conIngresos, "la metamórfica casi nunca vio ingresos").toBeGreaterThan(
+      CORRIDAS.numRuns / 20,
+    );
+  });
+});
+
+const PERIODOS_TODOS: RangoEstadisticas = { from: "2026-05", to: "2026-11" };
+const creacionArb = (tipo: OpAbstracta["tipo"]) =>
+  opAbstractaArb.map((o): OpAbstracta => ({
+    ...o,
+    tipo,
+    mala: false,
+    fecha: { ...o.fecha, modo: "normal" },
+  }));
+
+describe("RN-23 [c21] P-6 · crear y anular un movimiento deja las estadísticas como estaban", () => {
+  it("después de cualquier prefijo, con cualquier filtro y rango", () => {
+    let vistos = 0;
+    fc.assert(
+      fc.property(
+        prefijoArb,
+        creacionArb("gasto"),
+        filtrosArb,
+        rangoArb,
+        (prefijo, creacion, filtros, rango) => {
+          const antes = prefijoDe(prefijo);
+          const c = concretar(antes, creacion);
+          fc.pre(c !== null && c.op.tipo === "crear_movimiento");
+          if (c?.op.tipo !== "crear_movimiento") return;
+          const creada = aplicarOperacion(antes, c.op);
+          fc.pre(creada.ok);
+          const anulada = aplicarOperacion(creada.estado, {
+            tipo: "anular_movimiento",
+            movementId: c.op.id,
+          });
+          expect(anulada.ok).toBe(true);
+          expect(calcular(anulada.estado, filtros, rango)).toEqual(calcular(antes, filtros, rango));
+          // No vacía de verdad: el gasto creado SÍ cuenta mientras no se anula.
+          if (
+            calcular(creada.estado, {}, PERIODOS_TODOS).totals.expensesCents !==
+            calcular(antes, {}, PERIODOS_TODOS).totals.expensesCents
+          )
+            vistos += 1;
+        },
+      ),
+      CORRIDAS,
+    );
+    expect(vistos, "P-6 casi nunca creó un gasto que cuente").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
+    );
+  });
+});
+
+describe("RN-20 [c21] P-7 · editar = anular + crear con el valor nuevo", () => {
+  it("cualquier edición aceptada, con cualquier filtro y rango", () => {
+    let aceptadas = 0;
+    fc.assert(
+      fc.property(
+        prefijoArb,
+        creacionArb("editar"),
+        filtrosArb,
+        rangoArb,
+        (prefijo, o, filtros, rango) => {
+          const antes = prefijoDe(prefijo);
+          const c = concretar(antes, o);
+          fc.pre(c !== null && c.op.tipo === "editar_movimiento");
+          if (c?.op.tipo !== "editar_movimiento") return;
+          const r = aplicarOperacion(antes, c.op);
+          fc.pre(r.ok);
+          expect(calcular(r.estado, filtros, rango)).toEqual(
+            calcular(anularEInsertar(antes, c.op.movementId, c.op.cambios), filtros, rango),
+          );
+          aceptadas += 1;
+        },
+      ),
+      CORRIDAS,
+    );
+    expect(aceptadas, "P-7 casi nunca aceptó una edición").toBeGreaterThan(CORRIDAS.numRuns / 10);
+  });
+});
+
+describe("RN-18 [c21] P-8 y P-10, parte de Estadísticas", () => {
+  it("P-8: agregar una transferencia aceptada no cambia income ni expenses (ni nada por categoría)", () => {
+    let aceptadas = 0;
+    fc.assert(
+      fc.property(
+        prefijoArb,
+        creacionArb("transferencia"),
+        filtrosArb,
+        rangoArb,
+        (prefijo, o, filtros, rango) => {
+          const antes = prefijoDe(prefijo);
+          const c = concretar(antes, o);
+          fc.pre(c !== null);
+          if (c === null) return;
+          const r = aplicarOperacion(antes, c.op);
+          fc.pre(r.ok && r.estado.movimientos.length === antes.movimientos.length + 1);
+          expect(calcular(r.estado, filtros, rango)).toEqual(calcular(antes, filtros, rango));
+          aceptadas += 1;
+        },
+      ),
+      CORRIDAS,
+    );
+    expect(aceptadas, "P-8 casi nunca aceptó una transferencia").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
+    );
+  });
+
+  it("P-10: agregar un ajuste no cambia income ni expenses y mueve discrepancy de su periodo exactamente en su monto con signo", () => {
+    let conCambio = 0;
+    fc.assert(
+      fc.property(prefijoArb, creacionArb("ajustar"), (prefijo, o) => {
+        const antes = prefijoDe(prefijo);
+        const c = concretar(antes, o);
+        fc.pre(c !== null && c.op.tipo === "ajustar_saldo");
+        if (c === null) return;
+        const r = aplicarOperacion(antes, c.op);
+        fc.pre(r.ok && r.estado.movimientos.length === antes.movimientos.length + 1);
+        const nuevo = r.estado.movimientos[r.estado.movimientos.length - 1]!;
+        expect(nuevo.kind).toBe("balance_adjustment");
+        const firmado = nuevo.direction === "outflow" ? -nuevo.amountCents : nuevo.amountCents;
+        const suyo = { from: nuevo.occurredOn.slice(0, 7), to: nuevo.occurredOn.slice(0, 7) };
+        const a = calcular(antes, {}, suyo);
+        const d = calcular(r.estado, {}, suyo);
+        expect(d.totals.discrepancyCents! - a.totals.discrepancyCents!).toBe(firmado);
+        expect(d.totals.incomeCents).toBe(a.totals.incomeCents);
+        expect(d.totals.expensesCents).toBe(a.totals.expensesCents);
+        // En cualquier otro periodo del rango largo, la discrepancia solo cambia si el rango incluye el suyo.
+        const todo = calcular(r.estado, {}, PERIODOS_TODOS).totals.discrepancyCents!;
+        expect(todo - calcular(antes, {}, PERIODOS_TODOS).totals.discrepancyCents!).toBe(firmado);
+        conCambio += 1;
+      }),
+      CORRIDAS,
+    );
+    expect(conCambio, "P-10 casi nunca vio un ajuste que escribe").toBeGreaterThan(
+      CORRIDAS.numRuns / 10,
+    );
+  });
+});
