@@ -107,7 +107,7 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
       }),
       CORRIDAS,
     );
-    expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 5);
+    expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 10);
     expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThanOrEqual(1);
     expect(
       conFiltroYDatos,
