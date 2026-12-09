@@ -29,7 +29,7 @@ import type {
 } from "@/contracts/categories";
 import type { EntradaSoloVersion } from "@/contracts/accounts";
 import { formatCents, MAX_AMOUNT_CENTS } from "@/contracts/shared/money";
-import { disponibleCategoria, sumarACeldaDeAsignacion } from "../plan/plan.repo";
+import { disponibleCategoria, escribirCelda, leerCelda } from "../plan/plan.repo";
 import type { Actor } from "../shared/auth/politica";
 import { withSpaceLock, withSpaceRead, type Tx } from "../shared/db/locks";
 import { ErrorApi } from "../shared/http/errores";
@@ -206,7 +206,8 @@ export async function editarCategoria(
 /**
  * E-35 (RN-21). D(c, actual) se lee DESPUÉS de tomar el bloqueo y de comprobar la versión, con el periodo
  * calculado antes (EN-6): D < 0 → 409 `negative_available`; D = 0 → archiva sin asignación; D > 0 → ese
- * monto vuelve a Por asignar con una asignación NEGATIVA en el periodo actual (EN-8). Ya archivada → 200
+ * monto vuelve a Por asignar con una asignación NEGATIVA en el periodo actual (EN-8) si la celda nueva no baja de −MAX
+ * (si baja: 422 `amount_out_of_range` sin escribir, A-1, misma función pura que el dominio). Ya archivada → 200
  * sin escribir (`returnedToUnassigned` «0.00»).
  */
 export async function archivarCategoria(
@@ -223,19 +224,23 @@ export async function archivarCategoria(
     if (transicionArchivo(categoria.archived, "archivar") === "sin_cambio") {
       return { ...aCategoria(categoria), returnedToUnassigned: formatCents(0n) };
     }
+    const disponible = await disponibleCategoria(tx, spaceId, categoria.id, periodo);
+    const celda = await leerCelda(tx, spaceId, categoria.id, periodo);
     const decision = decidirArchivoCategoria(
-      await disponibleCategoria(tx, spaceId, categoria.id, periodo),
-      0n,
+      disponible,
+      celda?.amountCents ?? 0n,
       MAX_AMOUNT_CENTS,
     );
     if (decision.tipo === "negativo") throw new ErrorApi("negative_available");
+    if (decision.tipo === "fuera_de_rango") throw new ErrorApi("amount_out_of_range");
     if (decision.tipo === "devolver") {
-      await sumarACeldaDeAsignacion(
+      await escribirCelda(
         tx,
         spaceId,
         categoria.id,
         periodo,
-        -decision.centavos,
+        (celda?.amountCents ?? 0n) - decision.centavos,
+        celda,
         actor.profileId,
       );
     }

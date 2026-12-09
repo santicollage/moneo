@@ -5,7 +5,7 @@
  * Los usan `disponibleCategoria` (una categoría: E-35, E-29…) y `leerCifrasDelPlan` (todas las del espacio, o una: E-41 y
  * el `status` de `categoryAfter`). Su gemela pura es `src/domain/plan/` (`disponible`, `planDelPeriodo`). Nadie más escribe
  * estas sumas ni lee `allocation` (lo vigila `tests/politicas/categorias.test.ts`). También vive aquí la ÚNICA lectura y escritura de la
- * celda de asignación (`leerCelda`, `escribirCelda`): las usan E-42, E-43 y el archivo de una categoría.
+ * celda de asignación (`leerCelda`, `escribirCelda`): las usan E-42, E-43, E-45 y el archivo de una categoría (E-35).
  *
  * Firma `(tx, spaceId, …)` sin excepciones. Solo se escriben columnas con permiso de `moneo_app`:
  * INSERT en `allocation`; UPDATE de `amount_cents`, `updated_at`, `updated_by_id` y `version`.
@@ -296,28 +296,4 @@ export async function escribirCelda(
     amount_cents: [celda.amountCents.toString(), nuevo.toString()],
   });
   return celda.version + 1;
-}
-
-/**
- * RN-21 (EN-8): suma `delta` (negativo al archivar) a la celda (categoría, periodo): la lee y la escribe con
- * `escribirCelda` (INSERT si no hay, UPDATE … WHERE version si la hay).
- */
-export async function sumarACeldaDeAsignacion(
-  tx: Tx,
-  spaceId: string,
-  categoryId: string,
-  periodo: string,
-  delta: bigint,
-  actorId: string,
-): Promise<void> {
-  const celda = await leerCelda(tx, spaceId, categoryId, periodo);
-  await escribirCelda(
-    tx,
-    spaceId,
-    categoryId,
-    periodo,
-    (celda?.amountCents ?? 0n) + delta,
-    celda,
-    actorId,
-  );
 }

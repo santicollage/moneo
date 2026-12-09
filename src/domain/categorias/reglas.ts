@@ -40,17 +40,19 @@ export type DecisionArchivo =
   | { readonly tipo: "devolver"; readonly centavos: bigint };
 
 /**
- * RN-21 con D = D(c, periodo actual): D < 0 → no se archiva (`negative_available`); D = 0 → se archiva
- * sin asignación; D > 0 → ese monto vuelve a Por asignar con una asignación NEGATIVA en el periodo actual.
+ * RN-21 con D = D(c, periodo actual) y la celda actual de (c, periodo actual): D < 0 → no se archiva (`negative_available`);
+ * D = 0 → se archiva sin asignación; D > 0 → ese monto vuelve a Por asignar con una asignación NEGATIVA en el periodo actual,
+ * y si la celda nueva (celda − D) quedaría por debajo de −máximo (A-1, CHECK `allocation_amount_bounded`) → `fuera_de_rango`
+ * (422 `amount_out_of_range`, sin escribir). Orden: negativo → sin asignación → fuera de rango → devolver. Una sola función
+ * para el dominio (`aplicar.ts`) y el servicio (E-35).
  */
 export function decidirArchivoCategoria(
   disponibleCents: bigint,
-  _celdaActualCents: bigint,
-  _maximoCents: bigint,
+  celdaActualCents: bigint,
+  maximoCents: bigint,
 ): DecisionArchivo {
-  void _celdaActualCents; // pendiente de implementar (c58)
-  void _maximoCents;
   if (disponibleCents < 0n) return { tipo: "negativo" };
   if (disponibleCents === 0n) return { tipo: "sin_asignacion" };
+  if (celdaActualCents - disponibleCents < -maximoCents) return { tipo: "fuera_de_rango" };
   return { tipo: "devolver", centavos: disponibleCents };
 }
