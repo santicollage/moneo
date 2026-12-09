@@ -2,6 +2,8 @@
  * Repositorio del plan (F5-03, F5-05a, D1, D-a, RN-03, RN-04, RN-21, EN-8, EN-12, ADR-006).
  *
  * Aquí vive, UNA sola vez, la definición de D(c, p) en SQL: los fragmentos `sqlAsignado`, `sqlGastoNeto` y `sqlDisponible`.
+ * Qué es un «gasto que cuenta» (tipos, signo, anulados, cuentas no borradas) NO se escribe aquí: es `shared/db/gasto.ts`, que
+ * comparte con las estadísticas (R40).
  * Los usan `disponibleCategoria` (una categoría: E-35, E-29…) y `leerCifrasDelPlan` (todas las del espacio, o una: E-41 y
  * el `status` de `categoryAfter`). Su gemela pura es `src/domain/plan/` (`disponible`, `planDelPeriodo`). Nadie más escribe
  * estas sumas ni lee `allocation` (lo vigila `tests/politicas/categorias.test.ts`). También vive aquí la ÚNICA lectura y escritura de la
@@ -13,6 +15,7 @@
 import { auditar } from "../shared/db/auditoria";
 import { sqlEntrada } from "../shared/db/entrada";
 import { empty, sql, type Sql } from "../shared/db/fragmentos";
+import { sqlGastoQueCuenta, sqlMontoGasto } from "../shared/db/gasto";
 import type { Tx } from "../shared/db/locks";
 
 /**
@@ -34,18 +37,12 @@ function sqlAsignado(spaceId: string, categoria: Sql, periodo: string, soloPerio
  */
 function sqlGastoNeto(spaceId: string, categoria: Sql, periodo: string, soloMes: boolean): Sql {
   const desde = soloMes ? sql`AND m.occurred_on >= ${periodo}::date` : empty;
-  return sql`(SELECT COALESCE(SUM(CASE WHEN m.kind = 'expense' THEN m.amount_cents ELSE -m.amount_cents END), 0)
+  return sql`(SELECT COALESCE(SUM(${sqlMontoGasto("m")}), 0)
        FROM movement m
       WHERE m.space_id = ${spaceId}::uuid AND m.category_id = ${categoria}
-        AND m.kind IN ('expense', 'refund') AND m.voided_at IS NULL
+        AND ${sqlGastoQueCuenta("m")}
         ${desde}
-        AND m.occurred_on < (${periodo}::date + INTERVAL '1 month')::date
-        AND EXISTS (SELECT 1 FROM account c1
-                     WHERE c1.id = m.account_id AND c1.space_id = m.space_id AND c1.deleted_at IS NULL)
-        AND (m.counter_account_id IS NULL
-             OR EXISTS (SELECT 1 FROM account c2
-                         WHERE c2.id = m.counter_account_id AND c2.space_id = m.space_id
-                           AND c2.deleted_at IS NULL)))`;
+        AND m.occurred_on < (${periodo}::date + INTERVAL '1 month')::date)`;
 }
 
 /** D(c, p) en centavos, como expresión `bigint`: Σ asignaciones con periodo ≤ p − Σ (gastos − reembolsos) hasta el fin de p (RN-04). */
