@@ -39,6 +39,7 @@ type Rutas = {
   movimientos: { POST: Ruta };
   anular: { POST: Ruta };
   categoria: { PATCH: Ruta };
+  categorias: { POST: Ruta };
   archivarCategoria: { POST: Ruta };
   cuentas: { POST: Ruta };
   archivarCuenta: { POST: Ruta };
@@ -62,6 +63,7 @@ beforeAll(async () => {
     movimientos: await import(`${base}/movements/route`),
     anular: await import(`${base}/movements/[movementId]/void/route`),
     categoria: await import(`${base}/categories/[categoryId]/route`),
+    categorias: await import(`${base}/categories/route`),
     archivarCategoria: await import(`${base}/categories/[categoryId]/archive/route`),
     cuentas: await import(`${base}/accounts/route`),
     archivarCuenta: await import(`${base}/accounts/[accountId]/archive/route`),
@@ -260,6 +262,19 @@ async function asignar(categoryId: string, periodo: string, monto: string) {
   );
   expect(res.status).toBe(200);
 }
+/** E-33. */
+async function nuevaCategoria(name: string, group: string): Promise<string> {
+  const res = await llamar(
+    m.ana.sesion,
+    R.categorias.POST,
+    "POST",
+    `${B(m.X)}/categories`,
+    { spaceId: m.X },
+    { name, group },
+  );
+  expect(res.status).toBe(201);
+  return (await cuerpo<{ id: string }>(res)).id;
+}
 /** E-34. */
 const cambiarGrupo = (id: string, group: string, version = 1) =>
   llamar(
@@ -359,6 +374,11 @@ describe("A-7 [c2] E-46 · consulta mal formada → 400 sin leer nada", () => {
       const j = await cuerpo<ProblemaJ>(res);
       expect(j.code, consulta).toBe("invalid_request");
       expect([...new Set(j.errors?.map((e) => e.field))], consulta).toEqual([campo]);
+      // La regla del esquema (`invalid_format`; `invalid_value` para el enum `group`) viene primero.
+      expect(j.errors?.[0], consulta).toEqual({
+        field: campo,
+        rule: campo === "group" ? "invalid_value" : "invalid_format",
+      });
     }
     const rechazados: [string, string][] = [
       ["spaceId=" + m.X, "spaceId"],
@@ -578,9 +598,25 @@ describe("ADR-006 / UC-21 A2 [c6] E-46 · qué no cuenta y qué sí", () => {
     ]);
     sumasCuadran(j);
   });
-  // Pendiente de aclarar (ver «Para el chat»): el caso pide «un gasto de una cuenta borrada (borrado por la API tras dejarla en 0)»,
-  // pero E-24 no borra una cuenta que algún movimiento toca (RN-23), así que ese estado no se arma por la API; la regla del
-  // `EXISTS` de cuentas no borradas la protegen `plan.test.ts` (c13) y el diferencial del plan, que usan el mismo fragmento.
+  it("ADR-006 [c6]: gasto, ingreso y ajuste de una cuenta BORRADA no cuentan (ni sus pares en otra cuenta viva)", async () => {
+    m = await buildWorld(p);
+    const cuenta = await nuevaCuenta("Se borrará", "0.00");
+    await nuevo(ingreso("90.00", "2026-10-02", { accountId: cuenta }));
+    await nuevo(gasto(m.categorias.mercado, "30.00", "2026-10-10", { accountId: cuenta }));
+    await ajustar(cuenta, "70.00", "60.00");
+    await nuevo(gasto(m.categorias.mercado, "5.00", "2026-10-11"));
+    expect(dinero(await statsOk(OCT))).toEqual({
+      income: "90.00",
+      expenses: "35.00",
+      discrepancy: "10.00",
+    });
+    // Estado que la API no produce: E-24 no borra una cuenta que algún movimiento toque (RN-23), así que se marca borrada con el
+    // dueño de la base (moneo_app no puede UPDATE deleted_at por SQL libre). El caso pide «por la API tras dejarla en 0»: ver el reporte.
+    await dueno.query("UPDATE account SET deleted_at = now() WHERE id = $1", [cuenta]);
+    const j = await statsOk(OCT);
+    expect(dinero(j)).toEqual({ income: "0.00", expenses: "5.00", discrepancy: "0.00" });
+    sumasCuadran(j);
+  });
 });
 
 describe("RN-09 [c7] E-46 · reembolso mayor que los gastos", () => {
@@ -608,10 +644,17 @@ describe("Bordes del mes [c8] E-46", () => {
     expect((await statsOk(OCT)).totals.expenses).toBe("10.00");
     expect((await statsOk("from=2026-11&to=2026-11")).totals.expenses).toBe("20.00");
     expect((await statsOk("from=2026-10&to=2026-11")).totals.expenses).toBe("30.00");
-    // También el ingreso y el ajuste siguen la misma frontera.
+    // También el ingreso sigue la misma frontera.
     await nuevo(ingreso("5.00", "2026-10-31"));
     await nuevo(ingreso("7.00", "2026-11-01"));
     expect((await statsOk(OCT)).totals.income).toBe("5.00");
+    expect((await statsOk("from=2026-11&to=2026-11")).totals.income).toBe("7.00");
+    expect((await statsOk("from=2026-10&to=2026-11")).totals.income).toBe("12.00");
+    // El borde de abajo: el 2026-09-30 no entra en octubre y el 2026-10-01 sí.
+    await nuevo(gasto(m.categorias.mercado, "1.00", "2026-09-30"));
+    await nuevo(gasto(m.categorias.mercado, "2.00", "2026-10-01"));
+    expect((await statsOk(OCT)).totals.expenses).toBe("12.00");
+    expect((await statsOk("from=2026-09&to=2026-09")).totals.expenses).toBe("1.00");
   });
 });
 
@@ -758,11 +801,21 @@ describe("D2 [c14] E-46 · categorías", () => {
     await nuevo(gasto(motos, "80.00", "2026-10-12"));
     await nuevo(gasto(gatos, "80.00", "2026-10-13"));
     await nuevo(gasto(mercado, "120.00", "2026-10-14"));
+    // Más empates en 80, creadas en orden INVERSO al alfabético: el desempate por name_key no puede salir del id ni de la creación.
+    const extras: [string, string][] = [];
+    for (const nombre of ["Zeta", "Beta", "Alfa"]) {
+      const id = await nuevaCategoria(nombre, "needs");
+      await nuevo(gasto(id, "80.00", "2026-10-15"));
+      extras.push([nombre, "80.00"]);
+    }
     const j = await statsOk(OCT);
     expect(j.byCategory.map((c) => [c.name, c.expenses])).toEqual([
       ["Mercado", "120.00"],
+      ["Alfa", "80.00"],
+      ["Beta", "80.00"],
       ["Gatos", "80.00"],
       ["Motos", "80.00"],
+      ["Zeta", "80.00"],
       ["Ropa", "0.00"],
     ]);
     expect(j.byCategory.some((c) => c.categoryId === m.categorias.hogar)).toBe(false);
@@ -785,6 +838,8 @@ let a: Armado;
  * julio un gasto de 25 de Mercado en Nequi (para la tendencia).
  */
 async function armarFiltros(): Promise<void> {
+  // El `beforeEach` aún no corrió para el `beforeAll` del describe: se fija el reloj aquí.
+  fijarReloj(() => AHORA_APP);
   m = await buildWorld(p);
   const { mercado, gatos, motos } = m.categorias;
   const { proteina, aseo } = m.subcategorias;
@@ -941,7 +996,7 @@ describe("D5 / EN-30 [c16] E-46 · ingresos y descuadre con filtros de categorí
       const j = await statsOk(`${OCT}&${filtro}`);
       expect(j.totals.income, filtro).toBeNull();
       expect(j.totals.discrepancy, filtro).toBeNull();
-      expect(j.totals.expenses, filtro).not.toBeNull();
+      expect(j.totals.expenses, filtro).not.toBe("0.00");
     }
   });
 
