@@ -598,8 +598,35 @@ describe("categorías: archivar y desarchivar (RN-21, UC-18): decidirArchivoCate
     e = acepta(e, crear("r2", "refund", { amountCents: 1n, accountId: "a3" }));
     expect(derivados(e).disponibles.c1).toBe(MAX + 1n);
     expect(e.asignaciones.filter((a) => a.categoryId === "c1")).toEqual([]);
+    const r = aplicarOperacion(e, { tipo: "archivar_categoria", categoryId: "c1" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo).toBe("amount_out_of_range");
+    // El estado DEVUELTO (no el de entrada): categoría activa y asignaciones sin cambio.
+    expect(r.estado.categorias.find((c) => c.id === "c1")?.archived).toBe(false);
+    expect(r.estado.asignaciones).toEqual(e.asignaciones);
     rechaza(e, { tipo: "archivar_categoria", categoryId: "c1" }, "amount_out_of_range");
-    expect(e.categorias.find((c) => c.id === "c1")?.archived).toBe(false);
+  });
+
+  it("RN-21 + A-1 [c58-cB2]: cuenta la celda del PERIODO ACTUAL: celda(p) = 1 y D = MAX + 1 se archiva con la celda en −MAX; la misma celda en OTRO periodo no cuenta y se rechaza", () => {
+    const conReembolso = acepta(
+      inicial(),
+      crear("r1", "refund", { amountCents: MAX, accountId: "a2" }),
+    );
+    const conCelda = (periodo: string): EstadoEspacio => ({
+      ...conReembolso,
+      asignaciones: [{ categoryId: "c1", periodo, centavos: 1n, version: 1 }],
+    });
+    const enP = conCelda(periodoActual(conReembolso));
+    expect(derivados(enP).disponibles.c1).toBe(MAX + 1n);
+    const r = acepta(enP, { tipo: "archivar_categoria", categoryId: "c1" });
+    expect(
+      r.asignaciones.find((a) => a.categoryId === "c1" && a.periodo === periodoActual(enP))
+        ?.centavos,
+    ).toBe(-MAX);
+    // Celda de octubre en 1: D = MAX + 1 igual, pero la celda de p es 0 → −MAX − 1.
+    const enOctubre = conCelda("2026-10-01");
+    expect(derivados(enOctubre).disponibles.c1).toBe(MAX + 1n);
+    rechaza(enOctubre, { tipo: "archivar_categoria", categoryId: "c1" }, "amount_out_of_range");
   });
 
   it("una categoría que no existe → not_found; la celda de asignación ya existente se SUMA (no se duplica)", () => {
