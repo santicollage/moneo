@@ -48,7 +48,11 @@ describe("UC-18 [c11] sin grupos y rutas del contrato", () => {
     expect(errores("E-32")).toEqual([]);
     expect(errores("E-33")).toEqual(["name_taken"]);
     expect(errores("E-34")).toEqual(["name_taken", "resource_archived", "version_conflict"]);
-    expect(errores("E-35")).toEqual(["negative_available", "version_conflict"]);
+    expect(errores("E-35")).toEqual([
+      "amount_out_of_range",
+      "negative_available",
+      "version_conflict",
+    ]);
     expect(errores("E-36")).toEqual(["version_conflict"]);
     expect(errores("E-37")).toEqual(["name_taken", "resource_archived"]);
     expect(errores("E-38")).toEqual(["name_taken", "resource_archived", "version_conflict"]);

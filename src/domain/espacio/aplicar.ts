@@ -352,19 +352,17 @@ function operarCategoria(
   }
   let asignaciones = estado.asignaciones;
   if (archivando) {
+    const periodo = periodoActual(estado);
+    const celda = asignaciones.find((a) => a.categoryId === categoria.id && a.periodo === periodo);
     const decision = decidirArchivoCategoria(
       disponibleDe(estado, categoria.id),
-      0n,
+      celda?.centavos ?? 0n,
       MONTO_MAXIMO_CENTS,
     );
     if (decision.tipo === "negativo") return rechazo(estado, "negative_available");
+    if (decision.tipo === "fuera_de_rango") return rechazo(estado, "amount_out_of_range");
     if (decision.tipo === "devolver") {
-      asignaciones = sumarACelda(
-        asignaciones,
-        categoria.id,
-        periodoActual(estado),
-        -decision.centavos,
-      );
+      asignaciones = sumarACelda(asignaciones, categoria.id, periodo, -decision.centavos);
     }
   }
   return acepta({

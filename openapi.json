@@ -7447,6 +7447,16 @@
               }
             }
           },
+          "422": {
+            "description": "`amount_out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`",
             "content": {

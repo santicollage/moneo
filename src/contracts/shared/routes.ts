@@ -619,7 +619,7 @@ export const RUTAS = {
       body: { version: 1 },
     },
     input: SoloVersion,
-    errors: ["negative_available", "version_conflict"],
+    errors: ["negative_available", "version_conflict", "amount_out_of_range"],
     output: { 200: CategoriaArchivada },
   },
   "E-36": {
