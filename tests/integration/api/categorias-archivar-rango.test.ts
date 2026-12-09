@@ -178,7 +178,7 @@ async function auditorias(categoryId: string, celdaId: string | null) {
     select: { entity: true, action: true, changes: true },
   });
 }
-/** PA = E − Σ de todas las asignaciones, con E = aperturas + ingresos + reembolsos no son entradas (solo ingresos). */
+/** PA = E − Σ asignaciones (RN-03): E no cambia al archivar, así que PA no cambió si y solo si la suma de las asignaciones es la misma. */
 async function sumaAsignaciones(): Promise<bigint> {
   const [f] = await p.$queryRaw<{ a: bigint }[]>`
     SELECT COALESCE(SUM(amount_cents), 0)::bigint AS a FROM allocation WHERE space_id = ${m.X}::uuid`;
@@ -276,9 +276,12 @@ describe("Fix c58 · E-35 con la celda fuera de ±MAX", () => {
   it("contrato [c58-cI]: E-35 declara amount_out_of_range en RUTAS y en openapi.json", () => {
     expect(RUTAS["E-35"].errors).toContain("amount_out_of_range");
     const doc = JSON.parse(readFileSync("openapi.json", "utf8")) as {
-      paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+      paths: Record<
+        string,
+        Record<string, { responses: Record<string, { description?: string }> }>
+      >;
     };
     const op = doc.paths["/api/v1/spaces/{spaceId}/categories/{categoryId}/archive"]?.post;
-    expect(op?.responses["422"]).toBeDefined();
+    expect(op?.responses["422"]?.description).toContain("amount_out_of_range");
   });
 });
