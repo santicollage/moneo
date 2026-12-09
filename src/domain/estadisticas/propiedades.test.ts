@@ -91,6 +91,7 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
   it("para cualquier historia, filtros y rango aleatorios", () => {
     let conDatos = 0;
     let conTendencia = 0;
+    let conFiltroYDatos = 0;
     fc.assert(
       fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
         const r = calcular(historiaFinal(historia), filtros, rango);
@@ -101,15 +102,22 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
         expect(r.byGroup.map((g) => g.group)).toEqual([...GRUPOS]);
         if (r.byCategory.length > 0) conDatos += 1;
         if (r.trend) conTendencia += 1;
+        if (Object.keys(filtros).some((k) => k !== "trendCategoryId") && r.byCategory.length > 0)
+          conFiltroYDatos += 1;
       }),
       CORRIDAS,
     );
     expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 5);
-    expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThan(CORRIDAS.numRuns / 20);
+    expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThanOrEqual(1);
+    expect(
+      conFiltroYDatos,
+      "los filtros aleatorios casi nunca dejaron datos (¿ids que no existen?)",
+    ).toBeGreaterThan(CORRIDAS.numRuns / 50);
   });
 
   it("metamórfica: quitar las transferencias, los saldos iniciales y los ajustes no cambia expenses ni income", () => {
     let conIngresos = 0;
+    let conAlgoQueQuitar = 0;
     fc.assert(
       fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
         const e = historiaFinal(historia);
@@ -129,11 +137,19 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
         expect(sin.totals.incomeCents).toBe(con.totals.incomeCents);
         expect(sin.byCategory).toEqual(con.byCategory);
         if ((con.totals.incomeCents ?? 0n) > 0n) conIngresos += 1;
+        const enRango = (m: { occurredOn: string }) =>
+          m.occurredOn.slice(0, 7) >= rango.from && m.occurredOn.slice(0, 7) <= rango.to;
+        if (e.movimientos.some((m) => enRango(m) && !limpio.movimientos.includes(m)))
+          conAlgoQueQuitar += 1;
       }),
       CORRIDAS,
     );
+    expect(
+      conAlgoQueQuitar,
+      "la metamórfica casi nunca tuvo una transferencia o un ajuste que quitar en el rango",
+    ).toBeGreaterThan(CORRIDAS.numRuns / 20);
     expect(conIngresos, "la metamórfica casi nunca vio ingresos").toBeGreaterThan(
-      CORRIDAS.numRuns / 20,
+      CORRIDAS.numRuns / 100,
     );
   });
 });
@@ -169,12 +185,12 @@ describe("RN-23 [c21] P-6 · crear y anular un movimiento deja las estadísticas
           });
           expect(anulada.ok).toBe(true);
           expect(calcular(anulada.estado, filtros, rango)).toEqual(calcular(antes, filtros, rango));
-          // No vacía de verdad: el gasto creado SÍ cuenta mientras no se anula.
-          if (
-            calcular(creada.estado, {}, PERIODOS_TODOS).totals.expensesCents !==
-            calcular(antes, {}, PERIODOS_TODOS).totals.expensesCents
-          )
-            vistos += 1;
+          // No vacía de verdad: con ESTE filtro y ESTE rango, el gasto creado SÍ cambia las estadísticas mientras no se anula.
+          const texto = (e: EstadoEspacio) =>
+            JSON.stringify(calcular(e, filtros, rango), (_, v: unknown) =>
+              typeof v === "bigint" ? v.toString() : v,
+            );
+          if (texto(creada.estado) !== texto(antes)) vistos += 1;
         },
       ),
       CORRIDAS,

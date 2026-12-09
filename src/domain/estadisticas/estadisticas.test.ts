@@ -320,6 +320,7 @@ describe("D5 / D6 / D7 [c19] filtros, EN-30 y tendencia", () => {
       0n,
     ]);
     const otra = calcular(gastos, { trendCategoryId: "mercado", categoryId: "gatos" }, rango);
+    expect(otra.trend?.series).toHaveLength(6);
     expect(otra.trend?.series.every((s) => s.expensesCents === 0n)).toBe(true);
     expect(calcular(gastos, { trendCategoryId: "inventada" }, rango).trend?.series).toHaveLength(6);
   });
@@ -339,7 +340,11 @@ describe("D5 / D6 / D7 [c19] filtros, EN-30 y tendencia", () => {
       counterAccountId: "conjunta",
       direction: null,
     });
-    expect(calcular([t], { accountId: "conjunta" }).totals.expensesCents).toBe(0n);
+    expect(calcular([t], { accountId: "conjunta" }).totals).toEqual({
+      incomeCents: 0n,
+      expensesCents: 0n,
+      discrepancyCents: 0n,
+    });
   });
 });
 
