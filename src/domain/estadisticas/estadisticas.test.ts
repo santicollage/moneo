@@ -8,6 +8,7 @@ import {
   armarPorTitular,
   estadisticas,
   periodosDelRango,
+  primerDiaDelMesSiguiente,
   resolverRango,
   type CatalogoEstadisticas,
   type FiltrosEstadisticas,
@@ -375,5 +376,79 @@ describe("D1 [c3] el rango efectivo, los 422 y los periodos (parte pura)", () =>
     ]);
     expect(periodosDelRango({ from: "2026-05", to: "2026-05" })).toEqual(["2026-05"]);
     expect(periodosDelRango({ from: "2024-12", to: "2026-11" })).toHaveLength(24);
+  });
+});
+
+describe("D2 [c19] el orden de las categorías y las defensas de la gemela", () => {
+  it("empate de gasto y de name_key → por id; el nombre y el grupo salen del catálogo, archived del estado", () => {
+    const cat = (id: string) => ({
+      id,
+      name: id.toUpperCase(),
+      nameKey: "igual",
+      group: "wants" as const,
+    });
+    const e = estado([gasto(10, "b"), gasto(10, "a"), gasto(10, "c")], {
+      categorias: [
+        { id: "a", archived: false, subcategorias: [] },
+        { id: "b", archived: true, subcategorias: [] },
+      ],
+    });
+    const r = estadisticas(e, {}, OCT, { ...catalogo, categorias: [cat("a"), cat("b"), cat("c")] });
+    expect(r.byCategory.map((c) => [c.categoryId, c.archived])).toEqual([
+      ["a", false],
+      ["b", true],
+      ["c", false],
+    ]);
+  });
+
+  it("una categoría que el catálogo no conoce es un error de uso; un gasto sin categoría cuenta en el total y en el titular, no en categorías ni grupos", () => {
+    expect(() => calcular([gasto(1, "desconocida")])).toThrow(/catálogo/);
+    const sinCategoria = mov({ kind: "expense", amountCents: pesos(5), categoryId: null });
+    const r = calcular([sinCategoria]);
+    expect(r.totals.expensesCents).toBe(pesos(5));
+    expect(r.byCategory).toEqual([]);
+    expect(r.byGroup.every((g) => g.expensesCents === 0n)).toBe(true);
+  });
+
+  it("un movimiento de una cuenta que no existe, o con una contracuenta borrada o desconocida, no cuenta; un titular sin nombre sale con nombre vacío", () => {
+    const e: Partial<EstadoEspacio> = {
+      cuentas: [cuenta("nequi", ANA), { ...cuenta("vieja", ANA), deleted: true }],
+      miembros: ["ana", "sinnombre"],
+    };
+    const conContra = (contra: string) => gasto(7, "mercado", { counterAccountId: contra });
+    const r = calcular(
+      [
+        gasto(1, "mercado", { accountId: "fantasma" }),
+        conContra("vieja"),
+        conContra("fantasma"),
+        gasto(3, "mercado"),
+      ],
+      {},
+      OCT,
+      e,
+    );
+    expect(r.totals.expensesCents).toBe(pesos(3));
+    expect(
+      r.byHolder.map((h) => (h.holder.kind === "member" ? h.holder.displayName : "shared")),
+    ).toEqual(["", "Ana", "shared"]);
+  });
+
+  it("un movimiento fuera del rango por años distintos y un filtro de grupo sobre un gasto sin categoría no cuentan", () => {
+    const r = calcular(
+      [
+        gasto(9, "mercado", { occurredOn: "2025-10-15" }),
+        mov({ kind: "expense", amountCents: pesos(5), categoryId: null }),
+      ],
+      { group: "needs" },
+    );
+    expect(r.totals.expensesCents).toBe(0n);
+  });
+});
+
+describe("D1 [c3] primerDiaDelMesSiguiente", () => {
+  it("el mes que sigue, con el cambio de año en diciembre", () => {
+    expect(primerDiaDelMesSiguiente("2026-10")).toBe("2026-11-01");
+    expect(primerDiaDelMesSiguiente("2026-12")).toBe("2027-01-01");
+    expect(primerDiaDelMesSiguiente("2026-01")).toBe("2026-02-01");
   });
 });

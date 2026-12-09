@@ -252,7 +252,7 @@ export type SalidaEntryContext = z.output<typeof EntryContext>;
 // ───────────────────────────── E-26: lista ─────────────────────────────
 
 /** Un mes `YYYY-MM` (01–12). */
-const Mes = z
+export const Mes = z
   .string()
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
   // Postgres no tiene año 0 y `to=9999-12` daría `10000-01-01`: un 500 si pasara.

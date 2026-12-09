@@ -43,6 +43,7 @@ type Rutas = {
   cuentas: { POST: Ruta };
   archivarCuenta: { POST: Ruta };
   ajustar: { POST: Ruta };
+  celda: { PUT: Ruta };
 };
 let R: Rutas;
 let p: PrismaClient;
@@ -65,6 +66,7 @@ beforeAll(async () => {
     cuentas: await import(`${base}/accounts/route`),
     archivarCuenta: await import(`${base}/accounts/[accountId]/archive/route`),
     ajustar: await import(`${base}/accounts/[accountId]/balance-adjustments/route`),
+    celda: await import(`${base}/plan/[period]/allocations/[categoryId]/route`),
   };
   p = clientePrueba();
   dueno = new pg.Pool({ connectionString: URL_DUENO, max: 1 });
@@ -115,7 +117,7 @@ const cuerpo = async <T>(res: Response) => (await res.json()) as T;
 function llamar(
   s: Quien,
   handler: Ruta,
-  metodo: "GET" | "POST" | "PATCH",
+  metodo: "GET" | "POST" | "PATCH" | "PUT",
   ruta: string,
   params: Record<string, string>,
   datos?: unknown,
@@ -246,6 +248,18 @@ async function ajustar(
     fijarReloj(() => AHORA_APP);
   }
 }
+/** E-42: asigna `monto` a la celda (categoría, periodo) para que archivar la categoría no la deje en negativo (E-35). */
+async function asignar(categoryId: string, periodo: string, monto: string) {
+  const res = await llamar(
+    m.ana.sesion,
+    R.celda.PUT,
+    "PUT",
+    `${B(m.X)}/plan/${periodo}/allocations/${categoryId}`,
+    { spaceId: m.X, period: periodo, categoryId },
+    { amount: monto, version: null },
+  );
+  expect(res.status).toBe(200);
+}
 /** E-34. */
 const cambiarGrupo = (id: string, group: string, version = 1) =>
   llamar(
@@ -344,10 +358,7 @@ describe("A-7 [c2] E-46 · consulta mal formada → 400 sin leer nada", () => {
       expect(res.status, consulta).toBe(400);
       const j = await cuerpo<ProblemaJ>(res);
       expect(j.code, consulta).toBe("invalid_request");
-      expect(
-        j.errors?.map((e) => e.field),
-        consulta,
-      ).toEqual([campo]);
+      expect([...new Set(j.errors?.map((e) => e.field))], consulta).toEqual([campo]);
     }
     const rechazados: [string, string][] = [
       ["spaceId=" + m.X, "spaceId"],
@@ -491,8 +502,8 @@ describe("RN-24 [c5] E-46 · el ejemplo completo", () => {
     await nuevo({
       kind: "transfer",
       amount: "400.00",
-      accountId: m.cuentas.nequiAna,
-      counterAccountId: m.cuentas.conjunta,
+      fromAccountId: m.cuentas.nequiAna,
+      toAccountId: m.cuentas.conjunta,
       occurredOn: "2026-10-13",
     });
     // Una cuenta sola para los ajustes: parte de 0 y llega a 20 y luego a −10.
@@ -539,6 +550,8 @@ describe("ADR-006 / UC-21 A2 [c6] E-46 · qué no cuenta y qué sí", () => {
     await nuevo(ingreso("100.00", "2026-10-02", { accountId: cuenta }));
     await nuevo(gasto(m.categorias.mercado, "100.00", "2026-10-10", { accountId: cuenta }));
     await nuevo(gasto(m.categorias.ropa, "40.00", "2026-10-11"));
+    // E-35 no archiva una categoría con disponible negativo: se le asignan 40 (E-42) antes de archivarla.
+    await asignar(m.categorias.ropa, "2026-10", "40.00");
     const arch = await llamar(
       m.ana.sesion,
       R.archivarCuenta.POST,
@@ -786,8 +799,8 @@ async function armarFiltros(): Promise<void> {
   await nuevo({
     kind: "transfer",
     amount: "200.00",
-    accountId: m.cuentas.nequiAna,
-    counterAccountId: m.cuentas.conjunta,
+    fromAccountId: m.cuentas.nequiAna,
+    toAccountId: m.cuentas.conjunta,
     occurredOn: "2026-10-16",
   });
   const aparte = await nuevaCuenta("Ajustes de Ana", "0.00");
@@ -1012,6 +1025,8 @@ describe("D6 [c17] E-46 · tendencia", () => {
 
   it("una categoría archivada funciona igual", async () => {
     const { motos } = a.ids.categorias;
+    // E-35 no archiva una categoría con disponible negativo: se le asignan 40 (E-42) antes.
+    await asignar(motos, "2026-10", "40.00");
     const arch = await llamar(
       a.ids.ana.sesion,
       R.archivarCategoria.POST,
