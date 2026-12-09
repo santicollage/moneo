@@ -36,13 +36,20 @@ export function puedeRenombrarSubcategoria(
 export type DecisionArchivo =
   | { readonly tipo: "negativo" }
   | { readonly tipo: "sin_asignacion" }
+  | { readonly tipo: "fuera_de_rango" }
   | { readonly tipo: "devolver"; readonly centavos: bigint };
 
 /**
  * RN-21 con D = D(c, periodo actual): D < 0 → no se archiva (`negative_available`); D = 0 → se archiva
  * sin asignación; D > 0 → ese monto vuelve a Por asignar con una asignación NEGATIVA en el periodo actual.
  */
-export function decidirArchivoCategoria(disponibleCents: bigint): DecisionArchivo {
+export function decidirArchivoCategoria(
+  disponibleCents: bigint,
+  _celdaActualCents: bigint,
+  _maximoCents: bigint,
+): DecisionArchivo {
+  void _celdaActualCents; // pendiente de implementar (c58)
+  void _maximoCents;
   if (disponibleCents < 0n) return { tipo: "negativo" };
   if (disponibleCents === 0n) return { tipo: "sin_asignacion" };
   return { tipo: "devolver", centavos: disponibleCents };

@@ -138,7 +138,11 @@ async function compararPeriodo(ctx: Contexto, estado: EstadoEspacio, mes: string
 type Resumen = { conDatos: boolean; periodos: number };
 
 /** Una historia completa en un espacio nuevo: escribir por los servicios y comparar cada periodo. */
-async function historia(secuencia: readonly OpAbstracta[]): Promise<Resumen> {
+async function historia(
+  secuencia: readonly OpAbstracta[],
+  /** Opcional: deja aquí cómo respondieron el dominio y el servicio a cada operación (motivo, o null si aceptó). */
+  traza?: { tipo: string; dominio: string | null; servicio: string | null }[],
+): Promise<Resumen> {
   const ctx = await sembrar();
   let estado = estadoInicial();
   for (const [i, abstracta] of secuencia.entries()) {
@@ -146,6 +150,11 @@ async function historia(secuencia: readonly OpAbstracta[]): Promise<Resumen> {
     if (!c) continue;
     const dominio = aplicarOperacion(estado, c.op);
     const servicio = await ejecutar(ctx, abstracta.actor, c.op);
+    traza?.push({
+      tipo: c.op.tipo,
+      dominio: dominio.ok ? null : dominio.motivo,
+      servicio: servicio.ok ? null : servicio.motivo,
+    });
     if (servicio.ok !== dominio.ok) {
       throw new Error(
         `ACUERDO roto en la operación ${i} (${c.op.tipo}): dominio ${dominio.ok ? "acepta" : `rechaza (${dominio.motivo})`} ≠ servicio ${servicio.ok ? "acepta" : `rechaza (${servicio.motivo})`}`,
@@ -207,4 +216,29 @@ describe("F5-05c [c58] diferencial aleatorio del plan: E-41 (SQL) = planDelPerio
       `[c58] vacuidad: solo ${conDatos} de ${total} historias tienen asignaciones y gastos en ≥ 2 periodos (PROP_DIF_SEED=${semilla})`,
     ).toBeGreaterThanOrEqual(total);
   }, 600_000);
+});
+
+/**
+ * La historia reducida de PROP_DIF_SEED=1108950168 (el rojo conocido de c58: archivar con la celda del periodo actual sin lugar
+ * para −D, que antes daba un 500 por `allocation_amount_bounded`). Los montos, en centavos como texto (JSON no lleva bigint).
+ */
+const HISTORIA_C58: readonly (Omit<OpAbstracta, "monto"> & { monto: string })[] = JSON.parse(
+  String.raw`[{"tipo":"gasto","actor":0,"a":0,"b":0,"c":0,"d":0,"monto":"1","fecha":{"mes":0,"dia":"primero","modo":"normal","desp":0},"mala":false,"signo":false},{"tipo":"gasto","actor":0,"a":0,"b":0,"c":0,"d":0,"monto":"99","fecha":{"mes":1,"dia":"primero","modo":"normal","desp":0},"mala":false,"signo":false},{"tipo":"fijar_celda","actor":0,"a":0,"b":1,"c":0,"d":1,"monto":"99","fecha":{"mes":0,"dia":"primero","modo":"normal","desp":0},"mala":false,"signo":false},{"tipo":"fijar_celda","actor":0,"a":977,"b":1,"c":0,"d":0,"monto":"1","fecha":{"mes":1,"dia":"primero","modo":"normal","desp":0},"mala":false,"signo":false},{"tipo":"archivar_cuenta","actor":1,"a":971,"b":909,"c":216,"d":256,"monto":"75809266436","fecha":{"mes":1,"dia":"medio","modo":"normal","desp":24},"mala":true,"signo":true},{"tipo":"transferencia","actor":1,"a":797,"b":783,"c":321,"d":996,"monto":"1","fecha":{"mes":1,"dia":"primero","modo":"normal","desp":16},"mala":false,"signo":true},{"tipo":"gasto","actor":1,"a":533,"b":308,"c":670,"d":9,"monto":"43188699","fecha":{"mes":0,"dia":"ultimo","modo":"futura","desp":10},"mala":false,"signo":true},{"tipo":"mover","actor":0,"a":0,"b":572,"c":0,"d":859,"monto":"48076201","fecha":{"mes":5,"dia":"medio","modo":"normal","desp":2},"mala":true,"signo":false},{"tipo":"archivar_cuenta","actor":1,"a":719,"b":971,"c":999,"d":996,"monto":"99999999999","fecha":{"mes":3,"dia":"medio","modo":"normal","desp":15},"mala":false,"signo":false},{"tipo":"reembolso","actor":1,"a":662,"b":467,"c":244,"d":494,"monto":"99999999999","fecha":{"mes":1,"dia":"medio","modo":"normal","desp":2},"mala":false,"signo":true},{"tipo":"archivar_cuenta","actor":1,"a":9,"b":381,"c":903,"d":7,"monto":"3","fecha":{"mes":1,"dia":"primero","modo":"normal","desp":30},"mala":false,"signo":true},{"tipo":"editar","actor":1,"a":5,"b":8,"c":6,"d":599,"monto":"24207","fecha":{"mes":4,"dia":"primero","modo":"normal","desp":39},"mala":false,"signo":false},{"tipo":"ajustar","actor":1,"a":752,"b":991,"c":5,"d":106,"monto":"3","fecha":{"mes":1,"dia":"ultimo","modo":"normal","desp":38},"mala":false,"signo":false},{"tipo":"ingreso","actor":1,"a":248,"b":851,"c":109,"d":974,"monto":"399","fecha":{"mes":5,"dia":"ultimo","modo":"normal","desp":1},"mala":true,"signo":false},{"tipo":"archivar_categoria","actor":0,"a":155,"b":1,"c":796,"d":728,"monto":"98117","fecha":{"mes":2,"dia":"ultimo","modo":"normal","desp":6},"mala":false,"signo":false},{"tipo":"desarchivar_categoria","actor":0,"a":803,"b":403,"c":3,"d":0,"monto":"76222601","fecha":{"mes":2,"dia":"ultimo","modo":"normal","desp":18},"mala":false,"signo":true}]`,
+);
+
+describe("fix c58 [c58-cC] la historia reducida de la semilla 1108950168, como ejemplo fijo", () => {
+  it("RN-21 + A-1 [c58-cC]: el dominio y el servicio rechazan archivar_categoria con amount_out_of_range (sin 500) y el plan de Postgres coincide con el del dominio en cada periodo", async () => {
+    const secuencia = HISTORIA_C58.map((o) => ({ ...o, monto: BigInt(o.monto) })) as OpAbstracta[];
+    const traza: { tipo: string; dominio: string | null; servicio: string | null }[] = [];
+    await historia(secuencia, traza);
+    const archivos = traza.filter((t) => t.tipo === "archivar_categoria");
+    expect(archivos.length).toBeGreaterThan(0);
+    for (const a of archivos) {
+      expect(a).toEqual({
+        tipo: "archivar_categoria",
+        dominio: "amount_out_of_range",
+        servicio: "amount_out_of_range",
+      });
+    }
+  }, 60_000);
 });
