@@ -107,7 +107,13 @@ const consultasArb: fc.Arbitrary<{ consultas: AzarConsulta[]; conTendencia: numb
   conTendencia: fc.nat(2),
 });
 
-type Consulta = { filtros: FiltrosEstadisticas; rango: RangoEstadisticas; etiqueta: string };
+type Consulta = {
+  filtros: FiltrosEstadisticas;
+  rango: RangoEstadisticas;
+  etiqueta: string;
+  /** El azar la marcó «de inventados» (`inventados === 0`). */
+  deInventados?: boolean;
+};
 
 /** El azar → la consulta, con los ids del DOMINIO. Los que existen salen del estado final; los inventados, de `zz<n>`. */
 function armarConsulta(
@@ -133,7 +139,12 @@ function armarConsulta(
           from: MESES_CORTOS[ensanchar ? Math.min(a, mesAncla) : a]!,
           to: MESES_CORTOS[ensanchar ? Math.max(b, mesAncla) : b]!,
         };
-  return { filtros, rango, etiqueta: `consulta ${indice + 1}` };
+  return {
+    filtros,
+    rango,
+    etiqueta: `consulta ${indice + 1}`,
+    deInventados: azar.azar.inventados === 0,
+  };
 }
 
 // ───────────────────────────── el catálogo (S3) y la comparación ─────────────────────────────
@@ -272,7 +283,7 @@ function filtrosReales(ctx: Contexto, f: FiltrosEstadisticas): FiltrosEstadistic
 type Conteo = {
   byCategoryNoVacio: boolean;
   filtroDistintoDeTendencia: boolean;
-  /** Algún id del filtro (cuenta, categoría, subcategoría, titular o tendencia) es inventado (`zz<n>`), no uno de la historia. */
+  /** Consulta «de inventados» con algún id del filtro (cuenta, categoría, subcategoría, titular o tendencia) es inventado (`zz<n>`), no uno de la historia. */
   conInventado: boolean;
 };
 
@@ -320,13 +331,15 @@ async function compararConsulta(
   return {
     byCategoryNoVacio: sql.byCategory.length > 0,
     filtroDistintoDeTendencia: Object.keys(q.filtros).some((k) => k !== "trendCategoryId"),
-    conInventado: [
-      q.filtros.accountId,
-      q.filtros.categoryId,
-      q.filtros.subcategoryId,
-      q.filtros.holder,
-      q.filtros.trendCategoryId,
-    ].some((id) => id?.startsWith("zz") === true),
+    conInventado:
+      q.deInventados === true &&
+      [
+        q.filtros.accountId,
+        q.filtros.categoryId,
+        q.filtros.subcategoryId,
+        q.filtros.holder,
+        q.filtros.trendCategoryId,
+      ].some((id) => id?.startsWith("zz") === true),
   };
 }
 
@@ -424,7 +437,7 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
       suma.conDatos * 2,
       `[c22] vacuidad: solo ${suma.conDatos} de ${suma.consultas} consultas tienen byCategory no vacío (PROP_DIF_SEED=${semilla})`,
     ).toBeGreaterThanOrEqual(suma.consultas);
-    // D7: al menos una consulta de la corrida usó ids inventados (con 25 historias son 75 consultas a 1 de cada 8: la probabilidad de cero es ≈ 0,005 %).
+    // D7: al menos una consulta de la corrida usó ids inventados (con 25 historias son 75 consultas a 1 de cada 8: la probabilidad de cero es ≈ 0,04 %: no toda consulta de inventados lleva un id presente).
     expect(
       suma.conInventado,
       `[c22] ninguna consulta usó ids inventados (PROP_DIF_SEED=${semilla})`,
