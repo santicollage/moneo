@@ -33,6 +33,7 @@ import {
 import { aplicarOperacion, type EstadoEspacio, type OperacionEspacio } from "@/domain/espacio";
 import { formatCents } from "@/contracts/shared/money";
 import type { SalidaStats } from "@/contracts/stats";
+import * as categorias from "@/server/categories/categories.service";
 import { fijarReloj } from "@/server/shared/reloj";
 import { leerEstadisticas } from "@/server/stats/stats.service";
 import {
@@ -436,6 +437,9 @@ describe("F5-06b [c22] ejemplos fijos del diferencial de Estadísticas", () => {
     gasto("m2", "a2", "c2", "s3", 500_000n, "2026-07-01"),
     ingreso("m3", "a2", 2_000_000n, "2026-06-10"),
     ingreso("m4", "a1", 700_000n, "2026-06-15"),
+    // El reembolso resta (RN-09) y un gasto de OTRA cuenta en la misma categoría (para la tendencia con filtro de cuenta).
+    { ...gasto("m5", "a1", "c1", "s1", 200_000n, "2026-06-20"), kind: "refund" },
+    gasto("m8", "a2", "c1", "s1", 100_000n, "2026-06-12"),
   ];
   const CONSULTAS: Consulta[] = [
     {
@@ -452,6 +456,21 @@ describe("F5-06b [c22] ejemplos fijos del diferencial de Estadísticas", () => {
       filtros: {},
       rango: { from: "2025-12", to: "2026-06" },
       etiqueta: "sin filtros: el gasto del 1 de julio queda fuera de junio",
+    },
+    {
+      filtros: {},
+      rango: { from: "2026-07", to: "2026-07" },
+      etiqueta: "límite inferior: el gasto del 30 de junio queda fuera y el del 1 de julio dentro",
+    },
+    {
+      filtros: { group: "wants" },
+      rango: { from: "2026-06", to: "2026-07" },
+      etiqueta: "grupo: c2 es wants, c1 sigue needs",
+    },
+    {
+      filtros: { trendCategoryId: "c1", accountId: "a1" },
+      rango: { from: "2026-06", to: "2026-07" },
+      etiqueta: "tendencia con filtro de cuenta (D6)",
     },
     {
       filtros: { categoryId: "c2", subcategoryId: "s1" },
@@ -475,12 +494,19 @@ describe("F5-06b [c22] ejemplos fijos del diferencial de Estadísticas", () => {
       expect(dominio.ok, `el dominio debe aceptar ${op.tipo}`).toBe(true);
       estado = dominio.estado;
     }
+    // Dos grupos distintos (E-34): c2 pasa a wants; el catálogo de la gemela lo lee de la base.
+    await categorias.editarCategoria(
+      ctx.actores[0],
+      ctx.real.get("c2")!,
+      { group: "wants", version: 1 },
+      deps,
+    );
     const catalogo = await leerCatalogo(ctx);
     const vistos: boolean[] = [];
     for (const q of CONSULTAS) {
       vistos.push((await compararConsulta(ctx, estado, catalogo, q)).byCategoryNoVacio);
     }
     // Las que tienen que dar datos (y las que tienen que dar vacío: D7).
-    expect(vistos).toEqual([true, true, true, false, true]);
+    expect(vistos).toEqual([true, true, true, true, true, true, false, true]);
   }, 60_000);
 });
