@@ -71,10 +71,11 @@ describe("F5-05d · proyectos de Vitest", () => {
 
 describe("F5-05d [C1] todo *.medicion.ts pasa por la guardia antes de conectar", () => {
   const archivos = readdirSync("tests/medicion").filter((f) => f.endsWith(".medicion.ts"));
-  it("hay 4 mediciones", () => {
+  it("hay 5 mediciones (la de E-46, de F5-06b, incluida)", () => {
     expect([...archivos].sort()).toEqual([
       "dr.medicion.ts",
       "e41.medicion.ts",
+      "estadisticas.medicion.ts",
       "r63.medicion.ts",
       "r68.medicion.ts",
     ]);
