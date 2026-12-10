@@ -6,12 +6,12 @@
  * Por qué: con una lista fija (`a1`, `c1`, `ana`, `zz`…) los filtros presentes casi nunca coincidían con los datos de la historia y
  * solo ≈ 18 % de las corridas tenían gastos (F5-06a). Aquí:
  *   - cada filtro está presente con probabilidad 1/3 (`quiere`);
- *   - presente, ≈ 80 % es un id que EXISTE en el estado final y ≈ 20 % uno inventado (`zz<n>`; el diferencial lo traduce con `idReal`);
+ *   - presente, ≈ 80 % es un id que EXISTE en el estado final y, en las consultas «de inventados», el resto uno inventado (`zz<n>`; el diferencial lo traduce con `idReal`);
  *   - los ids que existen salen de un ANCLA (un gasto o reembolso vivo del estado final: su cuenta, su categoría, su subcategoría y el
  *     titular de su cuenta), así la conjunción de varios filtros no queda vacía por puro azar; la subcategoría sale 1 de cada 8 veces
  *     de la lista completa (a veces de otra categoría: D7, resultado vacío);
- *   - los inventados vienen juntos: en 1 de cada 4 consultas, 4 de cada 5 filtros presentes son inventados (1/4 × 4/5 = 20 % por
- *     filtro, pero no se vacían 1 de cada 3 consultas por azar).
+ *   - los inventados vienen juntos: en las consultas «de inventados» (1 de cada N; las propiedades del dominio usan 0, el diferencial 8),
+ *     4 de cada 5 filtros presentes son inventados, para no vaciar por azar consultas que deberían tener datos.
  */
 import fc from "fast-check";
 import type { EstadoEspacio, MovimientoEspacio } from "@/domain/espacio";
@@ -21,7 +21,7 @@ import { GRUPOS, type FiltrosEstadisticas, type GrupoEstadisticas } from "@/doma
 export type AzarFiltro = { quiere: number; existe: number; pick: number };
 export type AzarFiltros = {
   ancla: number;
-  /** 0 → consulta «de inventados» (1 de cada 4). */
+  /** 0 → consulta «de inventados» (1 de cada N, parámetro de `azarFiltrosArb`). */
   inventados: number;
   /** En este orden: cuenta, grupo, categoría, subcategoría, titular, tendencia. */
   filtros: AzarFiltro[];
@@ -32,11 +32,16 @@ const azarFiltroArb: fc.Arbitrary<AzarFiltro> = fc.record({
   existe: fc.nat(4), // 0 → «no hace falta que exista» (1/5)
   pick: fc.nat(1000),
 });
-export const azarFiltrosArb: fc.Arbitrary<AzarFiltros> = fc.record({
-  ancla: fc.nat(1000),
-  inventados: fc.nat(3),
-  filtros: fc.array(azarFiltroArb, { minLength: 6, maxLength: 6 }),
-});
+/**
+ * `unaDeCada`: 1 de cada N consultas es «de inventados» (0 → ninguna: las propiedades del dominio, donde un id inventado deja todo en 0
+ * y la propiedad pasaría sin probar nada; el diferencial usa 8).
+ */
+export const azarFiltrosArb = (unaDeCada: number): fc.Arbitrary<AzarFiltros> =>
+  fc.record({
+    ancla: fc.nat(1000),
+    inventados: unaDeCada <= 0 ? fc.constant(1) : fc.nat(unaDeCada - 1),
+    filtros: fc.array(azarFiltroArb, { minLength: 6, maxLength: 6 }),
+  });
 
 /** El gasto o reembolso vivo (no anulado, con la cuenta sin borrar) que da los ids que existen; `undefined` si no hay ninguno. */
 export function anclaDe(estado: EstadoEspacio, azar: AzarFiltros): MovimientoEspacio | undefined {

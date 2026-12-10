@@ -99,7 +99,7 @@ type AzarConsulta = { desde: number; hasta: number; azar: AzarFiltros };
 const azarConsultaArb: fc.Arbitrary<AzarConsulta> = fc.record({
   desde: fc.nat(11),
   hasta: fc.nat(11),
-  azar: azarFiltrosArb,
+  azar: azarFiltrosArb(4),
 });
 /** Las 3 consultas de una historia y cuál de ellas lleva SIEMPRE la tendencia (las otras, con probabilidad 1/3). */
 const consultasArb: fc.Arbitrary<{ consultas: AzarConsulta[]; conTendencia: number }> = fc.record({
