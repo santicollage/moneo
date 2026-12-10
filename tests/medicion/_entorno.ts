@@ -12,6 +12,9 @@ import { exigirBaseLocal, exigirEntornoLocal, exigirInvarianteApagado } from "./
 /** Donde van las salidas (fuera del repo: `Claude outputs/` está excluido de git). */
 export const DIR_SALIDA = join(process.cwd(), "Claude outputs", "F5-05d", "mediciones");
 
+/** F5-06b: las salidas de la medición de E-46. */
+export const DIR_SALIDA_F506B = join(process.cwd(), "Claude outputs", "F5-06b", "mediciones");
+
 export const SEMILLA_ESPACIO_1 = 1;
 export const SEMILLA_ESPACIO_2 = 2;
 export const nombreDelDR = (semilla: number) => `DR F5-05d · semilla ${semilla}`;
@@ -61,9 +64,14 @@ export async function conectar(url: string): Promise<pg.Client> {
 
 export const memoriaLibreMB = (): number => Math.round(freemem() / 1_048_576);
 
-/** Guarda una salida en `Claude outputs/F5-05d/mediciones/` (los `bigint` salen como texto). */
-export function guardarSalida(nombre: string, contenido: unknown): string {
-  mkdirSync(DIR_SALIDA, { recursive: true });
+/** Guarda una salida (por defecto en `Claude outputs/F5-05d/mediciones/`) (los `bigint` salen como texto). */
+export function guardarSalida(
+  nombre: string,
+  contenido: unknown,
+  /** Otra carpeta de salida (F5-06b: `Claude outputs/F5-06b/mediciones`); por defecto, la de F5-05d. */
+  dir: string = DIR_SALIDA,
+): string {
+  mkdirSync(dir, { recursive: true });
   const texto =
     typeof contenido === "string"
       ? contenido
@@ -72,7 +80,7 @@ export function guardarSalida(nombre: string, contenido: unknown): string {
           (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v),
           2,
         );
-  const ruta = join(DIR_SALIDA, nombre);
+  const ruta = join(dir, nombre);
   writeFileSync(ruta, texto.endsWith("\n") ? texto : `${texto}\n`, "utf8");
   return ruta;
 }
