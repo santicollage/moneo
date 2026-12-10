@@ -15,20 +15,19 @@
  */
 import fc from "fast-check";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { aplicarOperacion, entradaDePlan, type EstadoEspacio } from "@/domain/espacio";
+import { entradaDePlan, type EstadoEspacio } from "@/domain/espacio";
 import { planDelPeriodo, type CategoriaPlan } from "@/domain/plan/plan";
 import { formatCents } from "@/contracts/shared/money";
 import type { SalidaPlan } from "@/contracts/plan";
 import { leerPlan } from "@/server/plan/plan.service";
 import { fijarReloj } from "@/server/shared/reloj";
 import {
-  concretar,
-  estadoInicial,
   historiaArb,
   tieneAsignacionesYGastosEnDosPeriodos,
   type OpAbstracta,
 } from "../../generadores/operaciones";
-import { AHORA_APP, deps, ejecutar, p, sembrar, type Contexto } from "./_servicios";
+import { escribirHistoria } from "./_historia";
+import { AHORA_APP, deps, p, sembrar, type Contexto } from "./_servicios";
 
 const MES_ACTUAL = "2026-11";
 
@@ -143,25 +142,7 @@ async function historia(
   /** Opcional: deja aquí cómo respondieron el dominio y el servicio a cada operación (motivo, o null si aceptó). */
   traza?: { tipo: string; dominio: string | null; servicio: string | null }[],
 ): Promise<Resumen> {
-  const ctx = await sembrar();
-  let estado = estadoInicial();
-  for (const [i, abstracta] of secuencia.entries()) {
-    const c = concretar(estado, abstracta);
-    if (!c) continue;
-    const dominio = aplicarOperacion(estado, c.op);
-    const servicio = await ejecutar(ctx, abstracta.actor, c.op);
-    traza?.push({
-      tipo: c.op.tipo,
-      dominio: dominio.ok ? null : dominio.motivo,
-      servicio: servicio.ok ? null : servicio.motivo,
-    });
-    if (servicio.ok !== dominio.ok) {
-      throw new Error(
-        `ACUERDO roto en la operación ${i} (${c.op.tipo}): dominio ${dominio.ok ? "acepta" : `rechaza (${dominio.motivo})`} ≠ servicio ${servicio.ok ? "acepta" : `rechaza (${servicio.motivo})`}`,
-      );
-    }
-    estado = dominio.estado;
-  }
+  const { ctx, estado } = await escribirHistoria(secuencia, traza);
   const meses = mesesConDatos(estado);
   for (const mes of meses) await compararPeriodo(ctx, estado, mes);
   return { conDatos: tieneAsignacionesYGastosEnDosPeriodos(estado), periodos: meses.length };
