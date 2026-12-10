@@ -17,7 +17,9 @@
  * colación de la base) y, aparte, se exige que el de Postgres venga con `expenses` no creciente.
  *
  * `PROP_DIF_RUNS` (25 por defecto; la nocturna, 250) y `PROP_DIF_SEED`; la semilla se imprime SIEMPRE (con `--reporter=verbose` en
- * las corridas guardadas). NO VACUIDAD: falla si menos de la mitad de las consultas tienen `byCategory` no vacío.
+ * las corridas guardadas). NO VACUIDAD: falla si menos de 0,45 de las consultas tienen `byCategory` no vacío
+ * (tasa medida 64–79 % con 25 historias; las consultas de una misma historia están correlacionadas; el piso detecta un generador vacío,
+ * ≈ 20 %, sin rojos falsos por azar).
  */
 import fc from "fast-check";
 import pg from "pg";
@@ -380,7 +382,7 @@ async function historia(
 }
 
 describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = estadisticas (dominio), por id, con filtros y rangos aleatorios", () => {
-  it("[c22] PROP_DIF_RUNS historias × 3 consultas (24 meses y dos rangos cortos): Postgres y la gemela dan lo mismo campo por campo; y la mitad o más de las consultas tiene byCategory no vacío", async () => {
+  it("[c22] PROP_DIF_RUNS historias × 3 consultas (24 meses y dos rangos cortos): Postgres y la gemela dan lo mismo campo por campo; y al menos el 45 % de las consultas tiene byCategory no vacío", async () => {
     const corridas = Number(process.env.PROP_DIF_RUNS ?? 25);
     const semilla = process.env.PROP_DIF_SEED
       ? Number(process.env.PROP_DIF_SEED)
@@ -432,11 +434,11 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
     }
     expect(r.numRuns).toBe(corridas);
     expect(suma.consultas).toBe(corridas * 3);
-    // No vacuidad: la mitad o más de las consultas devolvió categorías con gasto.
+    // No vacuidad: al menos 0,45 de las consultas devolvió categorías con gasto.
     expect(
-      suma.conDatos * 2,
+      suma.conDatos,
       `[c22] vacuidad: solo ${suma.conDatos} de ${suma.consultas} consultas tienen byCategory no vacío (PROP_DIF_SEED=${semilla})`,
-    ).toBeGreaterThanOrEqual(suma.consultas);
+    ).toBeGreaterThanOrEqual(suma.consultas * 0.45);
     // D7: al menos una consulta de la corrida usó ids inventados (con 25 historias son 75 consultas a 1 de cada 8: la probabilidad de cero es ≈ 0,04 %: no toda consulta de inventados lleva un id presente).
     expect(
       suma.conInventado,
