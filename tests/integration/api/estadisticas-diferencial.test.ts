@@ -24,7 +24,6 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   estadisticas,
-  GRUPOS,
   periodosDelRango,
   type CatalogoEstadisticas,
   type FiltrosEstadisticas,
@@ -36,6 +35,12 @@ import { formatCents } from "@/contracts/shared/money";
 import type { SalidaStats } from "@/contracts/stats";
 import { fijarReloj } from "@/server/shared/reloj";
 import { leerEstadisticas } from "@/server/stats/stats.service";
+import {
+  anclaDe,
+  azarFiltrosArb,
+  filtrosDeAzar,
+  type AzarFiltros,
+} from "../../generadores/filtros-estadisticas";
 import { historiaArb, type OpAbstracta } from "../../generadores/operaciones";
 import { escribirHistoria } from "./_historia";
 import { AHORA_APP, deps, idReal, p, sembrar, type Contexto } from "./_servicios";
@@ -87,28 +92,13 @@ const bigint = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() 
 
 // ───────────────────────────── el azar de una consulta ─────────────────────────────
 
-/** Un filtro: ¿está?, ¿existe?, y cuál de los candidatos. */
-type AzarFiltro = { quiere: number; existe: number; pick: number };
-type AzarConsulta = {
-  desde: number;
-  hasta: number;
-  ancla: number;
-  /** 0 → consulta «de inventados» (1 de cada 4): ahí casi todos los filtros presentes son ids inventados. */
-  inventados: number;
-  filtros: AzarFiltro[];
-};
+/** El azar de una consulta: los filtros (del generador compartido) y los extremos del rango corto (índices de `MESES_CORTOS`). */
+type AzarConsulta = { desde: number; hasta: number; azar: AzarFiltros };
 
-const azarFiltroArb: fc.Arbitrary<AzarFiltro> = fc.record({
-  quiere: fc.nat(2), // 0 → presente (1/3)
-  existe: fc.nat(4), // 0 → inventado (1/5)
-  pick: fc.nat(1000),
-});
 const azarConsultaArb: fc.Arbitrary<AzarConsulta> = fc.record({
   desde: fc.nat(11),
   hasta: fc.nat(11),
-  ancla: fc.nat(1000),
-  inventados: fc.nat(3),
-  filtros: fc.array(azarFiltroArb, { minLength: 6, maxLength: 6 }),
+  azar: azarFiltrosArb,
 });
 /** Las 3 consultas de una historia y cuál de ellas lleva SIEMPRE la tendencia (las otras, con probabilidad 1/3). */
 const consultasArb: fc.Arbitrary<{ consultas: AzarConsulta[]; conTendencia: number }> = fc.record({
@@ -125,68 +115,13 @@ function armarConsulta(
   indice: number,
   conTendencia: number,
 ): Consulta {
-  const cuentas = estado.cuentas.map((c) => c.id);
-  const categorias = estado.categorias.map((c) => c.id);
-  const subcategorias = estado.categorias.flatMap((c) => c.subcategorias.map((s) => s.id));
-  const titulares = ["shared", "ana", "beto"];
-  // El ANCLA: un gasto o reembolso del estado final. Los ids que existen salen de él (cuenta, categoría, subcategoría y titular de
-  // su cuenta), así la conjunción de varios filtros no queda vacía por azar (la vacuidad del primer intento: 20 % de las consultas
-  // con datos). la subcategoría sale 1 de cada 8 veces de la lista completa (la de otra categoría): ahí caen los cruces de D7.
-  const gastos = estado.movimientos.filter(
-    (m) =>
-      !m.voided &&
-      (m.kind === "expense" || m.kind === "refund") &&
-      estado.cuentas.some((c) => c.id === m.accountId && !c.deleted),
-  );
-  const conSub = gastos.filter((m) => m.subcategoryId !== null);
-  const candidatos = conSub.length > 0 ? conSub : gastos;
-  const ancla = candidatos.length === 0 ? undefined : candidatos[azar.ancla % candidatos.length]!;
-  const titularDelAncla = (() => {
-    const h = estado.cuentas.find((c) => c.id === ancla?.accountId)?.holder;
-    return h === undefined ? undefined : h.kind === "shared" ? "shared" : h.profileId;
-  })();
-  // Inventado: en la consulta «de inventados» (1/4) lo son 4 de cada 5 de los filtros presentes; en las otras, ninguno. Cada filtro
-  // presente es inventado el 20 % de las veces (1/4 × 4/5), pero juntos: así no se vacían 1 de cada 3 consultas por azar.
-  const inventado = (f: AzarFiltro) => azar.inventados === 0 && f.existe !== 0;
-  const elegir = (
-    f: AzarFiltro,
-    existentes: readonly string[],
-    delAncla?: string | null,
-    /** Elecciones (de 8) que salen de la lista completa y no del ancla. */
-    cruce = 0,
-  ): string =>
-    inventado(f) || existentes.length === 0
-      ? `zz${f.pick}`
-      : delAncla && f.pick % 8 >= cruce
-        ? delAncla
-        : existentes[f.pick % existentes.length]!;
-  const [fCuenta, fGrupo, fCategoria, fSubcategoria, fTitular, fTendencia] = azar.filtros as [
-    AzarFiltro,
-    AzarFiltro,
-    AzarFiltro,
-    AzarFiltro,
-    AzarFiltro,
-    AzarFiltro,
-  ];
-  const presente = (f: AzarFiltro) => f.quiere === 0;
-  const filtros: Record<string, string> = {};
-  if (presente(fCuenta)) filtros.accountId = elegir(fCuenta, cuentas, ancla?.accountId);
-  // Todas las categorías de la historia son del grupo `needs` (el runner las siembra así): «existe» es ese grupo.
-  if (presente(fGrupo)) {
-    const otros = GRUPOS.filter((g) => g !== "needs");
-    filtros.group = inventado(fGrupo) ? otros[fGrupo.pick % otros.length]! : "needs";
-  }
-  if (presente(fCategoria)) filtros.categoryId = elegir(fCategoria, categorias, ancla?.categoryId);
-  if (presente(fSubcategoria))
-    filtros.subcategoryId = elegir(fSubcategoria, subcategorias, ancla?.subcategoryId, 1);
-  if (presente(fTitular)) filtros.holder = elegir(fTitular, titulares, titularDelAncla);
-  if (presente(fTendencia) || indice === conTendencia) {
-    filtros.trendCategoryId = elegir(fTendencia, categorias);
-  }
-  // Consultas 2 y 3: un rango aleatorio dentro de la ventana. Si hay ancla, se ensancha lo justo para incluir el mes del ancla
-  // (el generador deja los gastos en los últimos meses: sin esto, la mayoría de los rangos cortos caería en meses vacíos).
+  // Todas las categorías de la historia son del grupo `needs` (el runner las siembra así): el grupo que existe es ese.
+  const filtros = filtrosDeAzar(estado, azar.azar, () => "needs", indice === conTendencia);
+  // Consultas 2 y 3: un rango aleatorio dentro de la ventana, ensanchado lo justo para incluir el mes del ancla (el generador deja
+  // los gastos en los últimos meses: sin esto, la mayoría de los rangos cortos caería en meses vacíos).
   const a = Math.min(azar.desde, azar.hasta);
   const b = Math.max(azar.desde, azar.hasta);
+  const ancla = anclaDe(estado, azar.azar);
   const mesAncla =
     ancla === undefined ? -1 : MESES_CORTOS.indexOf(ancla.occurredOn.slice(0, 7) as never);
   const ensanchar = mesAncla >= 0;
@@ -197,7 +132,7 @@ function armarConsulta(
           from: MESES_CORTOS[ensanchar ? Math.min(a, mesAncla) : a]!,
           to: MESES_CORTOS[ensanchar ? Math.max(b, mesAncla) : b]!,
         };
-  return { filtros: filtros as FiltrosEstadisticas, rango, etiqueta: `consulta ${indice + 1}` };
+  return { filtros, rango, etiqueta: `consulta ${indice + 1}` };
 }
 
 // ───────────────────────────── el catálogo (S3) y la comparación ─────────────────────────────
