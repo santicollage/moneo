@@ -1,4 +1,4 @@
-# Corrida nocturna (F4-02, T-1; F5-05c, caso 59): propiedades con 10 veces más corridas y semilla aleatoria.
+# Corrida nocturna (F4-02, T-1; F5-05c, caso 59; F5-06b, caso 22): propiedades con 10 veces más corridas y semilla aleatoria.
 # 07:43 UTC = 02:43 en Bogotá (minuto distinto de :00 a propósito; las horas en punto se retrasan).
 # Mismas reglas WF-01 a WF-04 que ci.yml (tests/politicas/workflows.test.ts).
 #
@@ -6,10 +6,11 @@
 #   propiedades  `pnpm test` con PROP_NUM_RUNS=2000 (×10 de las 200 de cada PR): las propiedades del dominio
 #                (`src/domain/espacio/propiedades.test.ts`), sin base de datos.
 #   postgres17   Postgres 17 armado como el job `postgres17` de ci.yml (migraciones desde cero y `moneo_app` con contraseña
-#                desechable) y, contra él, el diferencial aleatorio del plan con PROP_DIF_RUNS=250 (×10 de las 25 de cada PR) y el
-#                caso 46 por los servicios con PROP_API_RUNS=100 (×10 de las 10).
+#                desechable) y, contra él, el diferencial aleatorio del plan con PROP_DIF_RUNS=250 (×10 de las 25 de cada PR), el
+#                diferencial aleatorio de Estadísticas (E-46 contra su gemela, caso 22) con PROP_DIF_RUNS=250 y el caso 46 por los
+#                servicios con PROP_API_RUNS=100 (×10 de las 10).
 # La semilla de cada una es aleatoria y se imprime en el log (`--reporter=verbose` muestra la consola de las pruebas que pasan).
-# Un fallo la lleva también en su mensaje, y esa semilla pasa a ser un ejemplo fijo (T-11; `PROP_DIF_SEED`, `PROP_API_SEED`).
+# Un fallo la lleva también en su mensaje, y esa semilla pasa a ser un ejemplo fijo (T-11; `PROP_DIF_SEED`, `PROP_API_SEED`; el diferencial de Estadísticas imprime `[c22] PROP_DIF_SEED=…`).
 # A mano: `gh workflow run nightly.yml` (workflow_dispatch).
 name: Nocturna
 
@@ -111,6 +112,11 @@ jobs:
         env:
           PROP_DIF_RUNS: "250"
         run: pnpm test:integration tests/integration/api/plan-diferencial.test.ts --reporter=verbose
+
+      - name: Diferencial de estadísticas x10 (250 historias, semilla aleatoria impresa)
+        env:
+          PROP_DIF_RUNS: "250"
+        run: pnpm test:integration tests/integration/api/estadisticas-diferencial.test.ts --reporter=verbose
 
       - name: Caso 46 por los servicios x10 (100 corridas, semilla aleatoria impresa)
         env:
