@@ -72,10 +72,10 @@ const rangoArb: fc.Arbitrary<RangoEstadisticas> = fc
   .map(([a, b]) => (a <= b ? { from: a, to: b } : { from: b, to: a }));
 /**
  * F5-06b [c20]: los filtros ELIGEN DEL ESTADO de cada historia (`tests/generadores/filtros-estadisticas.ts`): presentes 1/3 de las
- * veces y, presentes, ≈ 80 % ids que existen (los de un gasto vivo de ese estado) y ≈ 20 % inventados. Con la lista fija de F5-06a
+ * veces y, presentes, ids que existen (los de un gasto vivo de ese estado), sin inventados: con uno todo da 0 y la propiedad no probaría nada (D7 lo cubren c22 y F5-06a). Con la lista fija de F5-06a
  * (`a1`, `c1`, `ana`, `zz`…, presentes 1/5) solo ≈ 18 % de las corridas tenían gastos.
  */
-const filtrosArb = azarFiltrosArb;
+const filtrosArb = azarFiltrosArb(0);
 /** Los filtros del azar, contra el estado que la propiedad consulta (el grupo de cada categoría es el de `catalogoDe`). */
 const filtrosDe = (e: EstadoEspacio, azar: AzarFiltros): FiltrosEstadisticas =>
   filtrosDeAzar(
@@ -119,15 +119,15 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
     console.log(
       `[c20] P-11 numRuns=${CORRIDAS.numRuns} byCategory no vacío=${conDatos} (${((100 * conDatos) / CORRIDAS.numRuns).toFixed(1)} %) · filtro distinto de la tendencia y con datos=${conFiltroYDatos} (${((100 * conFiltroYDatos) / CORRIDAS.numRuns).toFixed(1)} %) · con tendencia=${conTendencia}`,
     );
-    // PENDIENTE DE DECISIÓN DEL CHAT (F5-06b, S1): S1 pide ≥ 70 % de corridas con `byCategory` no vacío y un piso de 0,6 × numRuns, pero con
-    // los filtros y el rango anclados salen 55–67 % en 10 semillas (`Claude outputs/F5-06b/corridas/c20-tasas-10-semillas.txt`): el piso de
-    // 0,6 fallaría al azar. Por la regla de S1 no se baja: queda el piso de F5-06a (numRuns / 10 y numRuns / 50) hasta que el chat decida.
-    expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 10);
+    // Pisos: tasa medida con PROP_SEED 1–10 y 200 corridas (`Claude outputs/F5-06b/corridas/c20-tasas-10-semillas-v2.txt`): byCategory no
+    // vacío 71,0–84,0 % (media ≈ 78 %) y «filtro distinto de la tendencia y con datos» 60,0–74,0 % (media ≈ 66 %). Pisos 0,6 y 0,3 × numRuns:
+    // muy por debajo de la peor semilla, así que el azar no los rompe, y lejos de la vacuidad de F5-06a (≈ 18 %).
+    expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThanOrEqual(CORRIDAS.numRuns * 0.6);
     expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThanOrEqual(1);
     expect(
       conFiltroYDatos,
       "los filtros aleatorios casi nunca dejaron datos (¿ids que no existen?)",
-    ).toBeGreaterThan(CORRIDAS.numRuns / 50);
+    ).toBeGreaterThanOrEqual(CORRIDAS.numRuns * 0.3);
   });
 
   it("metamórfica: quitar las transferencias, los saldos iniciales y los ajustes no cambia expenses ni income", () => {
@@ -159,6 +159,9 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
           conAlgoQueQuitar += 1;
       }),
       CORRIDAS,
+    );
+    console.log(
+      `[c20] metamórfica numRuns=${CORRIDAS.numRuns} con algo que quitar=${conAlgoQueQuitar} con ingresos=${conIngresos}`,
     );
     expect(
       conAlgoQueQuitar,
@@ -212,6 +215,7 @@ describe("RN-23 [c21] P-6 · crear y anular un movimiento deja las estadísticas
       ),
       CORRIDAS,
     );
+    console.log(`[c20] P-6 numRuns=${CORRIDAS.numRuns} gasto que cuenta=${vistos}`);
     expect(vistos, "P-6 casi nunca creó un gasto que cuente").toBeGreaterThan(
       CORRIDAS.numRuns / 10,
     );
@@ -243,6 +247,7 @@ describe("RN-20 [c21] P-7 · editar = anular + crear con el valor nuevo", () => 
       ),
       CORRIDAS,
     );
+    console.log(`[c20] P-7 numRuns=${CORRIDAS.numRuns} ediciones aceptadas=${aceptadas}`);
     expect(aceptadas, "P-7 casi nunca aceptó una edición").toBeGreaterThan(CORRIDAS.numRuns / 10);
   });
 });
@@ -270,6 +275,7 @@ describe("RN-18 [c21] P-8 y P-10, parte de Estadísticas", () => {
       ),
       CORRIDAS,
     );
+    console.log(`[c20] P-8 numRuns=${CORRIDAS.numRuns} transferencias aceptadas=${aceptadas}`);
     expect(aceptadas, "P-8 casi nunca aceptó una transferencia").toBeGreaterThan(
       CORRIDAS.numRuns / 10,
     );
@@ -301,6 +307,7 @@ describe("RN-18 [c21] P-8 y P-10, parte de Estadísticas", () => {
       }),
       CORRIDAS,
     );
+    console.log(`[c20] P-10 numRuns=${CORRIDAS.numRuns} ajustes que escriben=${conCambio}`);
     expect(conCambio, "P-10 casi nunca vio un ajuste que escribe").toBeGreaterThan(
       CORRIDAS.numRuns / 10,
     );
