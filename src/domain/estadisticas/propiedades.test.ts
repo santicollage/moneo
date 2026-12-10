@@ -6,6 +6,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  azarFiltrosArb,
+  filtrosDeAzar,
+  rangoConAncla,
+  type AzarFiltros,
+} from "../../../tests/generadores/filtros-estadisticas";
+import {
   anularEInsertar,
   concretar,
   correrSecuencia,
@@ -24,7 +30,11 @@ import {
   type ResultadoEstadisticas,
 } from "./index";
 
-const CORRIDAS = { numRuns: Number(process.env.PROP_NUM_RUNS ?? 200) };
+const CORRIDAS = {
+  numRuns: Number(process.env.PROP_NUM_RUNS ?? 200),
+  // `PROP_SEED` fija la semilla (para medir tasas y reproducir); sin ella, la de fast-check.
+  ...(process.env.PROP_SEED ? { seed: Number(process.env.PROP_SEED) } : {}),
+};
 
 /** Lo que el estado no guarda: el grupo de cada categoría (por posición) y un nombre por persona. */
 function catalogoDe(e: EstadoEspacio): CatalogoEstadisticas {
@@ -60,23 +70,18 @@ const mesArb = fc.constantFrom(
 const rangoArb: fc.Arbitrary<RangoEstadisticas> = fc
   .tuple(mesArb, mesArb)
   .map(([a, b]) => (a <= b ? { from: a, to: b } : { from: b, to: a }));
-/** Un filtro presente una de cada cinco veces: casi todas las consultas conservan datos que comparar. */
-const opcional = <T>(a: fc.Arbitrary<T>) =>
-  fc.oneof({ weight: 4, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary: a });
-const filtrosArb: fc.Arbitrary<FiltrosEstadisticas> = fc
-  .record({
-    accountId: opcional(fc.constantFrom("a1", "a2", "a3", "zz")),
-    group: opcional(fc.constantFrom(...GRUPOS)),
-    categoryId: opcional(fc.constantFrom("c1", "c2", "c3", "zz")),
-    subcategoryId: opcional(fc.constantFrom("s1", "s2", "s3", "zz")),
-    holder: opcional(fc.constantFrom("shared", "ana", "beto", "zz")),
-    trendCategoryId: opcional(fc.constantFrom("c1", "c2", "c3", "zz")),
-  })
-  .map(
-    (f) =>
-      Object.fromEntries(
-        Object.entries(f).filter(([, v]) => v !== undefined),
-      ) as FiltrosEstadisticas,
+/**
+ * F5-06b [c20]: los filtros ELIGEN DEL ESTADO de cada historia (`tests/generadores/filtros-estadisticas.ts`): presentes 1/3 de las
+ * veces y, presentes, ≈ 80 % ids que existen (los de un gasto vivo de ese estado) y ≈ 20 % inventados. Con la lista fija de F5-06a
+ * (`a1`, `c1`, `ana`, `zz`…, presentes 1/5) solo ≈ 18 % de las corridas tenían gastos.
+ */
+const filtrosArb = azarFiltrosArb;
+/** Los filtros del azar, contra el estado que la propiedad consulta (el grupo de cada categoría es el de `catalogoDe`). */
+const filtrosDe = (e: EstadoEspacio, azar: AzarFiltros): FiltrosEstadisticas =>
+  filtrosDeAzar(
+    e,
+    azar,
+    (id) => GRUPOS[e.categorias.findIndex((c) => c.id === id) % GRUPOS.length]!,
   );
 
 const suma = (xs: readonly { expensesCents: bigint }[]) =>
@@ -93,8 +98,11 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
     let conTendencia = 0;
     let conFiltroYDatos = 0;
     fc.assert(
-      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
-        const r = calcular(historiaFinal(historia), filtros, rango);
+      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, azar, rangoAzar) => {
+        const final = historiaFinal(historia);
+        const rango = rangoConAncla(final, azar, rangoAzar);
+        const filtros = filtrosDe(final, azar);
+        const r = calcular(final, filtros, rango);
         const total = r.totals.expensesCents;
         expect(suma(r.byCategory)).toBe(total);
         expect(suma(r.byGroup)).toBe(total);
@@ -107,6 +115,13 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
       }),
       CORRIDAS,
     );
+    // Se imprime SIEMPRE (con `--reporter=verbose` queda guardada): las tasas con las que se midieron los pisos de S1.
+    console.log(
+      `[c20] P-11 numRuns=${CORRIDAS.numRuns} byCategory no vacío=${conDatos} (${((100 * conDatos) / CORRIDAS.numRuns).toFixed(1)} %) · filtro distinto de la tendencia y con datos=${conFiltroYDatos} (${((100 * conFiltroYDatos) / CORRIDAS.numRuns).toFixed(1)} %) · con tendencia=${conTendencia}`,
+    );
+    // PENDIENTE DE DECISIÓN DEL CHAT (F5-06b, S1): S1 pide ≥ 70 % de corridas con `byCategory` no vacío y un piso de 0,6 × numRuns, pero con
+    // los filtros y el rango anclados salen 55–67 % en 10 semillas (`Claude outputs/F5-06b/corridas/c20-tasas-10-semillas.txt`): el piso de
+    // 0,6 fallaría al azar. Por la regla de S1 no se baja: queda el piso de F5-06a (numRuns / 10 y numRuns / 50) hasta que el chat decida.
     expect(conDatos, "P-11 casi nunca vio gastos").toBeGreaterThan(CORRIDAS.numRuns / 10);
     expect(conTendencia, "P-11 casi nunca pidió tendencia").toBeGreaterThanOrEqual(1);
     expect(
@@ -119,8 +134,9 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
     let conIngresos = 0;
     let conAlgoQueQuitar = 0;
     fc.assert(
-      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, filtros, rango) => {
+      fc.property(historiaArb(), filtrosArb, rangoArb, (historia, azar, rango) => {
         const e = historiaFinal(historia);
+        const filtros = filtrosDe(e, azar);
         const limpio: EstadoEspacio = {
           ...e,
           cuentas: e.cuentas.map((c) => ({ ...c, openingBalanceCents: 0n })),
@@ -172,13 +188,14 @@ describe("RN-23 [c21] P-6 · crear y anular un movimiento deja las estadísticas
         creacionArb("gasto"),
         filtrosArb,
         rangoArb,
-        (prefijo, creacion, filtros, rango) => {
+        (prefijo, creacion, azar, rango) => {
           const antes = prefijoDe(prefijo);
           const c = concretar(antes, creacion);
           fc.pre(c !== null && c.op.tipo === "crear_movimiento");
           if (c?.op.tipo !== "crear_movimiento") return;
           const creada = aplicarOperacion(antes, c.op);
           fc.pre(creada.ok);
+          const filtros = filtrosDe(creada.estado, azar);
           const anulada = aplicarOperacion(creada.estado, {
             tipo: "anular_movimiento",
             movementId: c.op.id,
@@ -210,13 +227,14 @@ describe("RN-20 [c21] P-7 · editar = anular + crear con el valor nuevo", () => 
         creacionArb("editar"),
         filtrosArb,
         rangoArb,
-        (prefijo, o, filtros, rango) => {
+        (prefijo, o, azar, rango) => {
           const antes = prefijoDe(prefijo);
           const c = concretar(antes, o);
           fc.pre(c !== null && c.op.tipo === "editar_movimiento");
           if (c?.op.tipo !== "editar_movimiento") return;
           const r = aplicarOperacion(antes, c.op);
           fc.pre(r.ok);
+          const filtros = filtrosDe(r.estado, azar);
           expect(calcular(r.estado, filtros, rango)).toEqual(
             calcular(anularEInsertar(antes, c.op.movementId, c.op.cambios), filtros, rango),
           );
@@ -238,13 +256,14 @@ describe("RN-18 [c21] P-8 y P-10, parte de Estadísticas", () => {
         creacionArb("transferencia"),
         filtrosArb,
         rangoArb,
-        (prefijo, o, filtros, rango) => {
+        (prefijo, o, azar, rango) => {
           const antes = prefijoDe(prefijo);
           const c = concretar(antes, o);
           fc.pre(c !== null);
           if (c === null) return;
           const r = aplicarOperacion(antes, c.op);
           fc.pre(r.ok && r.estado.movimientos.length === antes.movimientos.length + 1);
+          const filtros = filtrosDe(r.estado, azar);
           expect(calcular(r.estado, filtros, rango)).toEqual(calcular(antes, filtros, rango));
           aceptadas += 1;
         },
