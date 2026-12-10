@@ -30,7 +30,7 @@ import {
   type RangoEstadisticas,
   type ResultadoEstadisticas,
 } from "@/domain/estadisticas";
-import type { EstadoEspacio } from "@/domain/espacio";
+import { aplicarOperacion, type EstadoEspacio, type OperacionEspacio } from "@/domain/espacio";
 import { formatCents } from "@/contracts/shared/money";
 import type { SalidaStats } from "@/contracts/stats";
 import { fijarReloj } from "@/server/shared/reloj";
@@ -41,9 +41,9 @@ import {
   filtrosDeAzar,
   type AzarFiltros,
 } from "../../generadores/filtros-estadisticas";
-import { historiaArb, type OpAbstracta } from "../../generadores/operaciones";
+import { estadoInicial, historiaArb, type OpAbstracta } from "../../generadores/operaciones";
 import { escribirHistoria } from "./_historia";
-import { AHORA_APP, deps, idReal, p, sembrar, type Contexto } from "./_servicios";
+import { AHORA_APP, deps, ejecutar, idReal, p, sembrar, type Contexto } from "./_servicios";
 
 const URL_DUENO = process.env.TEST_OWNER_DATABASE_URL;
 if (!URL_DUENO) throw new Error("Falta TEST_OWNER_DATABASE_URL (README, «Pruebas de la base»).");
@@ -392,4 +392,95 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
       `[c22] vacuidad: solo ${suma.conDatos} de ${suma.consultas} consultas tienen byCategory no vacío (PROP_DIF_SEED=${semilla})`,
     ).toBeGreaterThanOrEqual(suma.consultas);
   }, 600_000);
+});
+
+/**
+ * Ejemplos FIJOS (deterministas) de lo que el azar solo toca a veces: un ingreso en otra cuenta con filtro de cuenta o de titular (D5),
+ * un gasto el primer día del mes SIGUIENTE al fin del rango (el `to` es inclusivo: D1) y una subcategoría de otra categoría (D7: vacío).
+ * Se escriben por los servicios y la gemela decide con la misma historia, como en las historias aleatorias.
+ */
+describe("F5-06b [c22] ejemplos fijos del diferencial de Estadísticas", () => {
+  const gasto = (
+    id: string,
+    cuenta: string,
+    cat: string,
+    sub: string,
+    centavos: bigint,
+    dia: string,
+  ) =>
+    ({
+      tipo: "crear_movimiento",
+      id,
+      kind: "expense",
+      amountCents: centavos,
+      accountId: cuenta,
+      counterAccountId: null,
+      categoryId: cat,
+      subcategoryId: sub,
+      occurredOn: dia,
+    }) satisfies OperacionEspacio;
+  const ingreso = (id: string, cuenta: string, centavos: bigint, dia: string) =>
+    ({
+      tipo: "crear_movimiento",
+      id,
+      kind: "income",
+      amountCents: centavos,
+      accountId: cuenta,
+      counterAccountId: null,
+      categoryId: null,
+      subcategoryId: null,
+      occurredOn: dia,
+    }) satisfies OperacionEspacio;
+  const OPS: OperacionEspacio[] = [
+    gasto("m1", "a1", "c1", "s1", 1_000_000n, "2026-06-30"),
+    gasto("m2", "a2", "c2", "s3", 500_000n, "2026-07-01"),
+    ingreso("m3", "a2", 2_000_000n, "2026-06-10"),
+    ingreso("m4", "a1", 700_000n, "2026-06-15"),
+  ];
+  const CONSULTAS: Consulta[] = [
+    {
+      filtros: { accountId: "a1" },
+      rango: { from: "2026-06", to: "2026-06" },
+      etiqueta: "cuenta a1: el ingreso de a2 no cuenta",
+    },
+    {
+      filtros: { holder: "ana" },
+      rango: { from: "2026-06", to: "2026-06" },
+      etiqueta: "titular ana: el ingreso de beto no cuenta",
+    },
+    {
+      filtros: {},
+      rango: { from: "2025-12", to: "2026-06" },
+      etiqueta: "sin filtros: el gasto del 1 de julio queda fuera de junio",
+    },
+    {
+      filtros: { categoryId: "c2", subcategoryId: "s1" },
+      rango: { from: "2026-06", to: "2026-07" },
+      etiqueta: "D7: la subcategoría s1 no es de c2",
+    },
+    {
+      filtros: { trendCategoryId: "c2" },
+      rango: { from: "2026-06", to: "2026-07" },
+      etiqueta: "tendencia con el gasto del 1 de julio",
+    },
+  ];
+
+  it("[c22] D1, D5 y D7: Postgres y la gemela coinciden en cada consulta, y los ejemplos no son vacíos", async () => {
+    const ctx = await sembrar();
+    let estado = estadoInicial();
+    for (const op of OPS) {
+      const dominio = aplicarOperacion(estado, op);
+      const servicio = await ejecutar(ctx, 0, op);
+      expect(servicio, `el servicio debe aceptar ${op.tipo}`).toEqual({ ok: true });
+      expect(dominio.ok, `el dominio debe aceptar ${op.tipo}`).toBe(true);
+      estado = dominio.estado;
+    }
+    const catalogo = await leerCatalogo(ctx);
+    const vistos: boolean[] = [];
+    for (const q of CONSULTAS) {
+      vistos.push((await compararConsulta(ctx, estado, catalogo, q)).byCategoryNoVacio);
+    }
+    // Las que tienen que dar datos (y las que tienen que dar vacío: D7).
+    expect(vistos).toEqual([true, true, true, false, true]);
+  }, 60_000);
 });
