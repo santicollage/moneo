@@ -99,7 +99,7 @@ type AzarConsulta = { desde: number; hasta: number; azar: AzarFiltros };
 const azarConsultaArb: fc.Arbitrary<AzarConsulta> = fc.record({
   desde: fc.nat(11),
   hasta: fc.nat(11),
-  azar: azarFiltrosArb(4),
+  azar: azarFiltrosArb(8),
 });
 /** Las 3 consultas de una historia y cuál de ellas lleva SIEMPRE la tendencia (las otras, con probabilidad 1/3). */
 const consultasArb: fc.Arbitrary<{ consultas: AzarConsulta[]; conTendencia: number }> = fc.record({
@@ -269,7 +269,12 @@ function filtrosReales(ctx: Contexto, f: FiltrosEstadisticas): FiltrosEstadistic
   };
 }
 
-type Conteo = { byCategoryNoVacio: boolean; filtroDistintoDeTendencia: boolean };
+type Conteo = {
+  byCategoryNoVacio: boolean;
+  filtroDistintoDeTendencia: boolean;
+  /** Algún id del filtro (cuenta, categoría, subcategoría, titular o tendencia) es inventado (`zz<n>`), no uno de la historia. */
+  conInventado: boolean;
+};
 
 /** E-46 contra la gemela en UNA consulta. Lanza con las dos salidas completas y la consulta si algo no cuadra. */
 async function compararConsulta(
@@ -315,10 +320,23 @@ async function compararConsulta(
   return {
     byCategoryNoVacio: sql.byCategory.length > 0,
     filtroDistintoDeTendencia: Object.keys(q.filtros).some((k) => k !== "trendCategoryId"),
+    conInventado: [
+      q.filtros.accountId,
+      q.filtros.categoryId,
+      q.filtros.subcategoryId,
+      q.filtros.holder,
+      q.filtros.trendCategoryId,
+    ].some((id) => id?.startsWith("zz") === true),
   };
 }
 
-type Resumen = { consultas: number; conDatos: number; conFiltro: number; conFiltroYDatos: number };
+type Resumen = {
+  consultas: number;
+  conDatos: number;
+  conFiltro: number;
+  conFiltroYDatos: number;
+  conInventado: number;
+};
 
 /** Una historia completa en un espacio nuevo: escribir por los servicios y comparar las 3 consultas. */
 async function historia(
@@ -327,12 +345,19 @@ async function historia(
 ): Promise<Resumen> {
   const { ctx, estado } = await escribirHistoria(secuencia);
   const catalogo = await leerCatalogo(ctx);
-  const r: Resumen = { consultas: 0, conDatos: 0, conFiltro: 0, conFiltroYDatos: 0 };
+  const r: Resumen = {
+    consultas: 0,
+    conDatos: 0,
+    conFiltro: 0,
+    conFiltroYDatos: 0,
+    conInventado: 0,
+  };
   for (const [i, a] of azar.consultas.entries()) {
     const q = armarConsulta(estado, a, i, azar.conTendencia);
     const c = await compararConsulta(ctx, estado, catalogo, q);
     r.consultas += 1;
     if (c.byCategoryNoVacio) r.conDatos += 1;
+    if (c.conInventado) r.conInventado += 1;
     if (c.filtroDistintoDeTendencia) {
       r.conFiltro += 1;
       if (c.byCategoryNoVacio) r.conFiltroYDatos += 1;
@@ -350,7 +375,13 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
     // Esta línea queda guardada en las salidas de `corridas/`.
     // Con el reporter por defecto de Vitest un test que pasa no muestra su consola: las corridas guardadas y la nocturna usan `--reporter=verbose`.
     console.log(`[c22] PROP_DIF_SEED=${semilla} PROP_DIF_RUNS=${corridas}`);
-    const suma: Resumen = { consultas: 0, conDatos: 0, conFiltro: 0, conFiltroYDatos: 0 };
+    const suma: Resumen = {
+      consultas: 0,
+      conDatos: 0,
+      conFiltro: 0,
+      conFiltroYDatos: 0,
+      conInventado: 0,
+    };
     let total = 0;
     let primerFallo: number | null = null;
     let ultimoError = "";
@@ -365,6 +396,7 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
         suma.conDatos += r.conDatos;
         suma.conFiltro += r.conFiltro;
         suma.conFiltroYDatos += r.conFiltroYDatos;
+        suma.conInventado += r.conInventado;
       } catch (e) {
         primerFallo ??= performance.now();
         ultimoError = e instanceof Error ? e.message : String(e);
@@ -374,7 +406,7 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
     const r = await fc.check(propiedad, { numRuns: corridas, seed: semilla });
     const pct = (a: number, b: number) => (b === 0 ? "n/a" : `${((100 * a) / b).toFixed(1)} %`);
     console.log(
-      `[c22] tiempo=${Math.round(performance.now() - inicio)} ms · historias=${total} · consultas=${suma.consultas} · con byCategory no vacío=${suma.conDatos} (${pct(suma.conDatos, suma.consultas)}) · con algún filtro distinto de la tendencia=${suma.conFiltro} y con datos=${suma.conFiltroYDatos} (${pct(suma.conFiltroYDatos, suma.conFiltro)})`,
+      `[c22] tiempo=${Math.round(performance.now() - inicio)} ms · historias=${total} · consultas=${suma.consultas} · con byCategory no vacío=${suma.conDatos} (${pct(suma.conDatos, suma.consultas)}) · con algún filtro distinto de la tendencia=${suma.conFiltro} y con datos=${suma.conFiltroYDatos} (${pct(suma.conFiltroYDatos, suma.conFiltro)}) · con ids inventados=${suma.conInventado}`,
     );
     if (r.failed) {
       const mensaje = [
@@ -392,6 +424,11 @@ describe("F5-06b [c22] diferencial aleatorio de Estadísticas: E-46 (SQL) = esta
       suma.conDatos * 2,
       `[c22] vacuidad: solo ${suma.conDatos} de ${suma.consultas} consultas tienen byCategory no vacío (PROP_DIF_SEED=${semilla})`,
     ).toBeGreaterThanOrEqual(suma.consultas);
+    // D7: al menos una consulta de la corrida usó ids inventados (con 25 historias son 75 consultas a 1 de cada 8: la probabilidad de cero es ≈ 0,005 %).
+    expect(
+      suma.conInventado,
+      `[c22] ninguna consulta usó ids inventados (PROP_DIF_SEED=${semilla})`,
+    ).toBeGreaterThanOrEqual(1);
   }, 600_000);
 });
 
