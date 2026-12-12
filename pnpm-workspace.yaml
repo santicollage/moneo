@@ -25,5 +25,5 @@ auditConfig:
     # que Prisma fija en effect 3.20.0. Moneo no importa effect y el cliente generado ni @prisma/client
     # lo importan en runtime; la única entrada que procesa es prisma.config.ts, del propio repo.
     # Quitar cuando @prisma/config traiga effect >= 3.22.1, o si Moneo importa effect, o si el
-    # runtime del cliente lo usa. Revisar el 2026-12-07.
+    # runtime del cliente lo usa. Revisar el 2027-01-11.
     - GHSA-7589-6fvf-x4pw
