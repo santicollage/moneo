@@ -229,7 +229,7 @@ describe("c5 [§5.4 punto 5] E-16 no distingue un token inventado, revocado o al
     expect(tokenY).not.toBeNull();
     expect(tokenYAnterior, "el mundo no trae el token revocado de Y").not.toBeNull();
     const alterado = `${tokenY![0] === "A" ? "B" : "A"}${tokenY!.slice(1)}`;
-    expect(alterado).not.toBe(tokenY);
+    expect(alterado === tokenY, "el token alterado es igual al original").toBe(false);
     const pr = mundo.sesiones.Pr!;
     const pedir = (token: string) =>
       cliente.llamar("/api/v1/invitations/preview", {

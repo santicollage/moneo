@@ -113,6 +113,7 @@ const cuerpoGasto = (extra: Record<string, unknown>) => {
     ...ejemplo,
     accountId: mundo.X.accountId,
     categoryId: mundo.X.categoryId,
+    subcategoryId: mundo.X.subcategoryId,
     occurredOn: mundo.hoy,
     ...extra,
   };
@@ -211,9 +212,31 @@ describe("c8 [filtros con ids ajenos] E-26 y E-46 de X", () => {
       ["holder", mundo.perfiles.Ot!],
     ];
     const fallos = new Recolector();
+    // Control no vacío: el mes del gasto de X. Sin filtro, E-46 de ese mes tiene que mostrar el gasto (si no, «0.00» no probaría nada).
+    const gasto = (
+      (await cliente.llamar(`${base()}/movements`, { sesion: pr, etiqueta: "E-26" })).json() as {
+        items: Array<{ occurredOn: string }>;
+      }
+    ).items[0];
+    expect(gasto, "X no tiene gasto").toBeDefined();
+    const mes = gasto!.occurredOn.slice(0, 7);
+    const sinFiltro = await cliente.llamar(`${base()}/stats`, {
+      sesion: pr,
+      query: { from: mes, to: mes },
+      etiqueta: "E-46 (control)",
+    });
+    const control = sinFiltro.json() as { totals?: { expenses?: unknown } };
+    expect(
+      sinFiltro.status === 200 && control?.totals?.expenses !== "0.00",
+      `E-46 de X sin filtro no muestra el gasto: ${describir(sinFiltro)}`,
+    ).toBe(true);
     for (const [campo, valorY] of filtros) {
       const pedir = (ruta: string, etiqueta: string, valor: string) =>
-        cliente.llamar(`${base()}/${ruta}`, { sesion: pr, query: { [campo]: valor }, etiqueta });
+        cliente.llamar(`${base()}/${ruta}`, {
+          sesion: pr,
+          query: { from: mes, to: mes, [campo]: valor },
+          etiqueta,
+        });
       for (const [ruta, etiqueta] of [
         ["movements", "E-26"],
         ["stats", "E-46"],
@@ -288,6 +311,10 @@ describe("c9 [cursor ajeno] E-26 de X con un cursor armado con el gasto de Y", (
     }
     expect(res.status, `E-26 con el cursor de Y: ${describir(res)}`).toBe(200);
     const items = (res.json() as { items: Array<{ id: string }> }).items;
+    expect(
+      items.length,
+      "E-26 con el cursor de Y no trajo filas de X: la prueba sería vacía",
+    ).toBeGreaterThan(0);
     const deY = items.filter((i) => idsY.has(i.id)).length;
     const ajenas = items.filter((i) => !idsX.has(i.id)).length;
     expect(deY, "E-26 de X con el cursor de Y trajo filas de Y").toBe(0);
