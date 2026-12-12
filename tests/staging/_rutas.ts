@@ -10,7 +10,7 @@
 import { CABECERA_IDEMPOTENCIA } from "../../src/contracts/movements";
 import type { DefinicionRuta } from "../../src/contracts/shared/routes";
 import { expandir } from "./_cliente";
-import type { IdsEspacio } from "./_mundo";
+import type { EstadoRecursosY, IdsEspacio } from "./_mundo";
 
 export const MARCA = { __matriz: 1 } as const;
 
@@ -53,4 +53,35 @@ export function parametrosDeRecurso(def: DefinicionRuta): string[] {
   return [...def.path.matchAll(/:(\w+)/g)]
     .map((m) => m[1] ?? "")
     .filter((p) => p !== "" && p !== "spaceId" && p !== "period");
+}
+
+/**
+ * El cuerpo VÁLIDO de una escritura sobre un recurso de Y (caso 6): sale del `example` de `RUTAS[id]`, con la `version` o el saldo
+ * REALES del recurso de Y (los leyó Ot antes de empezar). Así, si la capa 2 no filtrara por espacio, la escritura entraría de
+ * verdad en Y y la prueba lo vería. E-15 no recibe datos: manda `{}`. Si un `example` no trae cuerpo, lanza (no se inventa).
+ */
+export function cuerpoValidoSobreY(def: DefinicionRuta, y: EstadoRecursosY): unknown {
+  if (def.id === "E-15") return {};
+  const ejemplo = def.example.body as Record<string, unknown> | undefined;
+  if (ejemplo === undefined)
+    throw new Error(`${def.id}: el example no trae cuerpo; hay que preguntar.`);
+  const version: Record<string, number | null> = {
+    "E-21": y.versionCuenta,
+    "E-22": y.versionCuenta,
+    "E-23": y.versionCuenta,
+    "E-24": y.versionCuenta,
+    "E-30": y.versionMovimiento,
+    "E-31": y.versionMovimiento,
+    "E-34": y.versionCategoria,
+    "E-35": y.versionCategoria,
+    "E-36": y.versionCategoria,
+    "E-38": y.versionSubcategoria,
+    "E-39": y.versionSubcategoria,
+    "E-40": y.versionSubcategoria,
+    "E-42": y.versionCelda,
+  };
+  const cuerpo: Record<string, unknown> = { ...ejemplo };
+  if (def.id in version) cuerpo.version = version[def.id];
+  if (def.id === "E-25") cuerpo.expectedBalance = y.saldoCuenta;
+  return cuerpo;
 }

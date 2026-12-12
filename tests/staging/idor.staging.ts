@@ -19,8 +19,15 @@ import {
   type Respuesta,
 } from "./_cliente";
 import { exigirStaging } from "./_guardia";
-import { abrirMundo, instantaneaY, type IdsEspacio, type Mundo } from "./_mundo";
-import { paramsDe, parametrosDeRecurso, peticionDe } from "./_rutas";
+import {
+  abrirMundo,
+  instantaneaY,
+  leerRecursosY,
+  type EstadoRecursosY,
+  type IdsEspacio,
+  type Mundo,
+} from "./_mundo";
+import { cuerpoValidoSobreY, paramsDe, parametrosDeRecurso, peticionDe } from "./_rutas";
 
 // La guardia va primero: si el origen no es el de staging, no se crea el cliente ni se hace ninguna petición.
 exigirStaging();
@@ -28,9 +35,11 @@ const cliente = crearCliente();
 
 let mundo: Mundo;
 let antesY: Record<string, string>;
+let recursosY: EstadoRecursosY;
 beforeAll(async () => {
   mundo = await abrirMundo(cliente, { sujetos: ["Pr", "Ot"], renovacionesY: 1 });
-  antesY = await instantaneaY(cliente, mundo.sesiones.Ot!, mundo.Y.spaceId);
+  recursosY = await leerRecursosY(cliente, mundo.sesiones.Ot!, mundo.Y, mundo.periodo);
+  antesY = await instantaneaY(cliente, mundo.sesiones.Ot!, mundo.Y.spaceId, mundo.periodo);
 });
 
 const TODAS: readonly DefinicionRuta[] = Object.values(RUTAS);
@@ -39,25 +48,6 @@ const RUTAS_DE_RECURSO = TODAS.filter((d) => parametrosDeRecurso(d).length > 0);
 
 const pares = new Map<string, { conY: Respuesta; conInventado: Respuesta }>();
 const base = () => `/api/v1/spaces/${mundo.X.spaceId}`;
-
-/** El 404 canónico del id de Y en las lecturas (`escrituras: false`) o en las escrituras (`true`). */
-function canonico404(escrituras: boolean, titulo: string) {
-  const fallos = new Recolector();
-  const rutas = RUTAS_DE_RECURSO.filter((d) => (d.method !== "GET") === escrituras);
-  expect(rutas.length, "no hay rutas que revisar").toBeGreaterThan(0);
-  for (const def of rutas) {
-    const par = pares.get(def.id);
-    if (!par) {
-      fallos.agregar(`${def.id}: no se probó`);
-      continue;
-    }
-    fallos.comprobar(
-      esDenegadoExacto(par.conY, 404),
-      `${def.id} (${def.method}): esperado 404 canónico con el id de Y, obtenido ${describir(par.conY)}`,
-    );
-  }
-  fallos.lanzar(titulo);
-}
 
 describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
   it("el registro tiene rutas con parámetros de recurso (no vacuidad)", () => {
@@ -74,12 +64,14 @@ describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
         conY[p] = mundo.Y[p as keyof IdsEspacio];
         conInventado[p] = idInventado();
       }
+      const escritura = def.method !== "GET";
       const pedir = (params: Record<string, string>) => {
         const p = peticionDe(def, params);
         return cliente.llamar(p.ruta, {
           metodo: p.metodo,
           sesion: mundo.sesiones.Pr!,
-          cuerpo: p.cuerpo,
+          // Escritura: cuerpo VÁLIDO con los valores reales del recurso de Y; si la capa 2 no filtrara, entraría en Y.
+          cuerpo: escritura ? cuerpoValidoSobreY(def, recursosY) : p.cuerpo,
           cabeceras: p.cabeceras,
           etiqueta: def.id,
         });
@@ -88,6 +80,14 @@ describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
       const resInventado = await pedir(conInventado);
       pares.set(def.id, { conY: resY, conInventado: resInventado });
       cliente.contadores.paresIdor++;
+      if (escritura) cliente.contadores.escriturasValidas++;
+      if (escritura && (!esDenegadoExacto(resY, 404) || !esDenegadoExacto(resInventado, 404))) {
+        // CRÍTICO: la capa 2 no filtra por espacio. No se reintenta ni se sigue pidiendo; Y no se «arregla».
+        cliente.estado.abortado = `${def.id} (hallazgo crítico: escritura con id de Y)`;
+        throw new Error(
+          `HALLAZGO CRÍTICO ${def.id} Pr: esperado 404 canónico; con el id de Y ${describir(resY)}, con el inventado ${describir(resInventado)}. Corrida detenida.`,
+        );
+      }
       expect(
         mismaRespuesta(resY, resInventado),
         `${def.id} Pr: el id de Y dio ${describir(resY)} y el inventado ${describir(resInventado)} (distintos: permite enumerar)`,
@@ -95,15 +95,25 @@ describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
     },
   );
 
-  it("c6-404 el id de Y en una lectura da el 404 canónico, byte a byte", () => {
-    canonico404(false, "c6 · 404 canónico (lecturas)");
-  });
-});
-
-/** Hallazgo H-1: no es parte de c6 (sin el prefijo `c6` para poder filtrar con `-t c6` en los mutantes). */
-describe("H-1 [hallazgo] escrituras con un id de otro espacio", () => {
-  it("el id de Y en una escritura con cuerpo inválido da el 404 canónico (el recurso se resuelve antes que el cuerpo)", () => {
-    canonico404(true, "c6 · 404 canónico (escrituras)");
+  it("c6-404 el id de Y da el 404 canónico, byte a byte (lecturas y escrituras con cuerpo válido)", () => {
+    const fallos = new Recolector();
+    for (const def of RUTAS_DE_RECURSO) {
+      const par = pares.get(def.id);
+      if (!par) {
+        fallos.agregar(`${def.id}: no se probó`);
+        continue;
+      }
+      for (const [que, res] of [
+        ["el id de Y", par.conY],
+        ["el inventado", par.conInventado],
+      ] as const) {
+        fallos.comprobar(
+          esDenegadoExacto(res, 404),
+          `${def.id} (${def.method}): esperado 404 canónico con ${que}, obtenido ${describir(res)}`,
+        );
+      }
+    }
+    fallos.lanzar("c6 · 404 canónico");
   });
 });
 
@@ -365,13 +375,19 @@ describe("c16 [no vacuidad] pares de IDOR y cuerpos cruzados; nada cambió en Y"
     expect([...pares.keys()].sort()).toEqual(esperadas);
     expect(cliente.contadores.paresIdor).toBe(esperadas.length);
     expect(cliente.contadores.cuerposCruzados).toBe(4);
+    expect(cliente.contadores.escriturasValidas).toBe(16);
   });
 
   it("c6 · nada cambia en Y: Ot lee cuentas, categorías, movimientos e invitación (con su version) antes y después, y son iguales", async () => {
-    const despuesY = await instantaneaY(cliente, mundo.sesiones.Ot!, mundo.Y.spaceId);
+    const despuesY = await instantaneaY(
+      cliente,
+      mundo.sesiones.Ot!,
+      mundo.Y.spaceId,
+      mundo.periodo,
+    );
     const cambiaron = Object.keys(antesY).filter((k) => antesY[k] !== despuesY[k]);
     expect(cambiaron, `Cambió en Y: ${cambiaron.join(", ")}`).toEqual([]);
-    expect(Object.keys(antesY).length).toBe(4);
+    expect(Object.keys(antesY).length).toBe(5);
     expect(cliente.estado.hallazgos500, cliente.estado.hallazgos500.join("\n")).toEqual([]);
   });
 });
@@ -379,7 +395,7 @@ describe("c16 [no vacuidad] pares de IDOR y cuerpos cruzados; nada cambió en Y"
 afterAll(() => {
   const e = cliente.estado;
   console.log(
-    `c16 · idor: pares de IDOR=${cliente.contadores.paresIdor}; cuerpos cruzados=${cliente.contadores.cuerposCruzados}; ` +
+    `c16 · idor: pares de IDOR=${cliente.contadores.paresIdor} (escrituras con cuerpo válido=${cliente.contadores.escriturasValidas}); cuerpos cruzados=${cliente.contadores.cuerposCruzados}; ` +
       `peticiones=${e.peticiones}; logins=${[...e.logins].map(([s, n]) => `${s}:${n}`).join(",")}`,
   );
 });

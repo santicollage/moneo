@@ -381,10 +381,16 @@ export async function abrirMundo(cliente: ClienteStaging, op: OpcionesMundo): Pr
 }
 
 /**
- * Lo que Ot ve de Y: cuentas, categorías, movimientos e invitación, con sus `version`. Se compara ENTERO antes y después
- * («nada cambia en Y»); el resultado nunca se imprime.
+ * Lo que Ot ve de Y: cuentas (con su saldo: lo toca E-25), categorías con subcategorías, movimientos, invitación y el plan del
+ * mes actual (lo toca E-42), todo con sus `version`. Se compara ENTERO antes y después («nada cambia en Y»); el resultado nunca
+ * se imprime.
  */
-export async function instantaneaY(cliente: ClienteStaging, ot: SesionStaging, spaceId: string) {
+export async function instantaneaY(
+  cliente: ClienteStaging,
+  ot: SesionStaging,
+  spaceId: string,
+  periodo: string,
+) {
   const base = `/api/v1/spaces/${spaceId}`;
   const partes: Record<string, string> = {};
   for (const [clave, ruta] of [
@@ -392,6 +398,7 @@ export async function instantaneaY(cliente: ClienteStaging, ot: SesionStaging, s
     ["categorias", `${base}/categories`],
     ["movimientos", `${base}/movements`],
     ["invitacion", `${base}/invitation`],
+    ["plan", `${base}/plan/${periodo}`],
   ] as const) {
     const res = await cliente.llamar(ruta, { sesion: ot, etiqueta: "instantánea de Y" });
     if (res.status !== 200) {
@@ -400,4 +407,67 @@ export async function instantaneaY(cliente: ClienteStaging, ot: SesionStaging, s
     partes[clave] = res.texto;
   }
   return partes;
+}
+
+/** Los valores REALES de los recursos de Y (leídos por Ot): con ellos una escritura sobre Y tendría un cuerpo válido de verdad. */
+export type EstadoRecursosY = {
+  readonly versionCuenta: number;
+  readonly saldoCuenta: string;
+  readonly versionMovimiento: number;
+  readonly versionCategoria: number;
+  readonly versionSubcategoria: number;
+  /** La versión de la celda de asignación de la categoría de Y en el mes actual (`null` si no existe). */
+  readonly versionCelda: number | null;
+};
+
+export async function leerRecursosY(
+  cliente: ClienteStaging,
+  ot: SesionStaging,
+  y: IdsEspacio,
+  periodo: string,
+): Promise<EstadoRecursosY> {
+  const base = `/api/v1/spaces/${y.spaceId}`;
+  const leer = async (ruta: string, etiqueta: string) =>
+    forma(
+      exito(await cliente.llamar(ruta, { sesion: ot, etiqueta }), etiqueta),
+      etiqueta,
+      esObjeto,
+    );
+  const lista = (v: unknown, etiqueta: string) => forma(v, etiqueta, Array.isArray) as unknown[];
+  const entero = (v: unknown, etiqueta: string) => {
+    if (typeof v !== "number" || !Number.isInteger(v)) {
+      throw new Error(`Recursos de Y: ${etiqueta} no trae una versión entera.`);
+    }
+    return v;
+  };
+  const porId = (items: unknown[], id: string, etiqueta: string) => {
+    const f = items.find((i) => esObjeto(i) && i.id === id);
+    return forma(f, etiqueta, esObjeto);
+  };
+
+  const cuentas = await leer(`${base}/accounts`, "E-18 (Y)");
+  const cuenta = porId(lista(cuentas.accounts, "E-18"), y.accountId, "cuenta de Y");
+  const categorias = await leer(`${base}/categories`, "E-32 (Y)");
+  const categoria = porId(lista(categorias.categories, "E-32"), y.categoryId, "categoría de Y");
+  const sub = porId(lista(categoria.subcategories, "E-32"), y.subcategoryId, "subcategoría de Y");
+  const movimientos = await leer(`${base}/movements`, "E-26 (Y)");
+  const movimiento = porId(lista(movimientos.items, "E-26"), y.movementId, "movimiento de Y");
+  const plan = await leer(`${base}/plan/${periodo}`, "E-41 (Y)");
+  let versionCelda: number | null | undefined;
+  for (const g of lista(plan.groups, "E-41")) {
+    for (const c of lista(forma(g, "E-41", esObjeto).categories, "E-41")) {
+      const fila = forma(c, "E-41", esObjeto);
+      if (fila.id === y.categoryId) versionCelda = fila.allocationVersion as number | null;
+    }
+  }
+  if (versionCelda === undefined)
+    throw new Error("Recursos de Y: la categoría de Y no está en su plan.");
+  return {
+    versionCuenta: entero(cuenta.version, "cuenta"),
+    saldoCuenta: forma(cuenta.balance, "cuenta", esTexto),
+    versionMovimiento: entero(movimiento.version, "movimiento"),
+    versionCategoria: entero(categoria.version, "categoría"),
+    versionSubcategoria: entero(sub.version, "subcategoría"),
+    versionCelda: versionCelda === null ? null : entero(versionCelda, "celda"),
+  };
 }

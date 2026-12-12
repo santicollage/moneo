@@ -3,6 +3,7 @@
  * no probaría nada: la cookie manipulada estaría mal armada, o la comparación aceptaría cualquier cuerpo.
  */
 import { describe, expect, it } from "vitest";
+import { RUTAS, type IdRuta } from "../../src/contracts/shared/routes";
 import { leerTokens } from "../../src/server/shared/auth/cookie-sesion";
 import { CUERPO_404, cuerpoProblema } from "../../src/server/shared/http/problem";
 import {
@@ -16,6 +17,8 @@ import {
   sinRequestId,
   type Respuesta,
 } from "./_cliente";
+import type { EstadoRecursosY } from "./_mundo";
+import { cuerpoValidoSobreY, parametrosDeRecurso } from "./_rutas";
 import { conFirmaAlterada, cookieSoloConAcceso, sinAlgoritmo } from "./_jwt";
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -146,5 +149,60 @@ describe("_cliente: utilidades", () => {
     expect(esClavePublicable("sb_secret_abc")).toBe(false);
     expect(esClavePublicable(jwt("service_role"))).toBe(false);
     expect(esClavePublicable("cualquier cosa")).toBe(false);
+  });
+});
+
+describe("_rutas: el cuerpo válido sobre un recurso de Y (caso 6)", () => {
+  const y: EstadoRecursosY = {
+    versionCuenta: 7,
+    saldoCuenta: "-1.00",
+    versionMovimiento: 8,
+    versionCategoria: 9,
+    versionSubcategoria: 10,
+    versionCelda: null,
+  };
+  const ESCRITURAS = Object.values(RUTAS).filter(
+    (d) => d.method !== "GET" && parametrosDeRecurso(d).length > 0,
+  );
+
+  it("son las 16 escrituras con un id de recurso", () => {
+    expect(ESCRITURAS.map((d) => d.id)).toEqual([
+      "E-15",
+      "E-21",
+      "E-22",
+      "E-23",
+      "E-24",
+      "E-25",
+      "E-30",
+      "E-31",
+      "E-34",
+      "E-35",
+      "E-36",
+      "E-37",
+      "E-38",
+      "E-39",
+      "E-40",
+      "E-42",
+    ]);
+  });
+
+  it.each(ESCRITURAS.map((d) => [d.id, d] as const))(
+    "%s: el cuerpo pasa el esquema de la ruta (la escritura entraría de verdad)",
+    (_id, def) => {
+      const esquema = (def as { input: { safeParse: (v: unknown) => { success: boolean } } }).input;
+      expect(esquema.safeParse(cuerpoValidoSobreY(def, y)).success).toBe(true);
+    },
+  );
+
+  it("lleva la version y el saldo reales de Y, no los del example", () => {
+    const de = (id: IdRuta) => cuerpoValidoSobreY(RUTAS[id], y) as Record<string, unknown>;
+    expect(de("E-21").version).toBe(7);
+    expect(de("E-24").version).toBe(7);
+    expect(de("E-25").expectedBalance).toBe("-1.00");
+    expect(de("E-30").version).toBe(8);
+    expect(de("E-35").version).toBe(9);
+    expect(de("E-40").version).toBe(10);
+    expect(de("E-42").version).toBeNull();
+    expect(de("E-15")).toEqual({});
   });
 });
