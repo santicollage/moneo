@@ -120,7 +120,8 @@ describe("F5-07a [D2] las pruebas solo leen el entorno", () => {
     (ruta) => {
       const fuente = leer(ruta);
       expect(fuente).not.toMatch(/staging-matriz/);
-      expect(fuente).not.toMatch(/scripts-local/);
+      // Solo process.env: ni el JSON ni ningún archivo (el lector del JSON es scripts-local/staging.mjs, que no va al repo).
+      expect(fuente).not.toMatch(/from "node:fs"|\brequire\(/);
       // Regla de gitleaks de F4-04c: ningún literal entre comillas después de un nombre con TOKEN, KEY, SECRET o PASSWORD.
       expect(fuente).not.toMatch(/(token|key|secret|password)\w*["']?\s*[:=]\s*["'`][^"'`]+["'`]/i);
     },
