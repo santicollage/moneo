@@ -40,6 +40,25 @@ const RUTAS_DE_RECURSO = TODAS.filter((d) => parametrosDeRecurso(d).length > 0);
 const pares = new Map<string, { conY: Respuesta; conInventado: Respuesta }>();
 const base = () => `/api/v1/spaces/${mundo.X.spaceId}`;
 
+/** El 404 canónico del id de Y en las lecturas (`escrituras: false`) o en las escrituras (`true`). */
+function canonico404(escrituras: boolean, titulo: string) {
+  const fallos = new Recolector();
+  const rutas = RUTAS_DE_RECURSO.filter((d) => (d.method !== "GET") === escrituras);
+  expect(rutas.length, "no hay rutas que revisar").toBeGreaterThan(0);
+  for (const def of rutas) {
+    const par = pares.get(def.id);
+    if (!par) {
+      fallos.agregar(`${def.id}: no se probó`);
+      continue;
+    }
+    fallos.comprobar(
+      esDenegadoExacto(par.conY, 404),
+      `${def.id} (${def.method}): esperado 404 canónico con el id de Y, obtenido ${describir(par.conY)}`,
+    );
+  }
+  fallos.lanzar(titulo);
+}
+
 describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
   it("el registro tiene rutas con parámetros de recurso (no vacuidad)", () => {
     expect(RUTAS_DE_RECURSO.length).toBeGreaterThanOrEqual(18);
@@ -76,20 +95,15 @@ describe("c6 [mismo id, otro espacio] ids de Y en rutas de X", () => {
     },
   );
 
-  it("[hallazgo si falla] el id de Y da el 404 canónico (el recurso se resuelve antes que el cuerpo)", () => {
-    const fallos = new Recolector();
-    for (const def of RUTAS_DE_RECURSO) {
-      const par = pares.get(def.id);
-      if (!par) {
-        fallos.agregar(`${def.id}: no se probó`);
-        continue;
-      }
-      fallos.comprobar(
-        esDenegadoExacto(par.conY, 404),
-        `${def.id} (${def.method}): esperado 404 canónico con el id de Y, obtenido ${describir(par.conY)}`,
-      );
-    }
-    fallos.lanzar("c6 · 404 canónico");
+  it("c6-404 el id de Y en una lectura da el 404 canónico, byte a byte", () => {
+    canonico404(false, "c6 · 404 canónico (lecturas)");
+  });
+});
+
+/** Hallazgo H-1: no es parte de c6 (sin el prefijo `c6` para poder filtrar con `-t c6` en los mutantes). */
+describe("H-1 [hallazgo] escrituras con un id de otro espacio", () => {
+  it("el id de Y en una escritura con cuerpo inválido da el 404 canónico (el recurso se resuelve antes que el cuerpo)", () => {
+    canonico404(true, "c6 · 404 canónico (escrituras)");
   });
 });
 
