@@ -227,7 +227,9 @@ describe("c8 [filtros con ids ajenos] E-26 y E-46 de X", () => {
     });
     const control = sinFiltro.json() as { totals?: { expenses?: unknown } };
     expect(
-      sinFiltro.status === 200 && control?.totals?.expenses !== "0.00",
+      sinFiltro.status === 200 &&
+        typeof control?.totals?.expenses === "string" &&
+        /^([1-9]\d*\.\d{2}|0\.(0[1-9]|[1-9]\d))$/.test(control.totals.expenses),
       `E-46 de X sin filtro no muestra el gasto: ${describir(sinFiltro)}`,
     ).toBe(true);
     for (const [campo, valorY] of filtros) {
