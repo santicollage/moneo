@@ -1,0 +1,150 @@
+/**
+ * F5-07a · Las piezas puras de la matriz contra staging (sin red). Si una de estas mintiera, un 401 o un 404 «bueno» de staging
+ * no probaría nada: la cookie manipulada estaría mal armada, o la comparación aceptaría cualquier cuerpo.
+ */
+import { describe, expect, it } from "vitest";
+import { leerTokens } from "../../src/server/shared/auth/cookie-sesion";
+import { CUERPO_404, cuerpoProblema } from "../../src/server/shared/http/problem";
+import {
+  cabeceraCookie,
+  esClavePublicable,
+  esDenegadoExacto,
+  expandir,
+  mismaRespuesta,
+  Recolector,
+  SesionStaging,
+  sinRequestId,
+  type Respuesta,
+} from "./_cliente";
+import { conFirmaAlterada, cookieSoloConAcceso, sinAlgoritmo } from "./_jwt";
+
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const JWT = `${b64({ alg: "ES256", typ: "JWT" })}.${b64({ sub: "x", exp: 1 })}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+
+const resp = (status: number, texto: string, requestId: string | null = "r-1"): Respuesta => ({
+  status,
+  headers: new Headers(),
+  texto,
+  requestId,
+  code: null,
+  json: () => undefined,
+});
+
+describe("_jwt: cookie y manipulaciones (c11)", () => {
+  it("la cookie reconstruida se lee con `leerTokens` y devuelve el mismo token de acceso, sin refresh", async () => {
+    const cookie = cookieSoloConAcceso(JWT);
+    const t = await leerTokens([...cookie].map(([name, value]) => ({ name, value })));
+    expect(t).toEqual({ tokenAcceso: JWT, tokenRefresco: undefined });
+  });
+
+  it("cambia solo el último carácter de la firma, y el cambio es en un bit que sí cuenta", () => {
+    const alterado = conFirmaAlterada(JWT);
+    expect(alterado).not.toBe(JWT);
+    expect(alterado.slice(0, -1)).toBe(JWT.slice(0, -1));
+    // 'A' (índice 0) pasa a 'g' (índice 32): cambia el bit más alto.
+    expect(alterado.at(-1)).toBe("g");
+  });
+
+  it("alg:none lleva los mismos claims, el encabezado none y la firma vacía", () => {
+    const sin = sinAlgoritmo(JWT);
+    const [h, p, s] = sin.split(".");
+    expect(JSON.parse(Buffer.from(h ?? "", "base64url").toString())).toEqual({
+      alg: "none",
+      typ: "JWT",
+    });
+    expect(p).toBe(JWT.split(".")[1]);
+    expect(s).toBe("");
+  });
+
+  it("un JWT que no tiene tres partes lanza", () => {
+    expect(() => conFirmaAlterada("a.b")).toThrow();
+    expect(() => sinAlgoritmo("a")).toThrow();
+  });
+});
+
+describe("_cliente: la cookie de sesión con todos sus trozos", () => {
+  it("guarda los trozos, ignora otras cookies y manda todo en orden", () => {
+    const s = new SesionStaging("Pr");
+    s.aplicar([
+      "moneo-sesion.1=BBB; Path=/; HttpOnly",
+      "moneo-sesion.0=AAA; Path=/; HttpOnly; SameSite=lax",
+      "otra=zzz; Path=/",
+    ]);
+    expect(cabeceraCookie(s.cookies)).toBe("moneo-sesion.0=AAA; moneo-sesion.1=BBB");
+  });
+
+  it("un valor vacío o Max-Age=0 borra el trozo", () => {
+    const s = new SesionStaging("Pr");
+    s.aplicar(["moneo-sesion.0=AAA; Path=/", "moneo-sesion.1=BBB; Path=/"]);
+    s.aplicar(["moneo-sesion.0=; Path=/; Max-Age=0", "moneo-sesion.1=X; Max-Age=0"]);
+    expect(s.cookies.size).toBe(0);
+  });
+
+  it("`copia` no se altera con las respuestas siguientes", () => {
+    const s = new SesionStaging("Pr");
+    s.aplicar(["moneo-sesion=AAA; Path=/"]);
+    const copia = s.copia();
+    s.aplicar(["moneo-sesion=; Max-Age=0"]);
+    expect(copia.get("moneo-sesion")).toBe("AAA");
+  });
+});
+
+describe("_cliente: comparar respuestas", () => {
+  it("el 404 se compara byte a byte con CUERPO_404 y con el estado", () => {
+    expect(esDenegadoExacto(resp(404, CUERPO_404), 404)).toBe(true);
+    expect(
+      esDenegadoExacto(resp(404, CUERPO_404.replace("No encontrado", "No encontrada")), 404),
+    ).toBe(false);
+    expect(esDenegadoExacto(resp(403, CUERPO_404), 404)).toBe(false);
+  });
+
+  it("un 401, 403 o 409 exige el cuerpo del código que toca, con el requestId de la cabecera", () => {
+    const cuerpo = (codigo: Parameters<typeof cuerpoProblema>[0]) => cuerpoProblema(codigo, "r-1");
+    expect(esDenegadoExacto(resp(401, cuerpo("unauthenticated")), 401)).toBe(true);
+    expect(esDenegadoExacto(resp(403, cuerpo("forbidden")), 403)).toBe(true);
+    expect(esDenegadoExacto(resp(409, cuerpo("already_in_space")), 409)).toBe(true);
+    // Otro código con el mismo estado no vale.
+    expect(esDenegadoExacto(resp(409, cuerpo("already_member")), 409)).toBe(false);
+    expect(esDenegadoExacto(resp(403, cuerpo("origin_mismatch")), 403)).toBe(false);
+    // El requestId del cuerpo tiene que ser el de la cabecera.
+    expect(esDenegadoExacto(resp(401, cuerpo("unauthenticated"), "otro"), 401)).toBe(false);
+    expect(esDenegadoExacto(resp(401, cuerpo("unauthenticated"), null), 401)).toBe(false);
+  });
+
+  it("dos respuestas son la misma si difieren solo en el requestId, y no si difiere el estado o el cuerpo", () => {
+    const a = resp(422, cuerpoProblema("invalid_reference", "r-1"));
+    expect(mismaRespuesta(a, resp(422, cuerpoProblema("invalid_reference", "r-2")))).toBe(true);
+    expect(mismaRespuesta(a, resp(409, cuerpoProblema("invalid_reference", "r-1")))).toBe(false);
+    expect(mismaRespuesta(a, resp(422, cuerpoProblema("invalid_request", "r-1")))).toBe(false);
+  });
+
+  it("`sinRequestId` solo quita esa clave y deja pasar lo que no es JSON", () => {
+    expect(sinRequestId('{"a":1,"requestId":"x"}')).toBe('{"a":1}');
+    expect(sinRequestId("no es json")).toBe("no es json");
+  });
+
+  it("el recolector junta los fallos y lanza todos juntos", () => {
+    const r = new Recolector();
+    r.comprobar(true, "no");
+    r.comprobar(false, "uno");
+    r.agregar("dos");
+    expect(() => r.lanzar("t")).toThrow(/2 fallo\(s\)[\s\S]*uno[\s\S]*dos/);
+    expect(() => new Recolector().lanzar("t")).not.toThrow();
+  });
+});
+
+describe("_cliente: utilidades", () => {
+  it("expande los parámetros de la ruta y falla si falta uno", () => {
+    expect(expandir("/a/:x/b/:y", { x: "1", y: "2" })).toBe("/a/1/b/2");
+    expect(() => expandir("/a/:x", {})).toThrow(/x/);
+  });
+
+  it("solo una clave publicable pasa; la secreta y un JWT de service_role no", () => {
+    const jwt = (rol: string) => `${b64({ alg: "HS256" })}.${b64({ role: rol })}.firma`;
+    expect(esClavePublicable("sb_publishable_abc")).toBe(true);
+    expect(esClavePublicable(jwt("anon"))).toBe(true);
+    expect(esClavePublicable("sb_secret_abc")).toBe(false);
+    expect(esClavePublicable(jwt("service_role"))).toBe(false);
+    expect(esClavePublicable("cualquier cosa")).toBe(false);
+  });
+});
