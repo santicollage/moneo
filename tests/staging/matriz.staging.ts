@@ -33,7 +33,10 @@ beforeAll(async () => {
 const sesionDe = (s: (typeof SUJETOS)[number]): SesionStaging | null =>
   s === "An" ? null : (mundo.sesiones[s] ?? null);
 
-/** c16: 46 rutas × 5 sujetos, menos las 8 celdas de E-06 y E-07 con sesión (las cierran c12 y c13: cierran la sesión). */
+/**
+ * c16: 46 rutas × 5 sujetos, menos las 8 celdas de E-06 y E-07 con sesión. E-06 y E-07 con sesión (SE, Pr, Co, Ot) quedan fuera de c1.
+ * El perfil `session` lo prueban Pr en c12 y Ot en c13 contra staging, y T-3 en cada PR (enmienda de c16, autor, 2026-12-12).
+ */
 const CELDAS_ESPERADAS = 46 * 5 - 8;
 
 const TODAS: readonly DefinicionRuta[] = Object.values(RUTAS);

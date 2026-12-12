@@ -409,6 +409,6 @@ export function crearCliente(env: Env = process.env) {
     iniciarSesion,
     refrescarEnSupabase,
     estado,
-    contadores: { celdas: 0, paresIdor: 0, cuerposCruzados: 0 },
+    contadores: { celdas: 0, paresIdor: 0, escriturasValidas: 0, cuerposCruzados: 0 },
   };
 }
