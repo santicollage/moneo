@@ -3,6 +3,7 @@
 //   integration → contra Postgres real como `moneo_app` (F4-03b: tests/integration/db). `pnpm test:integration`.
 //   pooler-real → MANUAL contra el pooler de Supabase real, solo staging (F4-03d). `pnpm test:pooler-real`.
 //   medicion    → MANUAL contra Supabase LOCAL (F5-05d): DR, p95 de E-41, R68 y R63. `pnpm test:medicion`; ni `pnpm test` ni el CI.
+//   staging     → MANUAL contra staging real (F5-07a): matriz de autorización con sesiones reales. `pnpm test:staging` (vía scripts-local/staging.mjs); ni `pnpm test` ni el CI.
 //   auth-local  → contra Supabase Auth LOCAL (F4-05a, R49). `pnpm test:auth-local`; en el CI, job `e2e` (F4-05c).
 // Cada proyecto declara su propio include: nada se "descubre" por accidente.
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,7 @@ export default defineConfig({
             "tests/politicas/**/*.test.ts",
             "tests/autorizacion/**/*.test.ts",
             "tests/medicion/**/*.test.ts",
+            "tests/staging/**/*.test.ts",
           ],
         },
       },
@@ -59,6 +61,18 @@ export default defineConfig({
           name: "pooler-real",
           environment: "node",
           include: ["tests/pooler-real/**/*.test.ts"],
+          fileParallelism: false,
+          testTimeout: 150_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        // F5-07a: MANUAL contra staging real (guardia de tests/staging/_guardia.ts). Plazos como pooler-real.
+        resolve: { alias },
+        test: {
+          name: "staging",
+          environment: "node",
+          include: ["tests/staging/**/*.staging.ts"],
           fileParallelism: false,
           testTimeout: 150_000,
           hookTimeout: 60_000,
