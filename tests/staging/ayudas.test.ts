@@ -206,3 +206,39 @@ describe("_rutas: el cuerpo válido sobre un recurso de Y (caso 6)", () => {
     expect(de("E-15")).toEqual({});
   });
 });
+
+describe("_rutas: el cuerpo válido sobre Y no lleva ids de otros recursos (pasada 3)", () => {
+  const y: EstadoRecursosY = {
+    versionCuenta: 7,
+    saldoCuenta: "-1.00",
+    versionMovimiento: 8,
+    versionCategoria: 9,
+    versionSubcategoria: 10,
+    versionCelda: 11,
+  };
+  const ESCRITURAS = Object.values(RUTAS).filter(
+    (d) => d.method !== "GET" && parametrosDeRecurso(d).length > 0,
+  );
+
+  it.each(ESCRITURAS.map((d) => [d.id, d] as const))(
+    "%s: el cuerpo no trae ningún UUID (un id del example fijo podría dar otro 404 por referencia)",
+    (_id, def) => {
+      const texto = JSON.stringify(cuerpoValidoSobreY(def, y));
+      expect(texto).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    },
+  );
+
+  it("las rutas que llevan version la ponen real (E-22, E-23, E-31, E-36, E-38, E-39 incluidas) y E-37 no la lleva", () => {
+    const de = (id: IdRuta) => cuerpoValidoSobreY(RUTAS[id], y) as Record<string, unknown>;
+    for (const id of ["E-22", "E-23"] as const) expect(de(id).version).toBe(7);
+    expect(de("E-31").version).toBe(8);
+    for (const id of ["E-34", "E-36"] as const) expect(de(id).version).toBe(9);
+    for (const id of ["E-38", "E-39"] as const) expect(de(id).version).toBe(10);
+    expect(de("E-42").version).toBe(11);
+    expect("version" in de("E-37")).toBe(false);
+  });
+
+  it("todas las escrituras con recurso, salvo E-15, tienen `input` (el cast de arriba no lanza)", () => {
+    for (const d of ESCRITURAS.filter((x) => x.id !== "E-15")) expect("input" in d).toBe(true);
+  });
+});
