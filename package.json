@@ -15,6 +15,7 @@
     "test:integration": "vitest run --project integration",
     "test:pooler-real": "vitest run --project pooler-real",
     "test:medicion": "vitest run --project medicion",
+    "test:staging": "vitest run --project staging",
     "test:auth-local": "vitest run --project auth-local",
     "test:e2e": "playwright test",
     "openapi": "vitest run --project unit tests/politicas/openapi.test.ts --update",
