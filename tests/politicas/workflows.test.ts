@@ -126,7 +126,7 @@ function violacionesBackup(texto: string): string[] {
     v.push("el ping de éxito va después de la subida a B2 (WF-05h)");
   }
 
-  if (/\b(?:set|bash|sh)\s+-[a-zA-Z]*x|xtrace/.test(t))
+  if (/\b(?:set|bash|sh)\b(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*x|xtrace/.test(t))
     v.push("`set -x` imprimiría secretos (WF-05i)");
   if (
     /\becho\b[^\n]*(secrets\.|DB_OWNER_URL|DB_URL|DB_CA_CERT|AGE_RECIPIENT|B2_KEY_ID|B2_APP_KEY|HC_PING_URL)/.test(
@@ -149,7 +149,7 @@ function violacionesEnvironment(archivos: { nombre: string; texto: string }[]): 
     // Forma escalar (`environment: backup`) y de objeto (`environment:\n  name: backup`).
     const usa = (nombreEnv: string) =>
       new RegExp(
-        `environment:(?:\\s*['"]?${nombreEnv}['"]?\\s*$|\\s*\\n\\s*name:\\s*['"]?${nombreEnv}['"]?\\s*$)`,
+        `^\\s*environment:(?:\\s*['"]?${nombreEnv}['"]?\\s*$|\\s*\\n\\s*name:\\s*['"]?${nombreEnv}['"]?\\s*$)`,
         "m",
       ).test(t);
     const usaBackup = usa("backup");
@@ -407,6 +407,15 @@ describe("respaldo diario: WF-05 y WF-06 (F5-07b, casos 8 y 9)", () => {
       BACKUP_VALIDO,
       "run: bash scripts/backup/subir.sh",
       "run: bash -x scripts/backup/subir.sh",
+    );
+    expect(violacionesBackup(malo).join("\n")).toContain("WF-05i");
+  });
+
+  it.each(["set -e -x", "bash -e -x", "set -o xtrace"])("[c8] %s cuenta como set -x", (forma) => {
+    const malo = quita(
+      BACKUP_VALIDO,
+      "run: bash scripts/backup/subir.sh",
+      `run: ${forma}; bash scripts/backup/subir.sh`,
     );
     expect(violacionesBackup(malo).join("\n")).toContain("WF-05i");
   });

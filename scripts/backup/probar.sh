@@ -192,7 +192,7 @@ age -d -i "$T/clave.txt" -o "$T/c1.tar" "$C1_ARCH" && tar -C "$T/c1x" -xf "$T/c1
 igual "el tar trae exactamente 4 archivos" "auth.dump manifest-auth.txt manifest.txt public.dump" "$(tar -tf "$T/c1.tar" | sin_cr | sort | tr '\n' ' ' | sed 's/ $//')"
 afirma "el manifiesto lista public._prisma_migrations con filas" test "$(campo "$T/c1x/manifest.txt" public._prisma_migrations 2)" -gt 0
 afirma "signup_gate.allowed_email tiene filas (la igualdad con el dump no es 0 = 0)" test "$(campo "$T/c1x/manifest.txt" signup_gate.allowed_email 2)" -gt 0
-afirma "public.dump trae el esquema (no solo datos)" bash -c "pg_restore -l '$T/c1x/public.dump' | grep -q 'TABLE public account'"
+afirma "public.dump trae el esquema (no solo datos)" bash -c "pg_restore -l '$T/c1x/public.dump' | grep -qE ' TABLE public account( |$)'"
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) echo "   (permisos 600 no comprobables en Windows; sí en Linux)" ;;
   *) afirma "los permisos del archivo son 600 (umask 077)" test "$(stat -c %a "$C1_ARCH")" = "600" ;;
@@ -332,6 +332,8 @@ nuevo_out c5v
 PATH="$T/fake-pg16:$PATH" bk "$T/c5v.out"; RC=$?
 afirma "pg_dump 16: código distinto de 0" test "$RC" -ne 0
 igual "…antes de conectar" 0 "$(grep -c 'etapa: conectando' "$T/c5v.out")"
+igual "…y la carpeta temporal se borró" 0 "$(temporales_en)"
+afirma "…y el mensaje habla de la versión" grep -q "versión mayor 17" "$T/c5v.out"
 # psql que termina con error al cerrar la foto (el COMMIT no se pudo dar): el respaldo no vale
 mkdir -p "$T/fake-psql"
 cat > "$T/fake-psql/psql" << EOF
@@ -409,7 +411,7 @@ sed -n '1,10p' "$T/c6b.out" | sed 's/^/      | /'
 CONTADOR=0
 for f in "$T"/*.out; do
   for s in "$SUPA" "postgres:postgres" "127.0.0.1" "host.docker.internal" "$REMOTO" "$CORREO1" "$CORREO2" "$CORREO3" "$PRIV" "$B2_CLAVE_PRUEBA" \
-           "tok-b2-falso" "tok-subida-falso" "bucket-falso" "base_que_no_existe" "monto_cents" "saldo_cents"; do
+           "tok-b2-falso" "tok-subida-falso" "bucket-falso" "base_que_no_existe" "_cents"; do
     if grep -qF -- "$s" "$f"; then echo "   MAL · $(basename "$f") contiene un dato sensible"; CASO_MAL=1; CONTADOR=$((CONTADOR + 1)); fi
   done
   if grep -qwi 'postgres' "$f"; then echo "   MAL · $(basename "$f") nombra la contraseña/rol"; CASO_MAL=1; fi
