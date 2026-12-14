@@ -10,6 +10,8 @@
  *   WF-02  nada de pull_request_target ni workflow_run
  *   WF-03  permisos mínimos: `contents: read` a nivel raíz y ningún permiso de escritura
  *   WF-04  actions/checkout siempre con persist-credentials: false
+ *   WF-05  forma de backup.yml: cron, environment: backup, sin npm, timeout ≤ 15, sin cancelar, pings, sin set -x (F5-07b)
+ *   WF-06  solo backup.yml usa `environment: backup`, y backup.yml no usa `production` (F5-07b)
  *
  * Igual que las reglas ARQ-xx: cada regla tiene un caso que DEBE fallar sobre un texto de ejemplo.
  * Si un workflow necesita de verdad un permiso de escritura, se cambia WF-03 y su caso en el mismo
@@ -70,7 +72,115 @@ function violaciones(texto: string): string[] {
   return v;
 }
 
+/** Texto sin las líneas de comentario (la cabecera de un workflow puede nombrar lo prohibido). */
+function sinComentarios(texto: string): string {
+  return texto
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((linea) => !/^\s*#/.test(linea))
+    .join("\n");
+}
+
+/**
+ * WF-05 · forma del respaldo diario (F5-07b, caso 8): `backup.yml` lleva secretos de producción y
+ * de B2, así que sus reglas son fijas. Lista vacía = cumple.
+ */
+function violacionesBackup(texto: string): string[] {
+  const t = sinComentarios(texto);
+  const v: string[] = [];
+
+  if (!/^\s*-\s*cron:\s*['"]17 8 \* \* \*['"]\s*$/m.test(t))
+    v.push("falta `cron: '17 8 * * *'` (WF-05a)");
+  if (!/^\s*workflow_dispatch:/m.test(t)) v.push("falta `workflow_dispatch` (WF-05b)");
+  if (!/^\s*environment:\s*backup\s*$/m.test(t)) v.push("falta `environment: backup` (WF-05c)");
+  if (/\bnpm\b|\bpnpm\b/.test(t))
+    v.push("usa npm o pnpm: el respaldo no instala dependencias (WF-05d)");
+  if (!/^permissions:\n\s+contents: read\s*$/m.test(t))
+    v.push("falta `permissions: contents: read` (WF-05e)");
+
+  const trabajos = (t.match(/^\s+runs-on:/gm) ?? []).length;
+  const plazos = [...t.matchAll(/^\s+timeout-minutes:\s*(\d+)\s*$/gm)].map((m) => Number(m[1]));
+  if (trabajos === 0 || plazos.length !== trabajos || plazos.some((p) => p > 15)) {
+    v.push("cada job necesita `timeout-minutes` ≤ 15 (WF-05f)");
+  }
+
+  if (!/^concurrency:/m.test(t)) v.push("falta `concurrency` (WF-05g)");
+  if (/cancel-in-progress:\s*true/.test(t) || !/cancel-in-progress:\s*false/.test(t)) {
+    v.push(
+      "`concurrency` debe llevar `cancel-in-progress: false`: no se cancela un respaldo en curso (WF-05g)",
+    );
+  }
+
+  // El ping de éxito es el penúltimo paso y el de fallo (`/fail`, `if: failure()`) el último.
+  const pasos = t.split(/^ {6}- /m).slice(1);
+  const ultimo = pasos[pasos.length - 1] ?? "";
+  const penultimo = pasos[pasos.length - 2] ?? "";
+  if (!/if:\s*failure\(\)/.test(ultimo) || !/HC_PING_URL\}\/fail"/.test(ultimo)) {
+    v.push("el último paso debe ser el ping `/fail` con `if: failure()` (WF-05h)");
+  }
+  if (!/HC_PING_URL\}"\s*$/.test(penultimo.trim()) || /\/fail|if:/.test(penultimo)) {
+    v.push("el penúltimo paso debe ser el ping de éxito, sin condición (WF-05h)");
+  }
+  const iSubida = pasos.findIndex((p) => /subir\.sh/.test(p));
+  if (iSubida === -1 || iSubida >= pasos.length - 2) {
+    v.push("el ping de éxito va después de la subida a B2 (WF-05h)");
+  }
+
+  if (/\bset\s+-[a-zA-Z]*x/.test(t)) v.push("`set -x` imprimiría secretos (WF-05i)");
+  if (
+    /\becho\b[^\n]*(secrets\.|DB_OWNER_URL|DB_URL|DB_CA_CERT|AGE_RECIPIENT|B2_KEY_ID|B2_APP_KEY|HC_PING_URL)/.test(
+      t,
+    )
+  ) {
+    v.push("un `echo` nombra un secreto (WF-05i)");
+  }
+  return v;
+}
+
+/**
+ * WF-06 · el nombre del environment (F5-07b, caso 9): solo `backup.yml` usa `environment: backup`
+ * (secretos sin revisores), y `backup.yml` nunca usa `production` (con aprobación manual).
+ */
+function violacionesEnvironment(archivos: { nombre: string; texto: string }[]): string[] {
+  const v: string[] = [];
+  for (const { nombre, texto } of archivos) {
+    const t = sinComentarios(texto);
+    const usaBackup = /^\s*environment:\s*['"]?backup['"]?\s*$/m.test(t);
+    const usaProduction = /^\s*environment:\s*['"]?production['"]?\s*$/m.test(t);
+    if (nombre !== "backup.yml" && usaBackup)
+      v.push(`${nombre} usa \`environment: backup\` (WF-06)`);
+    if (nombre === "backup.yml" && usaProduction)
+      v.push("backup.yml usa `environment: production` (WF-06)");
+  }
+  return v;
+}
+
 const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+
+const BACKUP_VALIDO = `name: Respaldo
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+jobs:
+  respaldo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: backup
+    steps:
+      - name: Subir
+        run: bash scripts/backup/subir.sh "\${archivo}"
+      - name: Ping de éxito
+        run: curl -fsS -o /dev/null "\${HC_PING_URL}"
+      - name: Ping de fallo
+        if: failure()
+        run: curl -fsS -o /dev/null "\${HC_PING_URL}/fail"
+`;
 
 const VALIDO = `name: x
 permissions:
@@ -147,6 +257,144 @@ describe("las reglas fallan cuando deben", () => {
   it("WF-04: checkout sin persist-credentials: false", () => {
     const malo = VALIDO.replace("        with:\n          persist-credentials: false\n", "");
     expect(violaciones(malo).join("\n")).toContain("WF-04");
+  });
+});
+
+describe("respaldo diario: WF-05 y WF-06 (F5-07b, casos 8 y 9)", () => {
+  const leer = (nombre: string) => readFileSync(join(DIR_WORKFLOWS, nombre), "utf8");
+  const reales = existsSync(DIR_WORKFLOWS)
+    ? readdirSync(DIR_WORKFLOWS)
+        .filter((f) => /\.ya?ml$/.test(f))
+        .map((nombre) => ({ nombre, texto: leer(nombre) }))
+    : [];
+  const quita = (texto: string, de: string, a = "") => {
+    expect(texto).toContain(de); // la mutación del ejemplo tiene que aplicarse
+    return texto.replace(de, a);
+  };
+
+  it("RN-F5-07b [c8] backup.yml existe y cumple WF-05", () => {
+    expect(existsSync(join(DIR_WORKFLOWS, "backup.yml"))).toBe(true);
+    expect(violacionesBackup(leer("backup.yml"))).toEqual([]);
+  });
+
+  it("RN-F5-07b [c9] ningún otro workflow usa environment: backup y backup.yml no usa production (WF-06)", () => {
+    expect(reales.map((r) => r.nombre)).toContain("backup.yml");
+    expect(violacionesEnvironment(reales)).toEqual([]);
+  });
+
+  it("[c8] el ejemplo válido pasa WF-05", () => {
+    expect(violacionesBackup(BACKUP_VALIDO)).toEqual([]);
+  });
+
+  it.each([
+    ["WF-05a", "cron distinto", (t: string) => quita(t, "'17 8 * * *'", "'0 3 * * *'")],
+    ["WF-05b", "sin workflow_dispatch", (t: string) => quita(t, "  workflow_dispatch:\n")],
+    [
+      "WF-05c",
+      "sin environment: backup",
+      (t: string) => quita(t, "environment: backup", "environment: otro"),
+    ],
+    [
+      "WF-05d",
+      "pnpm install",
+      (t: string) =>
+        quita(t, "      - name: Subir\n", "      - run: pnpm install\n      - name: Subir\n"),
+    ],
+    [
+      "WF-05d",
+      "npm",
+      (t: string) =>
+        quita(t, "      - name: Subir\n", "      - run: npm ci\n      - name: Subir\n"),
+    ],
+    ["WF-05e", "sin permissions", (t: string) => quita(t, "permissions:\n  contents: read\n")],
+    ["WF-05f", "sin timeout", (t: string) => quita(t, "    timeout-minutes: 15\n")],
+    [
+      "WF-05f",
+      "timeout de 16",
+      (t: string) => quita(t, "timeout-minutes: 15", "timeout-minutes: 16"),
+    ],
+    [
+      "WF-05g",
+      "sin concurrency",
+      (t: string) => quita(t, "concurrency:\n  group: respaldo\n  cancel-in-progress: false\n"),
+    ],
+    [
+      "WF-05g",
+      "cancela la corrida en curso",
+      (t: string) => quita(t, "cancel-in-progress: false", "cancel-in-progress: true"),
+    ],
+    [
+      "WF-05h",
+      "sin ping de fallo",
+      (t: string) =>
+        quita(
+          t,
+          '      - name: Ping de fallo\n        if: failure()\n        run: curl -fsS -o /dev/null "${HC_PING_URL}/fail"\n',
+        ),
+    ],
+    [
+      "WF-05h",
+      "el ping de fallo sin if: failure()",
+      (t: string) => quita(t, "        if: failure()\n"),
+    ],
+    [
+      "WF-05h",
+      "sin ping de éxito",
+      (t: string) =>
+        quita(
+          t,
+          '      - name: Ping de éxito\n        run: curl -fsS -o /dev/null "${HC_PING_URL}"\n',
+        ),
+    ],
+    [
+      "WF-05h",
+      "el ping de éxito antes de la subida",
+      (t: string) =>
+        t.replace(/( {6}- name: Subir\n[^\n]*\n)( {6}- name: Ping de éxito\n[^\n]*\n)/, "$2$1"),
+    ],
+    [
+      "WF-05i",
+      "set -x",
+      (t: string) =>
+        quita(t, "run: bash scripts/backup/subir.sh", "run: set -x; bash scripts/backup/subir.sh"),
+    ],
+    [
+      "WF-05i",
+      "echo de un secreto",
+      (t: string) =>
+        quita(
+          t,
+          "      - name: Subir\n",
+          '      - run: echo "${{ secrets.B2_APP_KEY }}"\n      - name: Subir\n',
+        ),
+    ],
+  ])("[c8] %s falla: %s", (regla, _desc, muta) => {
+    expect(violacionesBackup(muta(BACKUP_VALIDO)).join("\n")).toContain(regla);
+  });
+
+  it("[c8] los comentarios no cuentan: nombrar npm o set -x en la cabecera no falla", () => {
+    expect(violacionesBackup(`# no usa npm ni set -x\n${BACKUP_VALIDO}`)).toEqual([]);
+  });
+
+  it("[c9] otro workflow con environment: backup falla (WF-06)", () => {
+    const otro = { nombre: "ci.yml", texto: "jobs:\n  a:\n    environment: backup\n" };
+    expect(
+      violacionesEnvironment([otro, { nombre: "backup.yml", texto: BACKUP_VALIDO }]).join("\n"),
+    ).toContain("WF-06");
+  });
+
+  it("[c9] backup.yml con environment: production falla (WF-06)", () => {
+    const malo = quita(BACKUP_VALIDO, "environment: backup", "environment: production");
+    expect(violacionesEnvironment([{ nombre: "backup.yml", texto: malo }]).join("\n")).toContain(
+      "WF-06",
+    );
+  });
+
+  it("[c9] el uso correcto pasa", () => {
+    const otro = { nombre: "desplegar.yml", texto: "jobs:\n  a:\n    environment: production\n" };
+    expect(violacionesEnvironment([otro, { nombre: "backup.yml", texto: BACKUP_VALIDO }])).toEqual(
+      [],
+    );
   });
 });
 
