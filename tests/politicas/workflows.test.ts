@@ -126,7 +126,8 @@ function violacionesBackup(texto: string): string[] {
     v.push("el ping de éxito va después de la subida a B2 (WF-05h)");
   }
 
-  if (/\bset\s+-[a-zA-Z]*x/.test(t)) v.push("`set -x` imprimiría secretos (WF-05i)");
+  if (/\b(?:set|bash|sh)\s+-[a-zA-Z]*x|xtrace/.test(t))
+    v.push("`set -x` imprimiría secretos (WF-05i)");
   if (
     /\becho\b[^\n]*(secrets\.|DB_OWNER_URL|DB_URL|DB_CA_CERT|AGE_RECIPIENT|B2_KEY_ID|B2_APP_KEY|HC_PING_URL)/.test(
       t,
@@ -145,8 +146,14 @@ function violacionesEnvironment(archivos: { nombre: string; texto: string }[]): 
   const v: string[] = [];
   for (const { nombre, texto } of archivos) {
     const t = sinComentarios(texto);
-    const usaBackup = /^\s*environment:\s*['"]?backup['"]?\s*$/m.test(t);
-    const usaProduction = /^\s*environment:\s*['"]?production['"]?\s*$/m.test(t);
+    // Forma escalar (`environment: backup`) y de objeto (`environment:\n  name: backup`).
+    const usa = (nombreEnv: string) =>
+      new RegExp(
+        `environment:(?:\\s*['"]?${nombreEnv}['"]?\\s*$|\\s*\\n\\s*name:\\s*['"]?${nombreEnv}['"]?\\s*$)`,
+        "m",
+      ).test(t);
+    const usaBackup = usa("backup");
+    const usaProduction = usa("production");
     if (nombre !== "backup.yml" && usaBackup)
       v.push(`${nombre} usa \`environment: backup\` (WF-06)`);
     if (nombre === "backup.yml" && usaProduction)
@@ -388,6 +395,20 @@ describe("respaldo diario: WF-05 y WF-06 (F5-07b, casos 8 y 9)", () => {
     expect(violacionesEnvironment([{ nombre: "backup.yml", texto: malo }]).join("\n")).toContain(
       "WF-06",
     );
+  });
+
+  it("[c9] la forma de objeto `environment: name: backup` en otro workflow también falla", () => {
+    const otro = { nombre: "x.yml", texto: "jobs:\n  a:\n    environment:\n      name: backup\n" };
+    expect(violacionesEnvironment([otro]).join("\n")).toContain("WF-06");
+  });
+
+  it("[c8] bash -x también cuenta como set -x", () => {
+    const malo = quita(
+      BACKUP_VALIDO,
+      "run: bash scripts/backup/subir.sh",
+      "run: bash -x scripts/backup/subir.sh",
+    );
+    expect(violacionesBackup(malo).join("\n")).toContain("WF-05i");
   });
 
   it("[c9] el uso correcto pasa", () => {

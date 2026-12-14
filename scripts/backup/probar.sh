@@ -190,7 +190,13 @@ afirma "el nombre es moneo-<AAAAMMDDTHHMMSSZ>.tar.age" bash -c "basename '$C1_AR
 mkdir -p "$T/c1x"
 age -d -i "$T/clave.txt" -o "$T/c1.tar" "$C1_ARCH" && tar -C "$T/c1x" -xf "$T/c1.tar"
 igual "el tar trae exactamente 4 archivos" "auth.dump manifest-auth.txt manifest.txt public.dump" "$(tar -tf "$T/c1.tar" | sin_cr | sort | tr '\n' ' ' | sed 's/ $//')"
-afirma "el manifiesto lista public._prisma_migrations" linea "$T/c1x/manifest.txt" "$(sin_cr < "$T/c1x/manifest.txt" | grep -F 'public._prisma_migrations|' | head -n 1)"
+afirma "el manifiesto lista public._prisma_migrations con filas" test "$(campo "$T/c1x/manifest.txt" public._prisma_migrations 2)" -gt 0
+afirma "signup_gate.allowed_email tiene filas (la igualdad con el dump no es 0 = 0)" test "$(campo "$T/c1x/manifest.txt" signup_gate.allowed_email 2)" -gt 0
+afirma "public.dump trae el esquema (no solo datos)" bash -c "pg_restore -l '$T/c1x/public.dump' | grep -q 'TABLE public account'"
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) echo "   (permisos 600 no comprobables en Windows; sí en Linux)" ;;
+  *) afirma "los permisos del archivo son 600 (umask 077)" test "$(stat -c %a "$C1_ARCH")" = "600" ;;
+esac
 afirma "el manifiesto lista signup_gate.allowed_email" no_vacio "$(campo "$T/c1x/manifest.txt" signup_gate.allowed_email 2)"
 afirma "el manifiesto lista signup_invite.zz_prueba_manifiesto" no_vacio "$(campo "$T/c1x/manifest.txt" signup_invite.zz_prueba_manifiesto 2)"
 igual "el dump de public trae los datos de _prisma_migrations" "$(campo "$T/c1x/manifest.txt" public._prisma_migrations 2)" "$(filas_copy "$T/c1x/public.dump" public._prisma_migrations)"
@@ -216,7 +222,8 @@ afirma "lista signup_invite.zz_prueba_manifiesto con su suma" linea "$T/c2a.txt"
 afirma "las columnas _cents de las tablas reales entran" bash -c "grep -Eq '^public\.movement\|[0-9]+\|amount_cents=-?[0-9]+$' '$T/c2a.txt'"
 afirma "una tabla sin columnas _cents deja vacío el tercer campo" bash -c "grep -Eq '^signup_gate\.allowed_email\|[0-9]+\|$' '$T/c2a.txt'"
 igual "public._prisma_migrations está" 1 "$(grep -c '^public\._prisma_migrations|' "$T/c2a.txt")"
-afirma "las líneas van ordenadas por esquema y tabla" bash -c "LC_ALL=C sort -c '$T/c2a.txt'"
+afirma "las líneas van ordenadas por esquema y tabla" bash -c "cut -d'|' -f1 '$T/c2a.txt' | LC_ALL=C sort -c"
+igual "una línea por tabla del catálogo" "$(sup -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname IN ('public','signup_gate','signup_invite')" | sin_cr)" "$(sin_cr < "$T/c2a.txt" | grep -c .)"
 sup -c "CREATE TABLE public.zz_prueba_nueva (id int, x_cents bigint)" -c "INSERT INTO public.zz_prueba_nueva VALUES (1, 9), (2, 1)"
 sup -f "$RAIZ/scripts/backup/manifest.sql" > "$T/c2b.txt"
 afirma "una tabla nueva en public aparece sin tocar el SQL" linea "$T/c2b.txt" "public.zz_prueba_nueva|2|x_cents=10"
@@ -240,6 +247,8 @@ igual "restore.sh termina con 0" 0 "$C3_RC"
 afirma "conteos y sumas: IGUALES" grep -q "conteos y sumas: IGUALES" "$T/c3.out"
 [ "$C3_RC" -ne 0 ] && sed 's/^/      | /' "$T/c3.out" | head -n 25
 igual "lo restaurado trae las 3 filas de zz_prueba_manifiesto de la foto" "$INI_ZZ" "$(psql "$NAT_RESTORE" -X -q -A -t -c "SELECT count(*) FROM public.zz_prueba_manifiesto" | sin_cr)"
+igual "lo restaurado suma los centavos de la foto" "357" "$(psql "$NAT_RESTORE" -X -q -A -t -c "SELECT sum(monto_cents) FROM public.zz_prueba_manifiesto" | sin_cr)"
+igual "la base de destino es Postgres 17" "17" "$(psql "$NAT_RESTORE" -X -q -A -t -c "SHOW server_version_num" | sin_cr | cut -c1-2)"
 igual "auth.users: filas de auth.dump = manifest-auth" "$(campo "$T/c1x/manifest-auth.txt" auth.users 2)" "$(filas_copy "$T/c1x/auth.dump" auth.users)"
 igual "auth.identities: filas de auth.dump = manifest-auth" "$(campo "$T/c1x/manifest-auth.txt" auth.identities 2)" "$(filas_copy "$T/c1x/auth.dump" auth.identities)"
 fin_caso
@@ -311,6 +320,18 @@ PATH="$T/fake-pgdump:$PATH" bk "$T/c5b.out"; RC=$?
 afirma "pg_dump que falla: código distinto de 0" test "$RC" -ne 0
 igual "…sin archivo en OUT_DIR" 0 "$(archivos_en "$OUT")"
 igual "…y la carpeta temporal se borró" 0 "$(temporales_en)"
+# pg_dump de otra versión mayor (16): aborta antes de conectar
+mkdir -p "$T/fake-pg16"
+cat > "$T/fake-pg16/pg_dump" << EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "--version" ]]; then echo "pg_dump (PostgreSQL) 16.4"; exit 0; fi
+exit 1
+EOF
+chmod +x "$T/fake-pg16/pg_dump"
+nuevo_out c5v
+PATH="$T/fake-pg16:$PATH" bk "$T/c5v.out"; RC=$?
+afirma "pg_dump 16: código distinto de 0" test "$RC" -ne 0
+igual "…antes de conectar" 0 "$(grep -c 'etapa: conectando' "$T/c5v.out")"
 # psql que termina con error al cerrar la foto (el COMMIT no se pudo dar): el respaldo no vale
 mkdir -p "$T/fake-psql"
 cat > "$T/fake-psql/psql" << EOF
@@ -388,7 +409,7 @@ sed -n '1,10p' "$T/c6b.out" | sed 's/^/      | /'
 CONTADOR=0
 for f in "$T"/*.out; do
   for s in "$SUPA" "postgres:postgres" "127.0.0.1" "host.docker.internal" "$REMOTO" "$CORREO1" "$CORREO2" "$CORREO3" "$PRIV" "$B2_CLAVE_PRUEBA" \
-           "tok-b2-falso" "tok-subida-falso" "bucket-falso" "base_que_no_existe"; do
+           "tok-b2-falso" "tok-subida-falso" "bucket-falso" "base_que_no_existe" "monto_cents" "saldo_cents"; do
     if grep -qF -- "$s" "$f"; then echo "   MAL · $(basename "$f") contiene un dato sensible"; CASO_MAL=1; CONTADOR=$((CONTADOR + 1)); fi
   done
   if grep -qwi 'postgres' "$f"; then echo "   MAL · $(basename "$f") nombra la contraseña/rol"; CASO_MAL=1; fi
