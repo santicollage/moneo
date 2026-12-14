@@ -167,6 +167,7 @@ sup -c "INSERT INTO signup_gate.allowed_email (email) VALUES ('gate.f507b.invali
 
 REAL_AGE=$(command -v age)
 REAL_PGDUMP=$(command -v pg_dump)
+REAL_PSQL=$(command -v psql)
 
 # =====================================================================================================
 # c1 · una sola foto con Auth: filas insertadas DURANTE la espera no entran ni al dump ni al manifiesto
@@ -310,6 +311,17 @@ PATH="$T/fake-pgdump:$PATH" bk "$T/c5b.out"; RC=$?
 afirma "pg_dump que falla: código distinto de 0" test "$RC" -ne 0
 igual "…sin archivo en OUT_DIR" 0 "$(archivos_en "$OUT")"
 igual "…y la carpeta temporal se borró" 0 "$(temporales_en)"
+# psql que termina con error al cerrar la foto (el COMMIT no se pudo dar): el respaldo no vale
+mkdir -p "$T/fake-psql"
+cat > "$T/fake-psql/psql" << EOF
+#!/usr/bin/env bash
+"$REAL_PSQL" "\$@"; exit 1
+EOF
+chmod +x "$T/fake-psql/psql"
+nuevo_out c5c
+PATH="$T/fake-psql:$PATH" bk "$T/c5g.out"; RC=$?
+afirma "la sesión de la foto que termina con error (COMMIT): código distinto de 0" test "$RC" -ne 0
+igual "…sin archivo en OUT_DIR" 0 "$(archivos_en "$OUT")"
 b2_arranca sube500
 subir "$T/c5c.out" "$C1_ARCH"; RC=$?
 afirma "la subida que devuelve 500: código distinto de 0" test "$RC" -ne 0
