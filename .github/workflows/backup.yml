@@ -1,0 +1,107 @@
+# Respaldo diario de producción (F5-07b · O-9, O-11 · casos en Claude outputs/F5-07b/casos.md).
+#
+# Una sola foto de `public`, `signup_gate`, `signup_invite` y los datos de `auth.users` y
+# `auth.identities`, cifrada con la clave PÚBLICA de age y subida a B2 con una clave que solo
+# tiene `writeFiles` (el bucket tiene Object Lock en modo Compliance, 30 días).
+# Healthchecks.io avisa si en 1 día + 2 h no llega un ping de éxito (hombre muerto: también cubre
+# que GitHub apague el cron tras 60 días sin actividad).
+#
+# Environment `backup` (F5-07b-D1): solo la rama `main`, SIN revisores. No usa `production`: si
+# `production` exige aprobación manual (R-10), un job programado quedaría esperando y fallaría a
+# los 30 días. Secretos: DB_OWNER_URL, DB_CA_CERT, AGE_RECIPIENT, B2_KEY_ID, B2_APP_KEY, HC_PING_URL.
+#
+# El repo y sus logs son públicos: ningún paso imprime secretos, URLs, hosts, correos ni montos.
+# Prohibido `set -x`.
+
+name: Respaldo
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldo:
+    name: Respaldo cifrado a B2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: backup
+    steps:
+      - name: El environment está completo
+        env:
+          DB_OWNER_URL: ${{ secrets.DB_OWNER_URL }}
+          DB_CA_CERT: ${{ secrets.DB_CA_CERT }}
+          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          HC_PING_URL: ${{ secrets.HC_PING_URL }}
+        run: |
+          faltan=""
+          for v in DB_OWNER_URL DB_CA_CERT AGE_RECIPIENT B2_KEY_ID B2_APP_KEY HC_PING_URL; do
+            [ -n "${!v}" ] || faltan="${faltan} ${v}"
+          done
+          [ -z "${faltan}" ] || { echo "::error::Faltan en el environment:${faltan}"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pg_dump 17 (misma versión mayor que Supabase) desde el repositorio oficial PGDG, y age 1.4.0
+      # con `go install` (la integridad la verifica la base de sumas de Go). Las claves de age 1.4
+      # son poscuánticas (`age1pq1…`): una versión < 1.3 no las entiende.
+      - name: Herramientas (pg_dump 17 y age 1.4.0)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "${GITHUB_PATH}"
+          go install filippo.io/age/cmd/age@v1.4.0
+          echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
+
+      - name: Versiones
+        run: |
+          pg_dump --version
+          age --version
+
+      - name: Respaldo cifrado (una sola foto)
+        env:
+          DB_URL: ${{ secrets.DB_OWNER_URL }}
+          DB_CA_CERT: ${{ secrets.DB_CA_CERT }}
+          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          INCLUDE_AUTH: "1"
+          MANIFEST_SQL: scripts/backup/manifest.sql
+          OUT_DIR: ${{ runner.temp }}/respaldo
+        run: |
+          mkdir -p "${OUT_DIR}"
+          bash scripts/backup/backup.sh
+
+      - name: Subir a B2
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          OUT_DIR: ${{ runner.temp }}/respaldo
+        run: |
+          shopt -s nullglob
+          archivos=("${OUT_DIR}"/moneo-*.tar.age)
+          [ "${#archivos[@]}" -eq 1 ] || { echo "::error::Se esperaba exactamente un respaldo"; exit 1; }
+          bash scripts/backup/subir.sh "${archivos[0]}"
+
+      - name: Avisar a Healthchecks (éxito)
+        env:
+          HC_PING_URL: ${{ secrets.HC_PING_URL }}
+        run: curl -fsS -m 10 --retry 3 -o /dev/null "${HC_PING_URL}"
+
+      - name: Avisar a Healthchecks (fallo)
+        if: failure()
+        env:
+          HC_PING_URL: ${{ secrets.HC_PING_URL }}
+        run: curl -fsS -m 10 --retry 3 -o /dev/null "${HC_PING_URL}/fail"
