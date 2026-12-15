@@ -101,6 +101,28 @@ describe("F4-05a proxy (EN-11)", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
+  it("27 · con el JWKS colgado: deja pasar sin llamar a Supabase, dentro del plazo", async () => {
+    const ll = await llaves();
+    const t = Math.floor(Date.now() / 1000);
+    const vencido = await firmar(ll.privada, claims(t, { exp: t - 3600 }));
+    const g = gotrueFalso(() => new Response(null, { status: 500 }));
+    const req = new NextRequest("https://app.test/api/v1/me", {
+      headers: {
+        cookie: cabeceraCookie(cookiesDeSesion({ access_token: vencido, refresh_token: "x" })),
+      },
+    });
+    const proxy = crearProxy({
+      crearCliente: (f, s) => clienteConCookies(f, CONFIG_AUTH, conSenal(g.fetch, s)),
+      opciones: () => ({ emisor: EMISOR, claves: () => new Promise(() => {}) }),
+      plazoMs: 200,
+    });
+    const inicio = performance.now();
+    const res = await proxy(req);
+    expect(performance.now() - inicio).toBeLessThan(2_000); // el plazo es 200 ms; el margen absorbe un equipo lento
+    expect(g.llamadas).toHaveLength(0);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
   it("sin cookie de sesión: deja pasar", async () => {
     const proxy = crearProxy({
       crearCliente: () => {
