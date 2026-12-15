@@ -271,7 +271,7 @@ afirma "…y dice DIFERENCIAS" contiene "$T/c3b.out" "DIFERENCIAS"
 afirma "…y no dice IGUALES" no_contiene "$T/c3b.out" "IGUALES"
 afirma "…y nombra la tabla que difiere" contiene "$T/c3b.out" "public.movement"
 afirma "…sin imprimir sumas ni montos" no_contiene "$T/c3b.out" "_cents"
-afirma "…ni «=» ni «|» (nada del contenido del manifiesto)" bash -c '! grep -qE "[=|]" "$1" "$2"' _ "$T/c3a.out" "$T/c3b.out"
+afirma "…ni «=» ni «|» (nada del contenido del manifiesto)" bash -c 'test -s "$1" && test -s "$2" && ! grep -qE "[=|]" "$1" "$2"' _ "$T/c3a.out" "$T/c3b.out"
 afirma "…y sin URL ni contraseña" sin_secretos "$T/c3b.out"
 fin_caso
 
@@ -330,6 +330,7 @@ igual "(c2) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 afirma "(c2) …dice que hay privilegios por defecto" contiene "$T/c4c2.out" "privilegios por defecto"
 # (d) preparado, pero un GRANT a anon llega con la restauración: falla la SEGUNDA comprobación
 for r in anon authenticated service_role columna; do
+  [ -n "$(bk_de "$r")" ] || { echo "   MAL · (d $r) no hay respaldo con ese GRANT"; CASO_MAL=1; continue; }
   base_nueva "$P_D"; preparar || { echo "   MAL · (d $r) preparar falló"; CASO_MAL=1; }
   restaurar "$T/c4d-$r.out" "$(bk_de "$r")"; RC=$?
   afirma "(d $r) un permiso que aparece al restaurar: código distinto de 0" test "$RC" -ne 0
@@ -358,7 +359,7 @@ igual "(g) …no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 afirma "(g) …sin URL ni contraseña" sin_secretos "$T/c4g.out"
 # toda salida de c2 a c4: sin URL ni contraseña y sin la palabra postgres (el c6 de probar.sh)
 for o in "$T"/c2*.out "$T"/c3*.out "$T"/c4*.out; do
-  afirma "$(basename "$o"): sin URL ni contraseña, sin «postgres»" bash -c '! grep -qwi postgres "$1" && ! grep -qE "$2|127\.0\.0\.1|postgresql://" "$1"' _ "$o" "$PW"
+  afirma "$(basename "$o"): sin URL ni contraseña, sin «postgres»" bash -c 'test -n "$2" && ! grep -qwi postgres "$1" && ! grep -qF -e "$2" -e 127.0.0.1 -e postgresql:// "$1"' _ "$o" "$PW"
 done
 fin_caso
 
@@ -397,14 +398,16 @@ psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = now() 
 tiene "$(inv "$PG_O")" "descuadrados: 2" && echo "   ok · borrar A1 y B1: 2 descuadrados" || { echo "   MAL · borrar A1 y B1"; CASO_MAL=1; }
 psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = NULL WHERE id IN ('$A1', '$B1')"
 # un espacio sin cuentas ni movimientos cuadra (0 = 0)
-psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO space (id, kind, name, created_by_id) VALUES ('bbbbbbbb-0000-4000-8000-000000000003', 'personal', 'Sin cuentas', '$PA')"
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO space (id, kind, name, created_by_id) VALUES ('bbbbbbbb-0000-4000-8000-000000000003', 'personal', 'Sin cuentas', '$PA')" \
+  || { echo "   MAL · no se pudo armar el espacio sin cuentas"; CASO_MAL=1; }
 tiene "$(inv "$PG_O")" "RESUMEN ok · espacios: 3" && echo "   ok · un espacio vacío cuadra" || { echo "   MAL · un espacio vacío debe cuadrar"; CASO_MAL=1; }
 psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "DELETE FROM space WHERE id = 'bbbbbbbb-0000-4000-8000-000000000003'"
 # solo lectura de verdad: el mismo archivo con una escritura al final no puede escribir
 { cat "$INV"; echo "CREATE TABLE zz_escritura (id int);"; } > "$T/inv-escribe.sql"
 afirma "solo lectura: una escritura añadida al archivo falla" bash -c '! psql "$1" -X -q -v ON_ERROR_STOP=1 -f "$2" > /dev/null 2>&1' _ "$PG_O" "$T/inv-escribe.sql"
 afirma "…y la tabla no se creó" test "$(q "$PG_O" -c "SELECT count(*) FROM pg_tables WHERE tablename = 'zz_escritura'")" = 0
-# correr-sql.sh: además del código, su salida dice por qué
+psql "$PG_O" -X -q -c "DROP TABLE IF EXISTS zz_escritura" > /dev/null 2>&1
+# correr-sql.sh: control positivo (los negativos, FALLA y SIN DATOS, están arriba)
 env DB="$PG_O" sh "$CORRER" "$INV" hook > /dev/null 2>&1 && echo "   ok · (control) correr-sql.sh sano da 0" || { echo "   MAL · correr-sql.sh sano debía dar 0"; CASO_MAL=1; }
 # 0 espacios: el esquema existe pero no hay filas
 base_nueva "$P_D"
