@@ -72,9 +72,11 @@ describe("F5-07a [D1] proyecto `staging` de Vitest", () => {
 });
 
 describe("F5-07a [D1] toda prueba contra staging pasa por la guardia", () => {
-  it("no vacuidad: están los tres archivos de la matriz (la lista sale de `git ls-files`)", () => {
+  it("no vacuidad: están los cinco archivos (los tres de la matriz y los dos de F5-07d1) (la lista sale de `git ls-files`)", () => {
     expect(STAGING).toEqual([
+      "tests/staging/ataques.staging.ts",
       "tests/staging/idor.staging.ts",
+      "tests/staging/intentos.staging.ts",
       "tests/staging/matriz.staging.ts",
       "tests/staging/sesion.staging.ts",
     ]);
