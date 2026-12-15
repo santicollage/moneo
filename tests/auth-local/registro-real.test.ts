@@ -3,15 +3,19 @@
  *
  *   1. Un correo no permitido recibe 202 por E-02 y no se crea usuario ni perfil.
  *   2. Un `signUp` directo con la clave publicable (saltándose E-02) lo rechaza el hook S-7.
- *   3. Confirmación completa: E-02 → correo en Mailpit → E-04 con token_hash por POST → cookie y
- *      perfil creado; el mismo enlace no sirve dos veces; antes de confirmar, E-05 da 403 solo con
- *      la contraseña correcta (con una incorrecta, 401: no revela que la cuenta existe).
+ *   3. Confirmación completa (F5-07d2): E-02 solo con el correo → correo en Mailpit → E-04 con el enlace,
+ *      el nombre y la contraseña que elige quien lo abre → cookie y perfil con ese nombre; el mismo
+ *      enlace no sirve dos veces; antes de confirmar, cualquier contraseña da 401.
  *   4. Recuperación completa (F4-05b-D4): E-08 → correo → E-09 con el token_hash y la contraseña
  *      nueva → cierra las otras sesiones y deja dentro → la vieja ya no entra y la nueva sí; el
  *      enlace no sirve dos veces ni abre sesión por E-04.
  *   5. F5-01c (casos 26 y 28): un correo que NO estaba en la lista se registra con un token de
  *      invitación vigente → el hook lo deja pasar → confirma → tiene perfil y NO es miembro del
  *      espacio (EN-2: vuelve a abrir el enlace y acepta con E-17).
+ *
+ *   6. F5-07d2 (casos 23 y 24): quien registra el correo de otra persona no deja su contraseña ni su
+ *      nombre; un nombre o contraseña inválidos no gastan el enlace; si falla el cambio de contraseña
+ *      o el cierre de otras sesiones no sale cookie y E-08 + E-09 permiten entrar.
  *
  * Usa las funciones de los Route Handlers (`cuenta.ts`) con el Supabase y el Postgres locales de
  * verdad; solo el contador de intentos y el perfil se conectan a mano como `moneo_app`.
@@ -126,10 +130,7 @@ afterAll(async () => {
 describe("F4-05b registro, confirmación y recuperación contra Supabase local", () => {
   it("1. correo NO permitido: 202 por E-02 y no se crea usuario", async () => {
     const correo = nuevoCorreo("no");
-    const r = await registrar(
-      pet({ email: correo, password: frase(), displayName: "Nadie" }),
-      deps,
-    );
+    const r = await registrar(pet({ email: correo }), deps);
     expect(r.status).toBe(202);
     expect(await usuariosConCorreo(correo)).toBe(0);
   });
@@ -144,27 +145,21 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     expect(await usuariosConCorreo(correo)).toBe(0);
   });
 
-  it("3. confirmación completa, con perfil creado al confirmar (F4-05b-D2)", async () => {
+  it("3. confirmación completa: nombre y contraseña los define quien abre el enlace; perfil creado al confirmar", async () => {
     const correo = nuevoCorreo("si");
     const clave = frase();
     await permitir(correo);
-    expect(
-      (await registrar(pet({ email: correo, password: clave, displayName: "Ana Prueba" }), deps))
-        .status,
-    ).toBe(202);
+    expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
     expect(await usuariosConCorreo(correo)).toBe(1);
 
-    // Antes de confirmar: sin perfil; E-05 con la contraseña mala → 401; con la buena → 403.
+    // Antes de confirmar nadie conoce una contraseña: cualquiera da 401 (no revela que la cuenta existe).
     expect(await codigoDe(entrar(pet({ email: correo, password: frase() }), deps))).toBe(
       "invalid_credentials",
-    );
-    expect(await codigoDe(entrar(pet({ email: correo, password: clave }), deps))).toBe(
-      "email_not_confirmed",
     );
 
     const enlace = await esperarEnlace(correo, "Confirma tu correo");
     expect(enlace.type).toBe("email");
-    const r = await confirmar(pet(enlace), deps);
+    const r = await confirmar(pet({ ...enlace, displayName: "Ana Prueba", password: clave }), deps);
     expect(r.status).toBe(204);
     const cookie = cookieDe(r);
     const s = await verificar(conCookie(cookie));
@@ -172,8 +167,12 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     expect((await perfilDe(s!.profileId))?.display_name).toBe("Ana Prueba");
 
     // El mismo enlace no sirve dos veces.
-    expect(await codigoDe(confirmar(pet(enlace), deps))).toBe("link_invalid");
-    // Y ya puede entrar.
+    expect(
+      await codigoDe(
+        confirmar(pet({ ...enlace, displayName: "Ana Prueba", password: clave }), deps),
+      ),
+    ).toBe("link_invalid");
+    // Y ya puede entrar con la contraseña que eligió.
     expect((await entrar(pet({ email: correo, password: clave }), deps)).status).toBe(204);
   });
 
@@ -182,9 +181,16 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     const vieja = frase();
     const nueva = frase();
     await permitir(correo);
-    await registrar(pet({ email: correo, password: vieja, displayName: "Rita" }), deps);
+    await registrar(pet({ email: correo }), deps);
     const vistos = new Set<string>();
-    await confirmar(pet(await esperarEnlace(correo, "Confirma tu correo", vistos)), deps);
+    await confirmar(
+      pet({
+        ...(await esperarEnlace(correo, "Confirma tu correo", vistos)),
+        displayName: "Rita",
+        password: vieja,
+      }),
+      deps,
+    );
     // Otra sesión abierta (otro teléfono) que E-09 debe cerrar.
     const otro = await entrar(pet({ email: correo, password: vieja }), deps);
     const cookieOtro = cookieDe(otro);
@@ -236,15 +242,16 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     });
 
     const correo = nuevoCorreo("invitada"); // NO se llama a permitir(): lo agrega la invitación
-    const r = await registrar(
-      pet({ email: correo, password: frase(), displayName: "Invitada", invitationToken: token }),
-      deps,
-    );
+    const r = await registrar(pet({ email: correo, invitationToken: token }), deps);
     expect(r.status).toBe(202);
     expect(await usuariosConCorreo(correo), "el hook S-7 no dejó pasar el correo invitado").toBe(1);
 
     const confirmado = await confirmar(
-      pet(await esperarEnlace(correo, "Confirma tu correo")),
+      pet({
+        ...(await esperarEnlace(correo, "Confirma tu correo")),
+        displayName: "Invitada",
+        password: frase(),
+      }),
       deps,
     );
     const s = await verificar(conCookie(cookieDe(confirmado)));
@@ -252,5 +259,108 @@ describe("F4-05b registro, confirmación y recuperación contra Supabase local",
     // Caso 28: confirmar no la mete en el espacio.
     expect(await prisma.membership.count({ where: { profileId: s!.profileId } })).toBe(0);
     expect(await prisma.membership.count({ where: { spaceId: espacio, endedAt: null } })).toBe(1);
+  });
+});
+
+describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo", () => {
+  const metadatoDe = async (correo: string) =>
+    (
+      await dueno.query<{ n: string | null }>(
+        `SELECT raw_user_meta_data->>'display_name' AS n FROM auth.users WHERE email = $1`,
+        [correo],
+      )
+    ).rows[0]?.n;
+
+  it("23 · quien registra el correo de otra persona (por E-02 y directo en Supabase) no deja su contraseña ni su nombre", async () => {
+    const correo = nuevoCorreo("dueña");
+    const ajena = frase();
+    const propia = frase();
+    await permitir(correo);
+
+    // (a) por E-02: ya no acepta contraseña ni nombre.
+    expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
+    // (b) directo en Supabase con la clave publicable, su propia contraseña y su propio nombre.
+    const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
+    await supa.auth.signUp({
+      email: correo,
+      password: ajena,
+      options: { data: { display_name: "Atacante" } },
+    });
+    await new Promise((res) => setTimeout(res, 1_500)); // por si Supabase reenvió el correo
+
+    // La dueña abre el enlace más reciente y define su nombre y su contraseña.
+    const enlace = await esperarEnlace(correo, "Confirma tu correo");
+    const r = await confirmar(
+      pet({ ...enlace, displayName: "Dueña Real", password: propia }),
+      deps,
+    );
+    expect(r.status).toBe(204);
+
+    expect(await codigoDe(entrar(pet({ email: correo, password: ajena }), deps))).toBe(
+      "invalid_credentials",
+    );
+    expect((await entrar(pet({ email: correo, password: propia }), deps)).status).toBe(204);
+    const s = await verificar(conCookie(cookieDe(r)));
+    expect((await perfilDe(s!.profileId))?.display_name).toBe("Dueña Real");
+    expect(await metadatoDe(correo)).toBe("Dueña Real");
+  });
+
+  /** Registra un correo permitido y devuelve el enlace de confirmación (sin abrirlo). */
+  async function pendiente(prefijo: string) {
+    const correo = nuevoCorreo(prefijo);
+    await permitir(correo);
+    await registrar(pet({ email: correo }), deps);
+    const vistos = new Set<string>();
+    return { correo, vistos, enlace: await esperarEnlace(correo, "Confirma tu correo", vistos) };
+  }
+  /** E-08 + E-09: la persona recupera el acceso con una contraseña nueva. */
+  async function recuperarAcceso(correo: string, vistos: Set<string>) {
+    const nueva = frase();
+    await recuperar(pet({ email: correo }), deps);
+    const enlace = await esperarEnlace(correo, "Restablece tu contraseña", vistos);
+    expect(
+      (await restablecer(pet({ tokenHash: enlace.tokenHash, password: nueva }), deps)).status,
+    ).toBe(204);
+    expect((await entrar(pet({ email: correo, password: nueva }), deps)).status).toBe(204);
+  }
+
+  it("24 · un nombre o una contraseña inválidos dan 400 y el mismo enlace sirve después; el enlace usado da link_invalid", async () => {
+    const { correo, enlace } = await pendiente("inval");
+    const bueno = { ...enlace, displayName: "Ana", password: frase() };
+    expect(await codigoDe(confirmar(pet({ ...bueno, displayName: "   " }), deps))).toBe(
+      "invalid_request",
+    );
+    expect(await codigoDe(confirmar(pet({ ...bueno, password: "corta" }), deps))).toBe(
+      "invalid_request",
+    );
+    expect((await confirmar(pet(bueno), deps)).status).toBe(204);
+    expect(await codigoDe(confirmar(pet(bueno), deps))).toBe("link_invalid");
+    expect((await entrar(pet({ email: correo, password: bueno.password }), deps)).status).toBe(204);
+  });
+
+  it("24 · si falla el cierre de las otras sesiones no sale cookie y E-08 + E-09 permiten entrar", async () => {
+    const { correo, vistos, enlace } = await pendiente("cierra");
+    const falla: Partial<DependenciasCuenta> = {
+      ...deps,
+      cerrarOtras: () => Promise.reject(new Error("cierre fallido")),
+    };
+    await expect(
+      confirmar(pet({ ...enlace, displayName: "Ana", password: frase() }), falla),
+    ).rejects.toThrow("cierre fallido");
+    await recuperarAcceso(correo, vistos);
+  });
+
+  it("24 · si falla el cambio de contraseña no sale cookie y E-08 + E-09 permiten entrar", async () => {
+    const { correo, vistos, enlace } = await pendiente("cambia");
+    const fetchRoto: typeof fetch = (entrada, init) =>
+      String(entrada instanceof Request ? entrada.url : entrada).includes("/auth/v1/user") &&
+      init?.method === "PUT"
+        ? Promise.resolve(Response.json({ error_code: "unexpected_failure" }, { status: 500 }))
+        : fetch(entrada, init);
+    const falla: Partial<DependenciasCuenta> = { ...deps, fetch: fetchRoto };
+    await expect(
+      confirmar(pet({ ...enlace, displayName: "Ana", password: frase() }), falla),
+    ).rejects.toBeInstanceOf(Error);
+    await recuperarAcceso(correo, vistos);
   });
 });

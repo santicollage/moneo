@@ -38,3 +38,33 @@ export function cookieSoloConAcceso(tokenAcceso: string): Map<string, string> {
   const json = JSON.stringify({ access_token: tokenAcceso });
   return new Map([[NOMBRE_COOKIE, `base64-${b64url(json)}`]]);
 }
+
+/**
+ * F5-07d2 · caso 28. La cookie de sesión de alguien que nunca tuvo sesión: un token de acceso con la forma de uno real, ya
+ * vencido y con una firma al azar, y un token de refresco inventado. El proxy decide refrescar al ver el `exp` vencido; si
+ * comprueba la firma antes, no llama a Supabase. Sin una sesión real detrás: el refresco, si se pidiera, nunca podría valer.
+ */
+export function cookieFalsaVencida(ahoraS = Math.floor(Date.now() / 1000)): Map<string, string> {
+  const cabecera = b64url(JSON.stringify({ alg: "ES256", typ: "JWT", kid: "kid-inexistente" }));
+  const carga = b64url(
+    JSON.stringify({
+      iss: "https://inexistente.example/auth/v1",
+      aud: "authenticated",
+      role: "authenticated",
+      sub: crypto.randomUUID(),
+      session_id: crypto.randomUUID(),
+      email: "falso@example.com",
+      iat: ahoraS - 7_200,
+      exp: ahoraS - 3_600,
+    }),
+  );
+  const firma = Buffer.from(crypto.getRandomValues(new Uint8Array(64))).toString("base64url");
+  const json = JSON.stringify({
+    access_token: `${cabecera}.${carga}.${firma}`,
+    refresh_token: `r-${crypto.randomUUID()}`,
+    token_type: "bearer",
+    expires_in: 3_600,
+    expires_at: ahoraS - 3_600,
+  });
+  return new Map([[NOMBRE_COOKIE, `base64-${b64url(json)}`]]);
+}

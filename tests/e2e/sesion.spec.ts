@@ -5,7 +5,9 @@
  * Corre en serie: cada caso parte del estado que dejó el anterior (una sola cuenta de prueba).
  *
  *   1. Un correo fuera de la lista ve el mismo «Revisa tu correo», no recibe correo y no se crea.
- *   2. Registro → enlace del correo (apunta a la app) → «confirmado»; la URL ya no trae el fragmento.
+ *   2. Registro (solo el correo) → enlace del correo (apunta a la app) → nombre y contraseña → /empezar; la URL
+ *      ya no trae el fragmento; después se sale y se entra con esa contraseña (F5-07d2, caso 26).
+ *   2b. Quien no confirmó pide otro correo desde /registro y el enlace nuevo sirve.
  *   3. Entrar → /empezar muestra la identidad de E-10; la cookie es HttpOnly y SameSite=Lax.
  *   4. Token de acceso vencido (EN-11): el proxy lo refresca y la sesión sigue.
  *   5. Salir (E-06): la cookie guardada, ya vencida, no vuelve a entrar (CT-03).
@@ -36,6 +38,7 @@ test.describe.configure({ mode: "serial" });
 
 const correo = `e2e-${randomUUID()}@moneo.test`;
 const ajeno = `e2e-ajeno-${randomUUID()}@moneo.test`;
+const pendiente = `e2e-pendiente-${randomUUID()}@moneo.test`;
 // Frases de prueba de ≥ 15 caracteres, distintas en cada corrida. Nunca contraseñas reales.
 const clave = `frase de prueba ${randomBytes(6).toString("hex")}`;
 const claveNueva = `otra frase nueva ${randomBytes(6).toString("hex")}`;
@@ -44,6 +47,7 @@ const nuevoContexto = (browser: Browser) => browser.newContext({ baseURL: BASE }
 
 test.beforeAll(async () => {
   await permitir(correo);
+  await permitir(pendiente);
 });
 
 // El contador por IP se comparte entre corridas locales: ver `reiniciarContadorIp`.
@@ -53,6 +57,7 @@ test.beforeEach(async () => {
 
 test.afterAll(async () => {
   await quitarPermiso(correo);
+  await quitarPermiso(pendiente);
   await dueno.end();
 });
 
@@ -60,10 +65,8 @@ test("1 · un correo fuera de la lista recibe la misma respuesta y no se registr
   page,
 }) => {
   await abrir(page, "/registro");
-  await page.getByLabel("Nombre").fill("Ajeno");
   await page.getByLabel("Correo").fill(ajeno);
-  await page.getByLabel("Contraseña", { exact: true }).fill(clave);
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
   await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
 
   // Tiempo de sobra para que Mailpit lo hubiera recibido (el permitido llega en < 1 s).
@@ -72,21 +75,61 @@ test("1 · un correo fuera de la lista recibe la misma respuesta y no se registr
   expect(await usuariosConCorreo(ajeno)).toBe(0);
 });
 
-test("2 · registro y confirmación con el enlace del correo", async ({ page }) => {
+test("2 · registro solo con el correo; el nombre y la contraseña se eligen al abrir el enlace y se entra a /empezar", async ({
+  page,
+}) => {
   await abrir(page, "/registro");
-  await page.getByLabel("Nombre").fill("Ana E2E");
+  // El formulario ya no pide ni nombre ni contraseña.
+  await expect(page.getByLabel("Nombre")).toHaveCount(0);
+  await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
   await page.getByLabel("Correo").fill(correo);
-  await page.getByLabel("Contraseña", { exact: true }).fill(clave);
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
   await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
 
   const enlace = await enlaceDelCorreo(correo, "Confirma tu correo", "/confirmar");
   expect(enlace.startsWith(`${BASE}/confirmar#token_hash=`)).toBe(true);
 
   await page.goto(enlace);
-  await expect(page.getByText("Listo, tu correo quedó confirmado.")).toBeVisible();
-  // S-6: el token no se queda en la barra ni en el historial.
+  await page.waitForLoadState("networkidle");
+  // S-6: el token no se queda en la barra ni en el historial, y abrir la página no gasta el enlace.
   await expect(page).toHaveURL(`${BASE}/confirmar`);
+  await page.getByLabel("Nombre").fill("Ana E2E");
+  await page.getByLabel("Contraseña", { exact: true }).fill(clave);
+  await page.getByRole("button", { name: "Crear mi cuenta" }).click();
+  await expect(page).toHaveURL(`${BASE}/empezar`);
+  await expect(page.getByTestId("identidad")).toContainText("Ana E2E");
+
+  // Y después puede salir y volver a entrar con la contraseña que eligió.
+  await page.getByRole("button", { name: "Salir", exact: true }).click();
+  await expect(page).toHaveURL(`${BASE}/entrar`);
+  await entrar(page, correo, clave);
+});
+
+test("2b · quien no confirmó pide otro correo desde /registro y el enlace nuevo sirve", async ({
+  page,
+}) => {
+  await abrir(page, "/registro");
+  await page.getByLabel("Correo").fill(pendiente);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
+  const primero = await enlaceDelCorreo(pendiente, "Confirma tu correo", "/confirmar");
+
+  await abrir(page, "/registro");
+  await page.getByLabel("Correo").fill(pendiente);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
+  const segundo = await enlaceDelCorreo(pendiente, "Confirma tu correo", "/confirmar", 20_000, [
+    primero,
+  ]);
+  expect(segundo).not.toBe(primero);
+
+  await page.goto(segundo);
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Nombre").fill("Pendiente E2E");
+  await page.getByLabel("Contraseña", { exact: true }).fill(claveNueva);
+  await page.getByRole("button", { name: "Crear mi cuenta" }).click();
+  await expect(page).toHaveURL(`${BASE}/empezar`);
+  await expect(page.getByTestId("identidad")).toContainText(pendiente);
 });
 
 test("3 · entrar muestra la identidad (E-10) y la cookie es HttpOnly", async ({ browser }) => {

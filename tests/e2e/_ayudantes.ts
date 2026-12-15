@@ -19,13 +19,16 @@ const NOMBRE = "moneo-sesion";
 const PREFIJO = "base64-";
 
 /**
- * Pone en cero SOLO el contador por IP (DN-2) de la base LOCAL. En local todas las peticiones llegan
- * sin cabecera de IP y comparten un solo contador (20 por 15 min): varias corridas seguidas de E2E-5
- * lo agotarían. El contador de la CUENTA no se toca a propósito: E2E-5 entra 8 veces con una misma
- * cuenta y solo pasa si un login correcto borra los fallos (F4-05c, RNF-SEG-02).
+ * Pone en cero SOLO los contadores por IP de la base LOCAL: el de login (DN-2) y los dos de las rutas públicas de
+ * auth (F5-07d2: `auth_mail:ip` y `auth_link:ip`, 10 por 15 min). En local todas las peticiones llegan sin cabecera de IP
+ * y comparten un solo contador por ámbito: varias corridas seguidas de E2E-5 los agotarían. El contador de la CUENTA no se
+ * toca a propósito: E2E-5 entra varias veces con una misma cuenta y solo pasa si un login correcto borra los fallos
+ * (F4-05c, RNF-SEG-02).
  */
 export async function reiniciarContadorIp(): Promise<void> {
-  await dueno.query(`DELETE FROM rate_limit_counter WHERE scope = 'login:ip'`);
+  await dueno.query(
+    `DELETE FROM rate_limit_counter WHERE scope IN ('login:ip', 'auth_mail:ip', 'auth_link:ip')`,
+  );
 }
 
 /** Abre una ruta y espera a que la página hidrate (antes, un clic no llega a React). */
@@ -53,20 +56,23 @@ export async function correosPara(correo: string): Promise<number> {
   return messages.length;
 }
 
-/** Espera el correo con `asunto` para `correo` y devuelve el `href` del enlace a `ruta`. */
+/**
+ * Espera el correo con `asunto` para `correo` y devuelve el `href` del enlace a `ruta`. Con `excluir`, ignora los enlaces
+ * que ya se vieron y devuelve el primero nuevo (el de un correo reenviado).
+ */
 export async function enlaceDelCorreo(
   correo: string,
   asunto: string,
   ruta: "/confirmar" | "/restablecer",
   plazoMs = 20_000,
+  excluir: readonly string[] = [],
 ): Promise<string> {
   const fin = Date.now() + plazoMs;
   while (Date.now() < fin) {
     const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${correo}"`)}`);
     if (r.ok) {
       const { messages } = (await r.json()) as { messages: Resumen[] };
-      const m = messages.find((x) => x.Subject.includes(asunto));
-      if (m) {
+      for (const m of messages.filter((x) => x.Subject.includes(asunto))) {
         const det = (await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()) as {
           HTML: string;
         };
@@ -75,7 +81,7 @@ export async function enlaceDelCorreo(
         );
         const href = hrefs.find((h) => h.includes(`${ruta}#token_hash=`));
         if (!href) throw new Error(`El correo «${asunto}» no trae un enlace a ${ruta}.`);
-        return href;
+        if (!excluir.includes(href)) return href;
       }
     }
     await new Promise((res) => setTimeout(res, 300));

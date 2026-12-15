@@ -1,6 +1,13 @@
 // F4-05a · EN-11, R54: el proxy refresca solo con ≤ 60 s, una vez, y deja cookies HttpOnly con solo tokens.
+import { decodeJwt, errors, type JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { claims, cookiesDeSesion, firmar, llaves } from "../../../../tests/autorizacion/jwt";
+import {
+  claims,
+  cookiesDeSesion,
+  EMISOR,
+  firmar,
+  llaves,
+} from "../../../../tests/autorizacion/jwt";
 import {
   CONFIG_AUTH,
   errorGotrue,
@@ -44,6 +51,7 @@ async function escenario(
   });
   const r = await refrescarSiHaceFalta(cookies, {
     crearCliente: (f, senal) => clienteConCookies(f, CONFIG_AUTH, conSenal(g.fetch, senal)),
+    opciones: () => ({ emisor: EMISOR, claves: ll.jwks }),
     plazoMs: 300,
   });
   return { r, g, nuevo };
@@ -154,5 +162,135 @@ describe("F4-05a refrescarSiHaceFalta", () => {
     await new Promise((ok) => setTimeout(ok, 1_000));
     // Tras el corte, los reintentos de auth-js fallan sin llegar a la red.
     expect(g.llamadas.length).toBe(hechas);
+  });
+});
+
+// ───────────────────────── F5-07d2 · caso 27: la firma se comprueba ANTES de llamar a Supabase ─────────────────────────
+describe("F5-07d2 [27] el refresco comprueba la firma antes de llamar a Supabase", () => {
+  type Claves = Parameters<typeof refrescarSiHaceFalta>[1] extends infer D
+    ? D extends { opciones?: () => { claves: infer C } }
+      ? C
+      : never
+    : never;
+
+  async function conToken(
+    fabricar: (ll: Awaited<ReturnType<typeof llaves>>, t: number) => Promise<string>,
+    opciones: { claves?: Claves } = {},
+  ) {
+    const ll = await llaves();
+    const t = ahoraS();
+    const nuevo = await firmar(ll.privada, claims(t, { exp: t + 3600 }));
+    const g = gotrueFalso(() => sesionNueva(nuevo, "refresco-2", t));
+    const acceso = await fabricar(ll, t);
+    const cookies = cookiesDeSesion({
+      access_token: acceso,
+      refresh_token: "refresco-1",
+      token_type: "bearer",
+      expires_at: decodeJwt(acceso).exp,
+      expires_in: (decodeJwt(acceso).exp ?? t) - t,
+    });
+    const r = await refrescarSiHaceFalta(cookies, {
+      crearCliente: (f, senal) => clienteConCookies(f, CONFIG_AUTH, conSenal(g.fetch, senal)),
+      opciones: () => ({ emisor: EMISOR, claves: opciones.claves ?? ll.jwks }),
+      plazoMs: 300,
+    });
+    return { r, g };
+  }
+  const vencido =
+    (extra: JWTPayload = {}) =>
+    (ll: Awaited<ReturnType<typeof llaves>>, t: number) =>
+      firmar(ll.privada, claims(t, { exp: t - 120, ...extra }));
+
+  const FALSOS: [string, (ll: Awaited<ReturnType<typeof llaves>>, t: number) => Promise<string>][] =
+    [
+      [
+        "vencido y con la firma de otra clave (mismo kid)",
+        async (_ll, t) => firmar((await llaves()).privada, claims(t, { exp: t - 120 })),
+      ],
+      [
+        "vencido con alg none",
+        (_ll, t) => {
+          const b = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+          return Promise.resolve(
+            `${b({ alg: "none", typ: "JWT" })}.${b(claims(t, { exp: t - 120 }))}.`,
+          );
+        },
+      ],
+      [
+        "vencido firmado con HS256",
+        (_ll, t) =>
+          firmar(
+            new TextEncoder().encode("secreto-de-prueba-de-32-bytes-o-mas!"),
+            claims(t, { exp: t - 120 }),
+            {
+              alg: "HS256",
+              kid: "k1",
+            },
+          ),
+      ],
+      [
+        "vencido con un kid desconocido",
+        (ll, t) =>
+          firmar(ll.privada, claims(t, { exp: t - 120 }), { alg: "ES256", kid: "no-existe" }),
+      ],
+      ["vencido con otro emisor", vencido({ iss: "https://otro.example/auth/v1" })],
+      ["vencido con otra audiencia", vencido({ aud: "otra" })],
+      [
+        "por vencer (30 s) pero con la firma de otra clave",
+        async (_ll, t) => firmar((await llaves()).privada, claims(t, { exp: t + 30 })),
+      ],
+    ];
+
+  it.each(FALSOS)("%s → 0 llamadas a Supabase y la petición sigue", async (_n, fabricar) => {
+    const { r, g } = await conToken(fabricar);
+    expect(r).toEqual({ estado: "no_aplica" });
+    expect(g.llamadas).toHaveLength(0);
+  });
+
+  it("vencido con firma, emisor y audiencia válidos → 1 llamada y sesión refrescada", async () => {
+    const { r, g } = await conToken(vencido());
+    expect(r.estado).toBe("refrescada");
+    expect(g.llamadas).toHaveLength(1);
+  });
+
+  it("vigente con 30 s y firma válida → 1 llamada", async () => {
+    const { r, g } = await conToken((ll, t) => firmar(ll.privada, claims(t, { exp: t + 30 })));
+    expect(r.estado).toBe("refrescada");
+    expect(g.llamadas).toHaveLength(1);
+  });
+
+  it("con más de 60 s no se comprueba nada: ni claves ni Supabase", async () => {
+    const claves = vi.fn(() => Promise.reject(new Error("no debía pedir claves")));
+    const { r, g } = await conToken((ll, t) => firmar(ll.privada, claims(t, { exp: t + 3000 })), {
+      claves: claves as unknown as Claves,
+    });
+    expect(r).toEqual({ estado: "no_aplica" });
+    expect(claves).not.toHaveBeenCalled();
+    expect(g.llamadas).toHaveLength(0);
+  });
+
+  it("JWKS caído (error de red o de formato) → fallo, 0 llamadas y sin cookies", async () => {
+    for (const falla of [
+      new errors.JWKSTimeout(),
+      new errors.JWKSInvalid("x"),
+      new TypeError("red"),
+    ]) {
+      const { r, g } = await conToken(vencido(), {
+        claves: (() => Promise.reject(falla)) as unknown as Claves,
+      });
+      expect(r.estado).toBe("fallo");
+      expect(g.llamadas).toHaveLength(0);
+    }
+  });
+
+  it("JWKS que no responde → fallo dentro del plazo de refresco y 0 llamadas", async () => {
+    vi.useRealTimers();
+    const inicio = Date.now();
+    const { r, g } = await conToken(vencido(), {
+      claves: (() => new Promise(() => {})) as unknown as Claves,
+    });
+    expect(r).toEqual({ estado: "fallo", errorCode: "refresh_timeout" });
+    expect(Date.now() - inicio).toBeLessThan(1_500);
+    expect(g.llamadas).toHaveLength(0);
   });
 });
