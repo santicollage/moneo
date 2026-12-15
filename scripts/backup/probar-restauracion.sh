@@ -215,7 +215,7 @@ igual "moneo_app: sin LOGIN, superusuario, CREATEDB, CREATEROLE, herencia, BYPAS
   "$(q "$PG_D" -c "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = 'moneo_app'")"
 igual "moneo_app: los tres tiempos exactos" "idle_in_transaction_session_timeout=10s,lock_timeout=5s,statement_timeout=15s" \
   "$(q "$PG_D" -c "SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole CROSS JOIN LATERAL unnest(s.setconfig) c WHERE r.rolname = 'moneo_app' AND s.setdatabase = 0")"
-igual "moneo_app: USAGE y no CREATE en public" "t|f" "$(q "$PG_D" -c "SELECT has_schema_privilege('moneo_app', 'public', 'USAGE') || chr(124) || has_schema_privilege('moneo_app', 'public', 'CREATE')")"
+igual "moneo_app: USAGE y no CREATE en public" "true|false" "$(q "$PG_D" -c "SELECT has_schema_privilege('moneo_app', 'public', 'USAGE') || chr(124) || has_schema_privilege('moneo_app', 'public', 'CREATE')")"
 igual "anon, authenticated y service_role: sin privilegios por defecto (de postgres, en public ni globales)" 0 "$(privilegios_por_defecto "$PG_D")"
 igual "una tabla nueva de postgres en public nace sin permisos para anon" 0 "$(q "$PG_D" -c "CREATE TABLE public.zz_nueva (id int)" -c "SELECT count(*) FROM information_schema.role_table_grants WHERE table_name = 'zz_nueva' AND grantee IN ('anon', 'authenticated', 'service_role')" | tail -n 1)"
 SIN_COMENTARIOS=$(grep -v '^[[:space:]]*--' "$PREP" 2> /dev/null)
