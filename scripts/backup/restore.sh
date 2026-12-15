@@ -37,7 +37,7 @@ SQL
     case "$t" in
       rol) mensajes+="no existe el rol moneo_app; " ;;
       tiempos) mensajes+="los tiempos límite de moneo_app no son los exactos (lock_timeout=5s, statement_timeout=15s, idle_in_transaction_session_timeout=10s); " ;;
-      defecto) mensajes+="postgres concede privilegios por defecto a anon, authenticated o service_role; " ;;
+      defecto) mensajes+="hay privilegios por defecto para anon, authenticated o service_role; " ;;
       tablas) mensajes+="anon, authenticated o service_role tienen permisos de tabla en public; " ;;
     esac
   done
@@ -49,7 +49,7 @@ SQL
 }
 
 if [[ "${CREATE_MISSING_ROLES:-0}" == "1" ]]; then
-  echo "aviso: CREATE_MISSING_ROLES=1: se omite la comprobación del destino (solo para ensayos en un Postgres vacío)"
+  echo "aviso: CREATE_MISSING_ROLES=1: se omite la comprobación del destino (solo para ensayos en una base vacía)"
 else
   comprobar_destino "antes de restaurar"
 fi
