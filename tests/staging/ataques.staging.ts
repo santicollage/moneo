@@ -385,6 +385,7 @@ describe("c9 [enumeración] el correo de SE y uno inventado dan la misma respues
         etiqueta: `${id} (inventado)`,
       });
       conteo.c9 = (conteo.c9 ?? 0) + 1;
+      expect(a.status, `${id} con el correo de SE: ${describir(a)}`).toBe(202);
       expect(mismaRespuesta(a, b), `${id}: SE → ${describir(a)}; inventado → ${describir(b)}`).toBe(
         true,
       );
@@ -437,7 +438,9 @@ describe("no vacuidad y 5xx", () => {
     expect(hechas("c3")).toBe(8);
     expect(hechas("c4")).toBe(6 * 6 + 3 + 3);
     expect(hechas("c5")).toBe(4 * 2 + 2 * 2 * 4);
-    expect(hechas("c6")).toBeGreaterThan(30);
+    expect(hechas("c6"), "c6 = rutas distintas + 3 OPTIONS").toBe(
+      new Set(Object.values(RUTAS).map((r) => r.path)).size + 3,
+    );
     expect(hechas("c7")).toBe(4);
     expect(hechas("c9")).toBe(4);
     expect(hechas("c11")).toBe(2);

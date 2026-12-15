@@ -278,3 +278,26 @@ describe("F5-07d1 [4b] un sustituto suelto en un texto libre (comportamiento de 
     },
   );
 });
+
+/** F5-07d1 · control de c4: el 400 del `\u0000` en staging viene del NUL y de nada más (el mismo cuerpo sin NUL es válido). */
+describe("F5-07d1 [c4 control] los cuerpos con `\u0000` solo se distinguen de los válidos por el NUL", () => {
+  const casos = [
+    ["E-20", "name"],
+    ["E-33", "name"],
+    ["E-29", "note"],
+  ] as const;
+  it.each(casos)("%s · %s", (id, campo) => {
+    const ejemplo = (RUTAS[id].example as { body: Record<string, unknown> }).body;
+    const esquema = (
+      RUTAS[id] as unknown as { input: { safeParse: (v: unknown) => { success: boolean } } }
+    ).input;
+    expect(
+      esquema.safeParse({ ...ejemplo, [campo]: "ab" }).success,
+      "sin NUL debe ser válido",
+    ).toBe(true);
+    expect(
+      esquema.safeParse({ ...ejemplo, [campo]: "a\u0000b" }).success,
+      "con NUL debe fallar",
+    ).toBe(false);
+  });
+});
