@@ -96,6 +96,10 @@ test("2 · registro solo con el correo; el nombre y la contraseña se eligen al 
   });
   await page.goto(enlace);
   await expect(page.getByLabel("Nombre")).toBeVisible();
+  // Margen para que una petición de un efecto tardío saliera: si sale, el enlace se gastó al abrir la página.
+  await expect(
+    page.waitForRequest((r) => r.url().includes("/api/v1/auth/confirm"), { timeout: 1_500 }),
+  ).rejects.toThrow();
   expect(confirmaciones).toEqual([]);
   // S-6: el token no se queda en la barra ni en el historial, y abrir la página no gasta el enlace.
   await expect(page).toHaveURL(`${BASE}/confirmar`);
