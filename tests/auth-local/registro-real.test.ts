@@ -279,17 +279,21 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
 
     // (a) por E-02: ya no acepta contraseña ni nombre.
     expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
+    const vistos = new Set<string>();
+    const primero = await esperarEnlace(correo, "Confirma tu correo", vistos);
     // (b) directo en Supabase con la clave publicable, su propia contraseña y su propio nombre.
     const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
-    await supa.auth.signUp({
+    const { error: errorAtaque } = await supa.auth.signUp({
       email: correo,
       password: ajena,
       options: { data: { display_name: "Atacante" } },
     });
-    await new Promise((res) => setTimeout(res, 1_500)); // por si Supabase reenvió el correo
+    expect(errorAtaque, "el registro directo del atacante debe llegar a Supabase").toBeNull();
 
-    // La dueña abre el enlace más reciente y define su nombre y su contraseña.
-    const enlace = await esperarEnlace(correo, "Confirma tu correo");
+    // La dueña abre el enlace más reciente (si Supabase reenvió el correo) o el primero; define nombre y contraseña.
+    const enlace = await esperarEnlace(correo, "Confirma tu correo", vistos, 4_000).catch(
+      () => primero,
+    );
     const r = await confirmar(
       pet({ ...enlace, displayName: "Dueña Real", password: propia }),
       deps,
@@ -360,7 +364,7 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
     const falla: Partial<DependenciasCuenta> = { ...deps, fetch: fetchRoto };
     await expect(
       confirmar(pet({ ...enlace, displayName: "Ana", password: frase() }), falla),
-    ).rejects.toBeInstanceOf(Error);
+    ).rejects.toMatchObject({ name: "PasswordUpdateFailed", code: "unexpected_failure" });
     await recuperarAcceso(correo, vistos);
   });
 });

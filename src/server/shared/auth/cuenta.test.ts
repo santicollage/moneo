@@ -36,12 +36,17 @@ const INVITACION = ["invitacion", "de", "prueba"].join("-");
 
 function logFalso() {
   const avisos: { evento: string; campos: unknown }[] = [];
+  /** TODO lo que se registra, de cualquier nivel (para comprobar que algo no aparece en ningún log). */
+  const todos: { nivel: string; evento: string; campos: unknown }[] = [];
   const log: Logger = {
-    info: () => {},
-    error: () => {},
-    warn: (evento, campos) => avisos.push({ evento, campos }),
+    info: (evento, campos) => todos.push({ nivel: "info", evento, campos }),
+    error: (evento, campos) => todos.push({ nivel: "error", evento, campos }),
+    warn: (evento, campos) => {
+      avisos.push({ evento, campos });
+      todos.push({ nivel: "warn", evento, campos });
+    },
   };
-  return { log, avisos };
+  return { log, avisos, todos };
 }
 
 type Arreglo = {
@@ -56,7 +61,7 @@ type Arreglo = {
 
 function arreglo(a: Arreglo) {
   const g = gotrueFalso(a.responder);
-  const { log, avisos } = logFalso();
+  const { log, avisos, todos } = logFalso();
   const intentos: string[] = [];
   const reinicios: string[] = [];
   const perfiles: [string, string][] = [];
@@ -89,7 +94,7 @@ function arreglo(a: Arreglo) {
       return a.permitirPorInvitacion ? a.permitirPorInvitacion(token, correo) : true;
     },
   };
-  return { deps, g, avisos, intentos, reinicios, perfiles, invitaciones };
+  return { deps, g, avisos, logs: todos, intentos, reinicios, perfiles, invitaciones };
 }
 
 function peticion(cuerpo: unknown, cookie?: string) {
@@ -162,7 +167,7 @@ describe("E-02 registro (S-7, UC-01 A1/A2): solo correo, contraseña aleatoria",
       await registrar(peticion({ email: CORREO }), a.deps);
       const clave = (a.g.llamadas[0]!.cuerpo as { password: string }).password;
       expect(clave).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(JSON.stringify(a.avisos)).not.toContain(clave);
+      expect(JSON.stringify(a.logs)).not.toContain(clave);
       claves.push(clave);
     }
     expect(new Set(claves).size).toBe(3);
@@ -336,6 +341,18 @@ describe("E-03 y E-08: 202 siempre, con límite por IP y por correo (RNF-SEG-03)
     expect(e.codigo).toBe("invalid_request");
     expect(a.intentos).toEqual([]);
   });
+
+  it.each([
+    ["E-03", reenviarConfirmacion],
+    ["E-08", recuperar],
+  ] as const)(
+    "%s con un 4xx de Supabase que no es 429 responde 202 igual y se anota solo el código",
+    async (_id, fn) => {
+      const a = arreglo({ responder: () => errorGotrue(422, "validation_failed") });
+      expect((await fn(peticion({ email: CORREO }), a.deps)).status).toBe(202);
+      expect(a.avisos.map((x) => x.evento)).toEqual(["auth_rejected"]);
+    },
+  );
 
   it("E-08 con el límite de correo de Supabase (`over_email_send_rate_limit`) responde 202 igual", async () => {
     const a = arreglo({ responder: () => errorGotrue(429, "over_email_send_rate_limit") });
@@ -810,6 +827,24 @@ describe("29 · los dos límites por IP (E-02, E-03 y E-08 comparten uno; E-04 y
     expect((await recuperar(peticion({ email: correoN(1) }), deps)).status).toBe(202);
   });
 
+  it("otra IP no se ve afectada, y agotar el tope de enlaces no toca el de correo", async () => {
+    const a = arreglo({ responder: supaBueno });
+    const deps = conLimiteReal(a);
+    for (let i = 0; i < 10; i++) {
+      await restablecer(peticion({ tokenHash: `r${i}`, password: OTRA_FRASE }), deps);
+    }
+    expect(
+      (await errorDe(restablecer(peticion({ tokenHash: "z", password: OTRA_FRASE }), deps))).codigo,
+    ).toBe("too_many_attempts");
+    // El tope de correo (E-02, E-03, E-08) sigue libre.
+    expect((await registrar(peticion({ email: CORREO }), deps)).status).toBe(202);
+    // Otra IP tiene su propio contador.
+    const otraIp = { ...deps, ip: () => "198.51.100.77" };
+    expect(
+      (await restablecer(peticion({ tokenHash: "w", password: OTRA_FRASE }), otraIp)).status,
+    ).toBe(204);
+  });
+
   it("un cuerpo inválido da 400 y no gasta el tope", async () => {
     const a = arreglo({ responder: () => Response.json({}) });
     const deps = conLimiteReal(a);
@@ -880,6 +915,13 @@ describe("30 · un 429 de Supabase que no es del correo → 503 `busy` con Retry
       expect((await llamar(a.deps)).status).toBe(202);
     },
   );
+
+  it("E-05 con un 429 general no reinicia ni cuenta nada más que los dos intentos previos", async () => {
+    const a = arreglo({ responder: () => errorGotrue(429, "over_request_rate_limit") });
+    await errorDe(entrar(peticion({ email: CORREO, password: FRASE }), a.deps));
+    expect(a.intentos).toEqual(["login:ip=203.0.113.7", `login:account=${CORREO}`]);
+    expect(a.reinicios).toEqual([]);
+  });
 
   it("E-05 con un 400 de credenciales sigue siendo 401 (el 429 no cambia lo demás)", async () => {
     const a = arreglo({ responder: () => errorGotrue(400, "invalid_credentials") });

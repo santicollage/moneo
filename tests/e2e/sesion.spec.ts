@@ -89,8 +89,14 @@ test("2 · registro solo con el correo; el nombre y la contraseña se eligen al 
   const enlace = await enlaceDelCorreo(correo, "Confirma tu correo", "/confirmar");
   expect(enlace.startsWith(`${BASE}/confirmar#token_hash=`)).toBe(true);
 
+  // Abrir la página no gasta el enlace: no sale ninguna petición a E-04 hasta enviar el formulario.
+  const confirmaciones: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/v1/auth/confirm")) confirmaciones.push(r.url());
+  });
   await page.goto(enlace);
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByLabel("Nombre")).toBeVisible();
+  expect(confirmaciones).toEqual([]);
   // S-6: el token no se queda en la barra ni en el historial, y abrir la página no gasta el enlace.
   await expect(page).toHaveURL(`${BASE}/confirmar`);
   await page.getByLabel("Nombre").fill("Ana E2E");
@@ -124,7 +130,7 @@ test("2b · quien no confirmó pide otro correo desde /registro y el enlace nuev
   expect(segundo).not.toBe(primero);
 
   await page.goto(segundo);
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByLabel("Nombre")).toBeVisible();
   await page.getByLabel("Nombre").fill("Pendiente E2E");
   await page.getByLabel("Contraseña", { exact: true }).fill(claveNueva);
   await page.getByRole("button", { name: "Crear mi cuenta" }).click();
