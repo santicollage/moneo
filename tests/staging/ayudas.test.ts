@@ -242,3 +242,39 @@ describe("_rutas: el cuerpo válido sobre Y no lleva ids de otros recursos (pasa
     for (const d of ESCRITURAS.filter((x) => x.id !== "E-15")) expect("input" in d).toBe(true);
   });
 });
+
+/**
+ * F5-07d1 · caso 4b. Un sustituto suelto (`\ud800`) en un texto libre HOY pasa la validación y Postgres guardaría «�».
+ * Esta prueba afirma el comportamiento de HOY (los esquemas lo ACEPTAN) y se registra como hallazgo bajo.
+ * F5-07d2 la INVIERTE: cuando los esquemas lo rechacen, estas aserciones pasan a `false`.
+ * Se comprueba contra los esquemas; nunca contra staging.
+ */
+describe("F5-07d1 [4b] un sustituto suelto en un texto libre (comportamiento de hoy: se acepta)", () => {
+  const TEXTOS_LIBRES = ["name", "displayName", "note"];
+  const conTextoLibre = Object.values(RUTAS).flatMap((def) => {
+    const cuerpo = (def.example as { body?: Record<string, unknown> }).body;
+    if (cuerpo === undefined || !("input" in def)) return [];
+    return TEXTOS_LIBRES.filter((campo) => typeof cuerpo[campo] === "string").map((campo) => ({
+      id: def.id,
+      campo,
+      def,
+      cuerpo,
+    }));
+  });
+
+  it("no vacuidad: hay textos libres en varias escrituras", () => {
+    expect(conTextoLibre.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it.each(conTextoLibre.map((c) => [c.id, c.campo, c] as const))(
+    "%s · %s: con `\ud800` el esquema lo acepta (d2 lo invierte)",
+    (_id, campo, c) => {
+      const esquema = (
+        c.def as unknown as { input: { safeParse: (v: unknown) => { success: boolean } } }
+      ).input;
+      // Control: el cuerpo de ejemplo es válido, así que un fallo de abajo se debe al sustituto y no a otra cosa.
+      expect(esquema.safeParse(c.cuerpo).success, "el ejemplo debe ser válido").toBe(true);
+      expect(esquema.safeParse({ ...c.cuerpo, [campo]: "a\ud800b" }).success).toBe(true);
+    },
+  );
+});

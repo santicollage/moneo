@@ -13,6 +13,7 @@
 import { leerTokens, NOMBRE_COOKIE } from "../../src/server/shared/auth/cookie-sesion";
 import { CUERPO_404, cuerpoProblema } from "../../src/server/shared/http/problem";
 import type { Sujeto } from "../../src/contracts/shared/routes";
+import { peticionCruda, type OpcionesCrudas } from "./_crudo";
 import { exigirStaging } from "./_guardia";
 
 export type SujetoReal = Exclude<Sujeto, "An">;
@@ -180,6 +181,39 @@ export class Recolector {
   }
 }
 
+/** ¿El cuerpo crudo es un JSON con un `token` de texto? (solo así E-16 y E-17 gastan su límite). */
+function traeToken(cuerpo: Buffer | string | undefined): boolean {
+  try {
+    const v = JSON.parse(cuerpo?.toString() ?? "null") as { token?: unknown } | null;
+    return typeof v?.token === "string";
+  } catch {
+    return false;
+  }
+}
+
+/** Arma una `Respuesta` de lo que salió por el cable: estado, cabeceras y texto. */
+export function construirRespuesta(status: number, headers: Headers, texto: string): Respuesta {
+  let analizado: { ok: true; valor: unknown } | { ok: false } | undefined;
+  const json = (): unknown => {
+    if (analizado === undefined) {
+      try {
+        analizado = { ok: true, valor: JSON.parse(texto) };
+      } catch {
+        analizado = { ok: false };
+      }
+    }
+    return analizado.ok ? analizado.valor : undefined;
+  };
+  let code: string | null = null;
+  if (status >= 400) {
+    const v = json();
+    if (typeof v === "object" && v !== null && typeof (v as { code?: unknown }).code === "string") {
+      code = (v as { code: string }).code;
+    }
+  }
+  return { status, headers, texto, requestId: headers.get("x-request-id"), code, json };
+}
+
 /** Cabecera que falta en una respuesta de `/api/v1` (c14). */
 export type FaltaDeCabecera = { readonly ruta: string; readonly cabecera: string };
 
@@ -197,7 +231,11 @@ export function crearCliente(env: Env = process.env) {
     cabecerasFaltantes: [] as FaltaDeCabecera[],
   };
 
-  function revisarCabeceras(etiqueta: string, res: Response, ruta: string): void {
+  function revisarCabeceras(
+    etiqueta: string,
+    res: { status: number; headers: Headers },
+    ruta: string,
+  ): void {
     if (!ruta.startsWith("/api/v1")) return;
     estado.respuestasRevisadas++;
     const falta = (cabecera: string) =>
@@ -318,6 +356,72 @@ export function crearCliente(env: Env = process.env) {
     return respuesta;
   }
 
+  /**
+   * F5-07d1 · Una petición TAL CUAL (sin `Origin`, por trozos, otro `Content-Type`, `DELETE`, `OPTIONS`…). Misma guardia
+   * (el origen sale de ella), mismos contadores y misma revisión de cabeceras que `llamar`, salvo las respuestas de la
+   * plataforma (405, `OPTIONS` y las que no traen `X-Request-Id`). Aquí CUALQUIER 5xx (también 503) es un hallazgo.
+   * `origin`: ausente → el de staging en lo que no es GET; `null` → ninguno. Un 429 aborta salvo `permitir429`.
+   */
+  async function crudo(
+    ruta: string,
+    op: Omit<OpcionesCrudas, "origin" | "cookie"> & {
+      origin?: string | null;
+      sesion?: SesionStaging | null;
+      cookies?: ReadonlyMap<string, string>;
+      etiqueta?: string;
+      permitir429?: boolean;
+    },
+  ): Promise<Respuesta> {
+    const etiqueta = op.etiqueta ?? `${op.metodo} ${ruta.split("?")[0]}`;
+    const donde = `${etiqueta} (${op.sesion?.sujeto ?? "An"})`;
+    if (estado.abortado !== null) {
+      throw new Error(
+        `Corrida abortada por un 429 en ${estado.abortado}: no se hacen más peticiones.`,
+      );
+    }
+    if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(ruta) && op.sesion) {
+      if (traeToken(op.cuerpo)) {
+        const n = (estado.invitaciones.get(op.sesion.sujeto) ?? 0) + 1;
+        if (n > INVITACIONES_MAXIMAS_POR_PERSONA) {
+          throw new Error(
+            `Se pasaría de ${INVITACIONES_MAXIMAS_POR_PERSONA} llamadas a E-16 y E-17 para ${op.sesion.sujeto}: no se hace.`,
+          );
+        }
+        estado.invitaciones.set(op.sesion.sujeto, n);
+      }
+    }
+    const jarra = op.cookies ?? op.sesion?.cookies;
+    const origin = op.origin === undefined ? (op.metodo === "GET" ? null : origen) : op.origin;
+    estado.peticiones++;
+    let cruda;
+    try {
+      cruda = await peticionCruda(origen, ruta, {
+        ...op,
+        origin,
+        cookie: jarra && jarra.size > 0 ? cabeceraCookie(jarra) : undefined,
+      });
+    } catch (e) {
+      throw new Error(`Fallo de red en ${donde} (${e instanceof Error ? e.message : "error"}).`, {
+        cause: e,
+      });
+    }
+    if (op.sesion && !op.cookies) op.sesion.aplicar(cruda.headers.getSetCookie());
+    const respuesta = construirRespuesta(cruda.status, cruda.headers, cruda.texto);
+    if (op.metodo !== "OPTIONS" && cruda.status !== 405 && respuesta.requestId !== null) {
+      revisarCabeceras(donde, cruda, ruta.split("?")[0] ?? ruta);
+    }
+    if (cruda.status === 429 && op.permitir429 !== true) {
+      estado.abortado = donde;
+      throw new Error(`429 en ${donde}: se aborta la corrida (${describir(respuesta)}).`);
+    }
+    if (cruda.status >= 500) {
+      const linea = `HALLAZGO 5xx: ${donde} → ${describir(respuesta)}`;
+      estado.hallazgos500.push(linea);
+      console.error(linea);
+    }
+    return respuesta;
+  }
+
   /** E-05. Cuenta el login: más de dos por cuenta en una corrida lanza sin llamar. */
   async function iniciarSesion(sujeto: SujetoReal): Promise<SesionStaging> {
     const n = (estado.logins.get(sujeto) ?? 0) + 1;
@@ -407,6 +511,7 @@ export function crearCliente(env: Env = process.env) {
     origen,
     llamar,
     iniciarSesion,
+    crudo,
     refrescarEnSupabase,
     estado,
     contadores: { celdas: 0, paresIdor: 0, escriturasValidas: 0, cuerposCruzados: 0 },
