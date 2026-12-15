@@ -242,10 +242,11 @@ describe("c4 [entradas hostiles] una ruta de cada módulo", () => {
 
   it("`\\u0000` en el nombre de E-04 (con un enlace inventado) → 400, y en la contraseña de E-05 → menos de 500", async () => {
     const fallos = new Recolector();
+    const enlaceInventado = `enlace-inventado-${crypto.randomUUID()}`;
     const nombre = await atacar("c4", RUTAS["E-04"].path, {
       metodo: "POST",
       cuerpo: JSON.stringify({
-        tokenHash: `enlace-inventado-${crypto.randomUUID()}`,
+        tokenHash: enlaceInventado,
         type: "email",
         displayName: "a\u0000b",
         password: FRASE_MARCA,

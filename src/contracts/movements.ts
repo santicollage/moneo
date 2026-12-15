@@ -22,17 +22,12 @@ import { Dinero, TitularSalida, Version } from "./accounts";
 import { Grupo } from "./categories";
 import { CategoryAfter, type SalidaCategoryAfter } from "./plan";
 import { PositiveMoney } from "./shared/money";
+import { SIN_CONTROL } from "./shared/texto";
 
 export const Nota = z
   .string()
   .transform(normalizarNota)
-  .pipe(
-    z
-      .string()
-      .max(140)
-      .regex(/^[^\p{Cc}]*$/u)
-      .nullable(),
-  )
+  .pipe(z.string().max(140).regex(SIN_CONTROL).nullable())
   .meta({
     type: "string",
     maxLength: 140,

@@ -59,10 +59,13 @@ export function cookieFalsaVencida(ahoraS = Math.floor(Date.now() / 1000)): Map<
     }),
   );
   const firma = Buffer.from(crypto.getRandomValues(new Uint8Array(64))).toString("base64url");
+  const TIPO = "bearer";
+  const acceso = `${cabecera}.${carga}.${firma}`;
+  const refresco = `r-${crypto.randomUUID()}`;
   const json = JSON.stringify({
-    access_token: `${cabecera}.${carga}.${firma}`,
-    refresh_token: `r-${crypto.randomUUID()}`,
-    token_type: "bearer",
+    access_token: acceso,
+    refresh_token: refresco,
+    token_type: TIPO,
     expires_in: 3_600,
     expires_at: ahoraS - 3_600,
   });

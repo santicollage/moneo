@@ -7,8 +7,11 @@
  *   pasarían de 72 bytes y el final se ignoraría en silencio. Nunca se recorta ni se normaliza.
  * - `invitationToken` (F5-01c): token de invitación en claro; si está vigente, E-02 agrega el correo
  *   a la lista permitida. La respuesta es la misma con o sin token válido.
+ * - F5-07d2: quien registra un correo NO elige la contraseña ni el nombre: E-02 solo recibe el correo. El nombre
+ *   y la contraseña los define quien abre el enlace del correo (E-04), igual que en la recuperación (E-09).
  */
 import { z } from "zod";
+import { SIN_CONTROL } from "./shared/texto";
 
 export const CONTRASENA_MIN_CARACTERES = 15;
 export const CONTRASENA_MAX_BYTES = 72;
@@ -22,13 +25,11 @@ export const Contrasena = z
   .refine((s) => [...s].length >= CONTRASENA_MIN_CARACTERES, { error: "too_short" })
   .refine((s) => bytesUtf8(s) <= CONTRASENA_MAX_BYTES, { error: "too_long" });
 
-/** Igual que `profile.display_name` (VARCHAR(60)). */
-export const NombreVisible = z.string().trim().min(1).max(60);
+/** Igual que `profile.display_name` (VARCHAR(60)); sin caracteres de control ni sustitutos sueltos. */
+export const NombreVisible = z.string().trim().min(1).max(60).regex(SIN_CONTROL);
 
 export const Registro = z.strictObject({
   email: Correo,
-  password: Contrasena,
-  displayName: NombreVisible,
   invitationToken: z.string().min(1).max(200).optional(),
 });
 
@@ -36,10 +37,15 @@ export const SoloCorreo = z.strictObject({ email: Correo });
 
 const TokenHash = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
 
-/** E-04: lo que la página `/confirmar` lee del fragmento del enlace y envía por POST. Solo registro. */
+/**
+ * E-04: lo que la página `/confirmar` lee del fragmento del enlace, más el nombre y la contraseña que escribe quien lo
+ * abre. Solo registro. Se valida todo ANTES de gastar el enlace.
+ */
 export const Confirmacion = z.strictObject({
   tokenHash: TokenHash,
   type: z.literal("email"),
+  displayName: NombreVisible,
+  password: Contrasena,
 });
 
 /**

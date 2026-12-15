@@ -10,14 +10,10 @@
  *   del espacio la pone el servidor y no hay ruta que la cambie (UC-03).
  */
 import { z } from "zod";
+import { SIN_CONTROL } from "./shared/texto";
 
 /** Sin caracteres de control: un `\u0000` pasaría Zod y Postgres lo rechazaría con un 500 (H6). */
-export const NombreEspacio = z
-  .string()
-  .trim()
-  .min(1)
-  .max(60)
-  .regex(/^[^\p{Cc}]*$/u);
+export const NombreEspacio = z.string().trim().min(1).max(60).regex(SIN_CONTROL);
 
 /** Las 20 claves de `semilla.ts` (una prueba comprueba que son las mismas). */
 export const SeedKey = z.enum([

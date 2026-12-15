@@ -174,11 +174,9 @@ export const RUTAS = {
     path: "/api/v1/auth/register",
     action: "auth.register",
     access: "public",
-    example: {
-      body: { email: "ana@moneo.test", password: FRASE_EJEMPLO, displayName: "Ana" },
-    },
+    example: { body: { email: "ana@moneo.test" } },
     input: Registro,
-    errors: [],
+    errors: ["too_many_attempts"],
     output: { 202: RespuestaRegistro },
   },
   "E-03": {
@@ -189,7 +187,7 @@ export const RUTAS = {
     access: "public",
     example: { body: { email: "ana@moneo.test" } },
     input: SoloCorreo,
-    errors: [],
+    errors: ["too_many_attempts"],
     output: { 202: RespuestaRegistro },
   },
   "E-04": {
@@ -198,9 +196,11 @@ export const RUTAS = {
     path: "/api/v1/auth/confirm",
     action: "auth.confirm",
     access: "public",
-    example: { body: { tokenHash: "abc123", type: "email" } },
+    example: {
+      body: { tokenHash: "abc123", type: "email", displayName: "Ana", password: FRASE_EJEMPLO },
+    },
     input: Confirmacion,
-    errors: ["link_invalid"],
+    errors: ["link_invalid", "too_many_attempts"],
     output: { 204: null },
   },
   "E-05": {
@@ -242,7 +242,7 @@ export const RUTAS = {
     access: "public",
     example: { body: { email: "ana@moneo.test" } },
     input: SoloCorreo,
-    errors: [],
+    errors: ["too_many_attempts"],
     output: { 202: RespuestaRegistro },
   },
   "E-09": {
@@ -254,7 +254,7 @@ export const RUTAS = {
     access: "public",
     example: { body: { tokenHash: "abc123", password: FRASE_EJEMPLO } },
     input: Restablecimiento,
-    errors: ["link_invalid"],
+    errors: ["link_invalid", "too_many_attempts"],
     output: { 204: null },
   },
   "E-10": {

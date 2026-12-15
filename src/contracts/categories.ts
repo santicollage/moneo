@@ -9,13 +9,9 @@
  */
 import { z } from "zod";
 import { Dinero, SoloVersion, Version } from "./accounts";
+import { SIN_CONTROL } from "./shared/texto";
 
-export const NombreCategoria = z
-  .string()
-  .trim()
-  .min(1)
-  .max(40)
-  .regex(/^[^\p{Cc}]*$/u);
+export const NombreCategoria = z.string().trim().min(1).max(40).regex(SIN_CONTROL);
 
 export const Grupo = z.enum(["needs", "wants", "savings", "investment"]);
 
