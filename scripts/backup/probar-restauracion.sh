@@ -180,10 +180,16 @@ empaca "$T/xconteo" "$T/conteo.tar.age"
 cp -r "$T/xlf" "$T/xsuma"; awk -F'|' -v OFS='|' '$1 == "public.movement" { split($3, a, "="); $3 = a[1] "=" (a[2] + 1) } { print }' "$T/xlf/manifest.txt" > "$T/xsuma/manifest.txt"
 empaca "$T/xsuma" "$T/suma.tar.age"
 # Un respaldo cuyo volcado ya trae un GRANT a anon (para c4 d): el permiso «aparece durante la restauración»
-psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "GRANT SELECT ON TABLE public.profile TO anon" || { echo "no se pudo preparar el GRANT de c4 d"; exit 2; }
-respaldar "$T/bk-anon" || { echo "backup.sh falló (GRANT a anon)"; exit 2; }
-psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON TABLE public.profile FROM anon"
-BK_ANON=$(find "$T/bk-anon" -maxdepth 1 -name 'moneo-*.tar.age' | head -n 1)
+# Uno por cada uno de los tres roles de la Data API, y otro con un GRANT de columna (no de tabla).
+for r in anon authenticated service_role; do
+  psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "GRANT SELECT ON TABLE public.profile TO $r" || { echo "no se pudo preparar el GRANT de c4 d ($r)"; exit 2; }
+  respaldar "$T/bk-$r" || { echo "backup.sh falló (GRANT a $r)"; exit 2; }
+  psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON TABLE public.profile FROM $r" || exit 2
+done
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "GRANT SELECT (display_name) ON TABLE public.profile TO anon" || { echo "no se pudo preparar el GRANT de columna"; exit 2; }
+respaldar "$T/bk-columna" || { echo "backup.sh falló (GRANT de columna)"; exit 2; }
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "REVOKE SELECT (display_name) ON TABLE public.profile FROM anon" || exit 2
+bk_de() { find "$T/bk-$1" -maxdepth 1 -name 'moneo-*.tar.age' | head -n 1; }
 
 # ---------- restore.sh ----------
 restaurar() { # restaurar SALIDA ARCHIVO [VAR=valor …] → código de restore.sh; destino = PG_D
@@ -230,6 +236,8 @@ fin_caso
 # =====================================================================================================
 caso c2 "manifiesto con LF contra psql de Windows"
 igual "el manifiesto de GitHub (LF) no tiene ningún \\r" 0 "$(tr -cd '\r' < "$T/xlf/manifest.txt" | wc -c | tr -d ' ')"
+afirma "el manifiesto que dejó backup.sh en Windows sí trae \\r (control positivo)" test "$(tr -cd '\r' < "$T/x0/manifest.txt" | wc -c | tr -d ' ')" -gt 0
+igual "el LF difiere del original solo en los \\r" "$(tr -d '\r' < "$T/x0/manifest.txt" | sha1sum)" "$(sha1sum < "$T/xlf/manifest.txt")"
 afirma "la salida de psql.exe sí lleva \\r (si no, esta prueba no prueba nada)" test "$(psql "$PG_O" -X -q -A -t -f "$RAIZ/scripts/backup/manifest.sql" | tr -cd '\r' | wc -c | tr -d ' ')" -gt 0
 base_nueva "$P_D"; preparar
 restaurar "$T/c2a.out" "$T/lf.tar.age"; RC=$?
@@ -263,6 +271,7 @@ afirma "…y dice DIFERENCIAS" contiene "$T/c3b.out" "DIFERENCIAS"
 afirma "…y no dice IGUALES" no_contiene "$T/c3b.out" "IGUALES"
 afirma "…y nombra la tabla que difiere" contiene "$T/c3b.out" "public.movement"
 afirma "…sin imprimir sumas ni montos" no_contiene "$T/c3b.out" "_cents"
+afirma "…ni «=» ni «|» (nada del contenido del manifiesto)" bash -c '! grep -qE "[=|]" "$1" "$2"' _ "$T/c3a.out" "$T/c3b.out"
 afirma "…y sin URL ni contraseña" sin_secretos "$T/c3b.out"
 fin_caso
 
@@ -287,6 +296,19 @@ afirma "(b) …dice que faltan los tiempos límite, ANTES de restaurar" bash -c 
 afirma "(b) …y no menciona los privilegios por defecto (que están cerrados)" no_contiene "$T/c4b.out" "privilegios por defecto"
 igual "(b) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 afirma "(b) …sin URL ni contraseña" sin_secretos "$T/c4b.out"
+# (b2) solo dos de los tres tiempos; (b3) los tres, pero uno con otro valor
+for v in "b2|-c|ALTER ROLE moneo_app SET lock_timeout = '5s'|-c|ALTER ROLE moneo_app SET statement_timeout = '15s'" \
+         "b3|-c|ALTER ROLE moneo_app SET lock_timeout = '6s'|-c|ALTER ROLE moneo_app SET statement_timeout = '15s'|-c|ALTER ROLE moneo_app SET idle_in_transaction_session_timeout = '10s'"; do
+  IFS='|' read -r -a parte <<< "$v"
+  nombre=${parte[0]}
+  base_nueva "$P_D"
+  psql "$PG_D" -X -q -v ON_ERROR_STOP=1 -c "CREATE ROLE moneo_app NOLOGIN" "${parte[@]:1}" \
+    -f "$RAIZ/prisma/migrations/20261117000000_default_privileges/migration.sql" || { echo "   MAL · no se pudo armar el estado ($nombre)"; CASO_MAL=1; }
+  restaurar "$T/c4$nombre.out" "$T/lf.tar.age"; RC=$?
+  afirma "($nombre) tiempos incompletos o distintos: código distinto de 0" test "$RC" -ne 0
+  afirma "($nombre) …dice que los tiempos límite no son los exactos, ANTES de restaurar" linea_con "$T/c4$nombre.out" "antes de restaurar" "tiempos límite"
+  igual "($nombre) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
+done
 # (c) con el rol y los tiempos, pero con los privilegios por defecto de Supabase abiertos
 base_nueva "$P_D"
 psql "$PG_D" -X -q -v ON_ERROR_STOP=1 -c "CREATE ROLE moneo_app NOLOGIN" -c "ALTER ROLE moneo_app SET lock_timeout = '5s'" \
@@ -307,18 +329,37 @@ afirma "(c2) privilegio por defecto global a anon: código distinto de 0" test "
 igual "(c2) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 afirma "(c2) …dice que hay privilegios por defecto" contiene "$T/c4c2.out" "privilegios por defecto"
 # (d) preparado, pero un GRANT a anon llega con la restauración: falla la SEGUNDA comprobación
-base_nueva "$P_D"; preparar
-restaurar "$T/c4d.out" "$BK_ANON"; RC=$?
-afirma "(d) un permiso a anon que aparece al restaurar: código distinto de 0" test "$RC" -ne 0
-afirma "(d) …dice que hay permisos de tabla, DESPUÉS de restaurar" bash -c "grep -F 'después de restaurar' '$T/c4d.out' | grep -qF 'permisos de tabla'"
-afirma "(d) …y no dice IGUALES" no_contiene "$T/c4d.out" "IGUALES"
-afirma "(d) …sin URL ni contraseña" sin_secretos "$T/c4d.out"
+for r in anon authenticated service_role columna; do
+  base_nueva "$P_D"; preparar || { echo "   MAL · (d $r) preparar falló"; CASO_MAL=1; }
+  restaurar "$T/c4d-$r.out" "$(bk_de "$r")"; RC=$?
+  afirma "(d $r) un permiso que aparece al restaurar: código distinto de 0" test "$RC" -ne 0
+  afirma "(d $r) …dice que hay permisos de tabla, DESPUÉS de restaurar" linea_con "$T/c4d-$r.out" "después de restaurar" "permisos de tabla"
+  afirma "(d $r) …y no dice IGUALES" no_contiene "$T/c4d-$r.out" "IGUALES"
+  afirma "(d $r) …sin URL ni contraseña" sin_secretos "$T/c4d-$r.out"
+done
 # (e) ensayo en un Postgres vacío: la comprobación se omite y se avisa
 base_nueva "$P_D"
 restaurar "$T/c4e.out" "$T/lf.tar.age" CREATE_MISSING_ROLES=1; RC=$?
 igual "(e) CREATE_MISSING_ROLES=1 sobre un destino vacío: código 0" 0 "$RC"
 afirma "(e) …avisa que la comprobación se omite" contiene "$T/c4e.out" "se omite la comprobación del destino"
 afirma "(e) …y dice IGUALES" contiene "$T/c4e.out" "conteos y sumas: IGUALES"
+# (f) destino inalcanzable (puerto cerrado) y clave equivocada: abortan sin filtrar la URL ni la contraseña
+env MANIFEST_SQL="$RAIZ/scripts/backup/manifest.sql" TMPDIR="$T/tmpr" \
+  bash "$RAIZ/scripts/backup/restore.sh" "$T/lf.tar.age" "$T/clave.txt" "$(url 1 postgres moneo)" > "$T/c4f.out" 2>&1; RC=$?
+afirma "(f) destino inalcanzable: código distinto de 0" test "$RC" -ne 0
+afirma "(f) …con el mensaje de que no se pudo comprobar" contiene "$T/c4f.out" "no se pudo comprobar el destino"
+afirma "(f) …sin URL ni contraseña" sin_secretos "$T/c4f.out"
+age-keygen -o "$T/otra.txt" > /dev/null 2>&1
+base_nueva "$P_D"; preparar
+env MANIFEST_SQL="$RAIZ/scripts/backup/manifest.sql" TMPDIR="$T/tmpr" \
+  bash "$RAIZ/scripts/backup/restore.sh" "$T/lf.tar.age" "$T/otra.txt" "$PG_D" > "$T/c4g.out" 2>&1; RC=$?
+afirma "(g) clave equivocada: código distinto de 0 y sin tablas" test "$RC" -ne 0
+igual "(g) …no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
+afirma "(g) …sin URL ni contraseña" sin_secretos "$T/c4g.out"
+# toda salida de c2 a c4: sin URL ni contraseña y sin la palabra postgres (el c6 de probar.sh)
+for o in "$T"/c2*.out "$T"/c3*.out "$T"/c4*.out; do
+  afirma "$(basename "$o"): sin URL ni contraseña, sin «postgres»" bash -c '! grep -qwi postgres "$1" && ! grep -qE "$2|127\.0\.0\.1|postgresql://" "$1"' _ "$o" "$PW"
+done
 fin_caso
 
 # =====================================================================================================
@@ -348,6 +389,23 @@ afirma "…y no dice ok" bash -c "! printf '%s\n' '$MAL' | grep -qF 'RESUMEN ok'
 afirma "compatible con correr-sql.sh hook: FALLA sale con código distinto de 0" bash -c "! env DB='$PG_O' sh '$CORRER' '$INV' hook"
 psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = NULL WHERE id = '$A1'"
 igual "(la prueba deja el origen como estaba)" "RESUMEN ok" "$(inv "$PG_O" | cut -c1-10)"
+# el espacio B tiene UNA cuenta: borrada, sus sumas quedan sin filas (NULL sin COALESCE) y debe contar como descuadrado
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = now() WHERE id = '$B1'"
+SOLOB=$(inv "$PG_O")
+tiene "$SOLOB" "descuadrados: 1" && echo "   ok · borrar la única cuenta de B: 1 descuadrado (sumas vacías no se cuelan)" || { echo "   MAL · borrar la única cuenta de B (obtenido «$SOLOB»)"; CASO_MAL=1; }
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = now() WHERE id = '$A1'"
+tiene "$(inv "$PG_O")" "descuadrados: 2" && echo "   ok · borrar A1 y B1: 2 descuadrados" || { echo "   MAL · borrar A1 y B1"; CASO_MAL=1; }
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "UPDATE account SET deleted_at = NULL WHERE id IN ('$A1', '$B1')"
+# un espacio sin cuentas ni movimientos cuadra (0 = 0)
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO space (id, kind, name, created_by_id) VALUES ('bbbbbbbb-0000-4000-8000-000000000003', 'personal', 'Sin cuentas', '$PA')"
+tiene "$(inv "$PG_O")" "RESUMEN ok · espacios: 3" && echo "   ok · un espacio vacío cuadra" || { echo "   MAL · un espacio vacío debe cuadrar"; CASO_MAL=1; }
+psql "$PG_O" -X -q -v ON_ERROR_STOP=1 -c "DELETE FROM space WHERE id = 'bbbbbbbb-0000-4000-8000-000000000003'"
+# solo lectura de verdad: el mismo archivo con una escritura al final no puede escribir
+{ cat "$INV"; echo "CREATE TABLE zz_escritura (id int);"; } > "$T/inv-escribe.sql"
+afirma "solo lectura: una escritura añadida al archivo falla" bash -c '! psql "$1" -X -q -v ON_ERROR_STOP=1 -f "$2" > /dev/null 2>&1' _ "$PG_O" "$T/inv-escribe.sql"
+afirma "…y la tabla no se creó" test "$(q "$PG_O" -c "SELECT count(*) FROM pg_tables WHERE tablename = 'zz_escritura'")" = 0
+# correr-sql.sh: además del código, su salida dice por qué
+env DB="$PG_O" sh "$CORRER" "$INV" hook > /dev/null 2>&1 && echo "   ok · (control) correr-sql.sh sano da 0" || { echo "   MAL · correr-sql.sh sano debía dar 0"; CASO_MAL=1; }
 # 0 espacios: el esquema existe pero no hay filas
 base_nueva "$P_D"
 aplicar_migraciones "$PG_D" || { echo "   MAL · no se pudieron aplicar las migraciones al destino vacío"; CASO_MAL=1; }
