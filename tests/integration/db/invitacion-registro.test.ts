@@ -442,18 +442,12 @@ describe("26/27 · E-02 de punta a punta con la función real y un Auth falso qu
     });
     return { g, creados };
   };
-  const FRASE = ["una", "frase", "de", "prueba", "larga"].join("-");
   const registro = async (correo: string, invitationToken: string) => {
     const a = authConHook();
     const peticion = new Request("http://localhost:3000/api/v1/auth/register", {
       method: "POST",
       headers: { origin: "http://localhost:3000", "content-type": "application/json" },
-      body: JSON.stringify({
-        email: correo,
-        password: FRASE,
-        displayName: "Nueva",
-        invitationToken,
-      }),
+      body: JSON.stringify({ email: correo, invitationToken }),
     });
     const r = await registrar(
       { peticion, requestId: randomUUID(), leerJson: () => peticion.json() },
@@ -461,6 +455,9 @@ describe("26/27 · E-02 de punta a punta con la función real y un Auth falso qu
         cfg: () => CONFIG_AUTH,
         fetch: a.g.fetch,
         log: crearLogger(() => {}),
+        // F5-07d2: el límite por IP de E-02 no es lo que se prueba aquí.
+        ip: () => "203.0.113.9",
+        exigirIntento: () => Promise.resolve(),
         permitirPorInvitacion: (t, c) => permitirPorInvitacion(t, c, p),
       },
     );

@@ -18,8 +18,9 @@ import {
   type Respuesta,
 } from "./_cliente";
 import type { EstadoRecursosY } from "./_mundo";
+import { debeRefrescar } from "../../src/server/shared/auth/refresco";
 import { cuerpoValidoSobreY, parametrosDeRecurso } from "./_rutas";
-import { conFirmaAlterada, cookieSoloConAcceso, sinAlgoritmo } from "./_jwt";
+import { conFirmaAlterada, cookieFalsaVencida, cookieSoloConAcceso, sinAlgoritmo } from "./_jwt";
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const JWT = `${b64({ alg: "ES256", typ: "JWT" })}.${b64({ sub: "x", exp: 1 })}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
@@ -244,12 +245,10 @@ describe("_rutas: el cuerpo válido sobre Y no lleva ids de otros recursos (pasa
 });
 
 /**
- * F5-07d1 · caso 4b. Un sustituto suelto (`\ud800`) en un texto libre HOY pasa la validación y Postgres guardaría «�».
- * Esta prueba afirma el comportamiento de HOY (los esquemas lo ACEPTAN) y se registra como hallazgo bajo.
- * F5-07d2 la INVIERTE: cuando los esquemas lo rechacen, estas aserciones pasan a `false`.
- * Se comprueba contra los esquemas; nunca contra staging.
+ * F5-07d2 · caso 16 (invierte la 4b de F5-07d1). Un sustituto suelto en un texto libre ya no pasa la validación: los
+ * esquemas lo rechazan (400) y nada llega a la base. Se comprueba contra los esquemas; nunca contra staging.
  */
-describe("F5-07d1 [4b] un sustituto suelto en un texto libre (comportamiento de hoy: se acepta)", () => {
+describe("F5-07d2 [16] un sustituto suelto en un texto libre se rechaza", () => {
   const TEXTOS_LIBRES = ["name", "displayName", "note"];
   const conTextoLibre = Object.values(RUTAS).flatMap((def) => {
     const cuerpo = (def.example as { body?: Record<string, unknown> }).body;
@@ -262,19 +261,22 @@ describe("F5-07d1 [4b] un sustituto suelto en un texto libre (comportamiento de 
     }));
   });
 
-  it("no vacuidad: hay textos libres en varias escrituras", () => {
+  it("no vacuidad: hay textos libres en varias escrituras, y E-04 (nombre) entre ellas", () => {
     expect(conTextoLibre.length).toBeGreaterThanOrEqual(6);
+    expect(conTextoLibre.some((c) => c.id === "E-04" && c.campo === "displayName")).toBe(true);
   });
 
   it.each(conTextoLibre.map((c) => [c.id, c.campo, c] as const))(
-    "%s · %s: con `\ud800` el esquema lo acepta (d2 lo invierte)",
+    "%s · %s: con un sustituto suelto el esquema lo rechaza",
     (_id, campo, c) => {
       const esquema = (
         c.def as unknown as { input: { safeParse: (v: unknown) => { success: boolean } } }
       ).input;
-      // Control: el cuerpo de ejemplo es válido, así que un fallo de abajo se debe al sustituto y no a otra cosa.
+      // Control: el cuerpo de ejemplo es válido, así que el rechazo de abajo se debe al sustituto y no a otra cosa.
       expect(esquema.safeParse(c.cuerpo).success, "el ejemplo debe ser válido").toBe(true);
-      expect(esquema.safeParse({ ...c.cuerpo, [campo]: "a\ud800b" }).success).toBe(true);
+      expect(esquema.safeParse({ ...c.cuerpo, [campo]: "a\ud800b" }).success).toBe(false);
+      expect(esquema.safeParse({ ...c.cuerpo, [campo]: "a\u0000b" }).success).toBe(false);
+      expect(esquema.safeParse({ ...c.cuerpo, [campo]: "Niño 😀" }).success).toBe(true);
     },
   );
 });
@@ -299,5 +301,22 @@ describe("F5-07d1 [c4 control] los cuerpos con `\u0000` solo se distinguen de lo
       esquema.safeParse({ ...ejemplo, [campo]: "a\u0000b" }).success,
       "con NUL debe fallar",
     ).toBe(false);
+  });
+});
+
+/** F5-07d2 · caso 28: la cookie falsa es de verdad una de las que el proxy intenta refrescar (si no, el 401 no probaría nada). */
+describe("F5-07d2 [c28] la cookie falsa vencida", () => {
+  it("se lee como sesión, trae refresh token y el proxy decidiría refrescarla; no es verificable", async () => {
+    const ahora = Math.floor(Date.now() / 1000);
+    const jarra = cookieFalsaVencida(ahora);
+    const tokens = await leerTokens([...jarra].map(([name, value]) => ({ name, value })));
+    expect(tokens?.tokenRefresco).toMatch(/^r-/);
+    expect(debeRefrescar(tokens?.tokenAcceso ?? "", ahora)).toBe(true);
+    const [h, , firma] = (tokens?.tokenAcceso ?? "").split(".");
+    expect(JSON.parse(Buffer.from(h ?? "", "base64url").toString())).toMatchObject({
+      alg: "ES256",
+    });
+    expect(Buffer.from(firma ?? "", "base64url")).toHaveLength(64);
+    expect(cookieFalsaVencida(ahora).get("moneo-sesion")).not.toBe(jarra.get("moneo-sesion"));
   });
 });

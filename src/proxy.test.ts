@@ -3,7 +3,14 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { claims, cookiesDeSesion, firmar, llaves, cabeceraCookie } from "../tests/autorizacion/jwt";
+import {
+  cabeceraCookie,
+  claims,
+  cookiesDeSesion,
+  EMISOR,
+  firmar,
+  llaves,
+} from "../tests/autorizacion/jwt";
 import { CONFIG_AUTH, gotrueFalso, sesionNueva } from "../tests/autorizacion/gotrue";
 import { config, crearProxy } from "./proxy";
 import { clienteConCookies, conSenal } from "./server/shared/auth/cliente-auth";
@@ -24,6 +31,7 @@ async function peticionCon(quedanS: number) {
   });
   const proxy = crearProxy({
     crearCliente: (f, s) => clienteConCookies(f, CONFIG_AUTH, conSenal(g.fetch, s)),
+    opciones: () => ({ emisor: EMISOR, claves: ll.jwks }),
   });
   return { res: await proxy(req), g, nuevo };
 }
@@ -51,6 +59,27 @@ describe("F4-05a proxy (EN-11)", () => {
     const haciaAdentro = res.headers.get("x-middleware-request-cookie") ?? "";
     const nuevaCookie = setCookie.find((c) => c.startsWith("moneo-sesion="))!.split(";")[0]!;
     expect(haciaAdentro).toContain(nuevaCookie);
+  });
+
+  it("27 · cookie con un token vencido y firma falsa: deja pasar sin llamar a Supabase", async () => {
+    const ll = await llaves();
+    const otras = await llaves();
+    const t = Math.floor(Date.now() / 1000);
+    const falso = await firmar(otras.privada, claims(t, { exp: t - 3600 }));
+    const g = gotrueFalso(() => new Response(null, { status: 500 }));
+    const req = new NextRequest("https://app.test/api/v1/me", {
+      headers: {
+        cookie: cabeceraCookie(cookiesDeSesion({ access_token: falso, refresh_token: "x" })),
+      },
+    });
+    const proxy = crearProxy({
+      crearCliente: (f, s) => clienteConCookies(f, CONFIG_AUTH, conSenal(g.fetch, s)),
+      opciones: () => ({ emisor: EMISOR, claves: ll.jwks }),
+    });
+    const res = await proxy(req);
+    expect(g.llamadas).toHaveLength(0);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
   it("sin cookie de sesión: deja pasar", async () => {

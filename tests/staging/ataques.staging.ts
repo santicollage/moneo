@@ -23,6 +23,7 @@ import {
   type SesionStaging,
 } from "./_cliente";
 import { exigirStaging } from "./_guardia";
+import { cookieFalsaVencida } from "./_jwt";
 import { abrirMundo, type Mundo } from "./_mundo";
 import { MARCA, paramsDe, peticionDe, SIN_CUERPO } from "./_rutas";
 
@@ -218,34 +219,53 @@ describe("c4 [entradas hostiles] una ruta de cada módulo", () => {
     fallos.lanzar("c4");
   });
 
-  it("`\\u0000` en E-02 (nombre y contraseña, correo inexistente @example.com) y en la contraseña de E-05 → menos de 500", async () => {
+  it("E-02 solo recibe el correo: con una contraseña o un nombre en el cuerpo → 400", async () => {
     const fallos = new Recolector();
-    const correo = `f507d-nul-${crypto.randomUUID()}@example.com`;
-    const base = cuerpoEjemplo("E-02");
-    const intentos: { id: "E-02" | "E-05"; que: string; cuerpo: unknown }[] = [
-      { id: "E-02", que: "nombre", cuerpo: { ...base, email: correo, displayName: "a\u0000b" } },
-      {
-        id: "E-02",
-        que: "contraseña",
-        cuerpo: { ...base, email: correo, password: FRASE_NUL },
-      },
-      {
-        id: "E-05",
-        que: "contraseña",
-        cuerpo: { email: correo, password: FRASE_NUL },
-      },
+    const correo = `f507d-solo-correo-${crypto.randomUUID()}@example.com`;
+    const casos: [string, Record<string, unknown>][] = [
+      ["contraseña", { email: correo, password: FRASE_MARCA }],
+      ["nombre", { email: correo, displayName: "Ana" }],
     ];
-    for (const i of intentos) {
-      const res = await atacar("c4", RUTAS[i.id].path, {
+    for (const [que, cuerpo] of casos) {
+      const res = await atacar("c4", RUTAS["E-02"].path, {
         metodo: "POST",
-        cuerpo: JSON.stringify(i.cuerpo),
-        etiqueta: `${i.id} «\\u0000» en ${i.que}`,
+        cuerpo: JSON.stringify(cuerpo),
+        etiqueta: `E-02 con ${que}`,
       });
       fallos.comprobar(
-        res.status < 500,
-        `${i.id} con \\u0000 en ${i.que}: esperado < 500, obtenido ${describir(res)}`,
+        res.status === 400,
+        `E-02 con ${que}: esperado 400, obtenido ${describir(res)}`,
       );
     }
+    fallos.lanzar("c4");
+  });
+
+  it("`\\u0000` en el nombre de E-04 (con un enlace inventado) → 400, y en la contraseña de E-05 → menos de 500", async () => {
+    const fallos = new Recolector();
+    const nombre = await atacar("c4", RUTAS["E-04"].path, {
+      metodo: "POST",
+      cuerpo: JSON.stringify({
+        tokenHash: `enlace-inventado-${crypto.randomUUID()}`,
+        type: "email",
+        displayName: "a\u0000b",
+        password: FRASE_MARCA,
+      }),
+      etiqueta: "E-04 «\\u0000» en nombre",
+    });
+    fallos.comprobar(
+      nombre.status === 400,
+      `E-04 con \\u0000 en el nombre: esperado 400, obtenido ${describir(nombre)}`,
+    );
+    const correo = `f507d-nul-${crypto.randomUUID()}@example.com`;
+    const clave = await atacar("c4", RUTAS["E-05"].path, {
+      metodo: "POST",
+      cuerpo: JSON.stringify({ email: correo, password: FRASE_NUL }),
+      etiqueta: "E-05 «\\u0000» en contraseña",
+    });
+    fallos.comprobar(
+      clave.status < 500,
+      `E-05 con \\u0000 en la contraseña: esperado < 500, obtenido ${describir(clave)}`,
+    );
     fallos.lanzar("c4");
   });
 });
@@ -412,6 +432,34 @@ describe("c11 [marcas] las peticiones que el autor busca en los logs", () => {
   });
 });
 
+describe("c28 [refresco] una cookie falsa vencida no gasta el refresco de nadie", () => {
+  it("40 peticiones a E-10 con una cookie falsa vencida → 401 todas; enseguida Pr entra → 204", async () => {
+    const fallos = new Recolector();
+    for (let i = 0; i < 40; i++) {
+      const res = await atacar("c28", RUTAS["E-10"].path, {
+        metodo: "GET",
+        cookies: cookieFalsaVencida(),
+        etiqueta: "E-10 (cookie falsa)",
+      });
+      fallos.comprobar(
+        esDenegadoExacto(res, 401),
+        `petición ${i + 1}: esperado 401 exacto, obtenido ${describir(res)}`,
+      );
+    }
+    const { correo, clave } = credenciales("Pr");
+    const login = await atacar("c28", RUTAS["E-05"].path, {
+      metodo: "POST",
+      cuerpo: JSON.stringify({ email: correo, password: clave }),
+      etiqueta: "E-05 (login de Pr tras las 40)",
+    });
+    fallos.comprobar(
+      login.status === 204,
+      `login de Pr tras las 40: esperado 204, obtenido ${describir(login)}`,
+    );
+    fallos.lanzar("c28");
+  });
+});
+
 afterAll(() => {
   const fin = new Date();
   console.log(`Peticiones por caso (crudas y contadas): ${JSON.stringify(conteo)}`);
@@ -436,7 +484,7 @@ describe("no vacuidad y 5xx", () => {
     const hechas = (c: string) => conteo[c] ?? 0;
     expect(hechas("c2"), "c2 = rutas que no son GET × 4").toBe(NO_GET.length * 4);
     expect(hechas("c3")).toBe(8);
-    expect(hechas("c4")).toBe(6 * 6 + 3 + 3);
+    expect(hechas("c4")).toBe(6 * 6 + 3 + 2 + 2);
     expect(hechas("c5")).toBe(4 * 2 + 2 * 2 * 4);
     expect(hechas("c6"), "c6 = rutas distintas + 3 OPTIONS").toBe(
       new Set(Object.values(RUTAS).map((r) => r.path)).size + 3,
@@ -444,6 +492,7 @@ describe("no vacuidad y 5xx", () => {
     expect(hechas("c7")).toBe(4);
     expect(hechas("c9")).toBe(4);
     expect(hechas("c11")).toBe(2);
+    expect(hechas("c28"), "c28 = 40 peticiones con la cookie falsa + el login de Pr").toBe(41);
     expect(cliente.estado.hallazgos500, cliente.estado.hallazgos500.join("\n")).toEqual([]);
     expect(cliente.estado.cabecerasFaltantes).toEqual([]);
   });

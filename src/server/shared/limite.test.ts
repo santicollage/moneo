@@ -38,6 +38,9 @@ describe("F4-04c límite de intentos (RNF-SEG-02, DN-2)", () => {
     expect(LIMITES["login:ip"]).toEqual({ maximo: 20, ventanaSegundos: 900 });
     expect(LIMITES["invite:accept"]).toEqual({ maximo: 10, ventanaSegundos: 900 });
     expect(LIMITES["recovery:email"]).toEqual({ maximo: 3, ventanaSegundos: 3600 });
+    // F5-07d2: los dos límites por IP de las rutas públicas de auth.
+    expect(LIMITES["auth_mail:ip"]).toEqual({ maximo: 10, ventanaSegundos: 900 });
+    expect(LIMITES["auth_link:ip"]).toEqual({ maximo: 10, ventanaSegundos: 900 });
   });
 
   it("ventana fija alineada: 15:07:30 → 15:00:00", () => {
