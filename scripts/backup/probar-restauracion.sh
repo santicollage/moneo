@@ -235,6 +235,8 @@ base_nueva "$P_D"; preparar
 restaurar "$T/c2a.out" "$T/lf.tar.age"; RC=$?
 igual "restore.sh con manifiesto LF: código 0" 0 "$RC"
 afirma "…y dice IGUALES" contiene "$T/c2a.out" "conteos y sumas: IGUALES"
+afirma "…la salida no nombra «postgres» (el c6 de probar.sh lo prohíbe)" bash -c '! grep -qwi postgres "$1"' _ "$T/c2a.out"
+afirma "…ni lleva la URL ni la contraseña" sin_secretos "$T/c2a.out"
 [ "$RC" -ne 0 ] && sed 's/^/      | /' "$T/c2a.out" | head -n 20
 igual "…y restauró las tablas de public" "yes" "$([ "$(tablas_en "$PG_D")" -gt 0 ] && echo yes || echo no)"
 base_nueva "$P_D"; preparar
