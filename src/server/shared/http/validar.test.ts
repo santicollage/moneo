@@ -1,6 +1,6 @@
 // F4-05b · `validar`: 400 con campo y regla, nunca el valor recibido.
 import { describe, expect, it } from "vitest";
-import { Login, Registro } from "@/contracts/auth";
+import { Login, Restablecimiento } from "@/contracts/auth";
 import { ErrorApi } from "./errores";
 import { validar } from "./validar";
 
@@ -25,7 +25,7 @@ describe("validar", () => {
 
   it("rechaza con campo y regla, sin el valor", () => {
     const e = errorDe(() =>
-      validar(Registro, { email: MARCADOR, password: "corta", displayName: "Ana" }),
+      validar(Restablecimiento, { tokenHash: MARCADOR.replace(/[^a-z]/g, ""), password: "corta" }),
     );
     expect(e.codigo).toBe("invalid_request");
     expect(e.extensiones?.errors).toEqual([{ field: "password", rule: "too_short" }]);
@@ -42,7 +42,7 @@ describe("validar", () => {
 
   it("DN-1: 15 caracteres mínimo y 72 bytes máximo (una tilde ocupa 2)", () => {
     const ok = (p: string) =>
-      Registro.safeParse({ email: "a@moneo.test", password: p, displayName: "A" }).success;
+      Restablecimiento.safeParse({ tokenHash: "abc123", password: p }).success;
     expect(ok("a".repeat(14))).toBe(false);
     expect(ok("a".repeat(15))).toBe(true);
     expect(ok("a".repeat(72))).toBe(true);

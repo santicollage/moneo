@@ -77,6 +77,12 @@ export function FormularioEntrar() {
         </button>
       ) : null}
       <p className="mt-6 text-sm">
+        ¿No terminaste de crear tu cuenta?{" "}
+        <Link className="underline" href="/registro">
+          Pide otro enlace
+        </Link>
+      </p>
+      <p className="mt-3 text-sm">
         <Link className="underline" href="/recuperar">
           Olvidé mi contraseña
         </Link>

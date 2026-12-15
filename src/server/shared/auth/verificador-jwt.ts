@@ -48,6 +48,38 @@ function esFalloDeInfraestructura(err: unknown): boolean {
   return !(err instanceof errors.JOSEError);
 }
 
+/** Las mismas opciones de verificación para todo el que compruebe un token de Supabase: claves, emisor, audiencia y algoritmos. */
+function opcionesDeJwt(o: OpcionesVerificador) {
+  return {
+    issuer: o.emisor,
+    audience: "authenticated",
+    algorithms: [...ALGORITMOS],
+    requiredClaims: ["exp", "iat", "sub", "session_id", "email"],
+    ...(o.ahora ? { currentDate: o.ahora() } : {}),
+  };
+}
+
+export type VeredictoToken = "valido" | "vencido" | "invalido";
+
+/**
+ * ¿Vale la pena refrescar este token? (F5-07d2, solo para el proxy.) `valido`: pasa todo. `vencido`: su ÚNICO defecto es
+ * `exp` (jose comprueba la firma, `iss` y `aud` antes que el vencimiento). `invalido`: cualquier otra cosa (firma, algoritmo,
+ * `kid`, emisor, audiencia, claves que faltan). Un JWKS caído o ilegible se lanza: no es un veredicto sobre el token.
+ */
+export async function comprobarToken(
+  token: string,
+  o: OpcionesVerificador,
+): Promise<VeredictoToken> {
+  try {
+    await jwtVerify(token, o.claves, opcionesDeJwt(o));
+    return "valido";
+  } catch (err) {
+    if (err instanceof errors.JWTExpired) return "vencido";
+    if (esFalloDeInfraestructura(err)) throw err;
+    return "invalido";
+  }
+}
+
 /** Verifica un token de acceso. Pura salvo la obtención de claves. */
 export async function verificarToken(
   token: string,
@@ -55,13 +87,7 @@ export async function verificarToken(
 ): Promise<Sesion | null> {
   let carga: JWTPayload;
   try {
-    ({ payload: carga } = await jwtVerify(token, o.claves, {
-      issuer: o.emisor,
-      audience: "authenticated",
-      algorithms: [...ALGORITMOS],
-      requiredClaims: ["exp", "iat", "sub", "session_id", "email"],
-      ...(o.ahora ? { currentDate: o.ahora() } : {}),
-    }));
+    ({ payload: carga } = await jwtVerify(token, o.claves, opcionesDeJwt(o)));
   } catch (err) {
     if (esFalloDeInfraestructura(err)) throw err;
     return null;
@@ -84,24 +110,29 @@ export function crearVerificadorJwt(opciones: () => OpcionesVerificador): Verifi
   };
 }
 
+let opcionesGuardadas: OpcionesVerificador | undefined;
+
 /**
- * El de la app. `createRemoteJWKSet` guarda las claves en memoria y vuelve a pedirlas cuando
- * llega un `kid` desconocido (rotación), con una espera mínima entre pedidos.
+ * Las opciones de la app (una sola vez por instancia). `createRemoteJWKSet` guarda las claves en memoria y vuelve a pedirlas
+ * cuando llega un `kid` desconocido (rotación), con una espera mínima entre pedidos. Las usan el verificador de peticiones y
+ * el proxy (que comprueba la firma antes de refrescar).
  */
+export function opcionesDeConfig(): OpcionesVerificador {
+  if (!opcionesGuardadas) {
+    const { supabase } = config();
+    opcionesGuardadas = {
+      emisor: supabase.emisor,
+      claves: createRemoteJWKSet(new URL(supabase.jwks), {
+        timeoutDuration: 3_000,
+        cooldownDuration: 30_000,
+        cacheMaxAge: 10 * 60_000,
+      }),
+    };
+  }
+  return opcionesGuardadas;
+}
+
+/** El de la app. */
 export function verificadorDeConfig(): VerificadorSesion {
-  let opciones: OpcionesVerificador | undefined;
-  return crearVerificadorJwt(() => {
-    if (!opciones) {
-      const { supabase } = config();
-      opciones = {
-        emisor: supabase.emisor,
-        claves: createRemoteJWKSet(new URL(supabase.jwks), {
-          timeoutDuration: 3_000,
-          cooldownDuration: 30_000,
-          cacheMaxAge: 10 * 60_000,
-        }),
-      };
-    }
-    return opciones;
-  });
+  return crearVerificadorJwt(opcionesDeConfig);
 }

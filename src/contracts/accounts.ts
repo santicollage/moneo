@@ -11,13 +11,9 @@
  */
 import { z } from "zod";
 import { SignedMoney } from "./shared/money";
+import { SIN_CONTROL } from "./shared/texto";
 
-export const NombreCuenta = z
-  .string()
-  .trim()
-  .min(1)
-  .max(60)
-  .regex(/^[^\p{Cc}]*$/u);
+export const NombreCuenta = z.string().trim().min(1).max(60).regex(SIN_CONTROL);
 
 export const TipoCuenta = z.enum(["savings", "checking", "wallet", "cash", "credit_card"]);
 

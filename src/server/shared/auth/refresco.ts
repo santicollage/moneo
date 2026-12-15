@@ -5,6 +5,12 @@
  * refresco. Si le queda más, no se llama a Supabase: el proxy no agrega latencia ni red al 99 %
  * de las peticiones. No consulta la base de datos ni autoriza.
  *
+ * F5-07d2: antes de llamar a Supabase se comprueba la FIRMA del token (con las mismas claves, emisor, audiencia y algoritmos
+ * que `verificador-jwt.ts`). Sirve un token válido o uno cuyo único defecto es estar vencido; cualquier otro (firma falsa,
+ * `alg: none`, HS256, `kid` desconocido, otro emisor…) no llama a nadie: una cookie inventada no puede gastar el cupo de
+ * refrescos de la app. Solo se comprueba cuando `debeRefrescar` da verdadero; las demás peticiones no pagan nada. Con el
+ * JWKS caído no se llama a Supabase y la petición sigue con la cookie que traía.
+ *
  * El refresco lo hace `@supabase/ssr` (`getSession()` refresca si a la sesión le quedan < 90 s,
  * `EXPIRY_MARGIN_MS` de auth-js 2.119.2). Como solo se llama con ≤ 60 s, siempre refresca una vez;
  * la prueba `refresco.test.ts` lo fija para que una actualización de la librería no lo cambie en
@@ -32,12 +38,16 @@ import {
   type FuenteCookies,
 } from "./cliente-auth";
 import { leerTokens, type CookieLeida } from "./cookie-sesion";
+import { comprobarToken, opcionesDeConfig, type OpcionesVerificador } from "./verificador-jwt";
 
 export const MARGEN_REFRESCO_S = 60;
 /** Tope del refresco dentro del proxy. Pasado, la petición sigue con la cookie que traía. */
 export const PLAZO_REFRESCO_MS = 3_000;
 
-/** ¿Hay que refrescar? Sin verificar la firma: decidir refrescar no autoriza nada. */
+/**
+ * ¿Vale la pena refrescar? Lee el `exp` SIN verificar la firma: esto solo decide si hay que comprobarla (y refrescar);
+ * no autoriza nada. La firma se comprueba en `refrescarSiHaceFalta`, antes de llamar a Supabase.
+ */
 export function debeRefrescar(tokenAcceso: string, ahoraS: number): boolean {
   let exp: unknown;
   try {
@@ -63,12 +73,15 @@ export type DependenciasRefresco = {
   ahoraS: () => number;
   /** `senal` se aborta al vencer el plazo: el cliente debe usar un `fetch` que la respete. */
   crearCliente: (fuente: FuenteCookies, senal: AbortSignal) => SupabaseClient;
+  /** Claves y emisor con los que se comprueba la firma antes de refrescar (los mismos del verificador). */
+  opciones: () => OpcionesVerificador;
   plazoMs: number;
 };
 
 const porDefecto: DependenciasRefresco = {
   ahoraS: () => Math.floor(Date.now() / 1000),
   crearCliente: (fuente, senal) => clienteConCookies(fuente, configAuth(), conSenal(fetch, senal)),
+  opciones: opcionesDeConfig,
   plazoMs: PLAZO_REFRESCO_MS,
 };
 
@@ -84,10 +97,36 @@ export async function refrescarSiHaceFalta(
     return { estado: "no_aplica" };
   }
 
+  // El plazo cubre la comprobación de la firma Y el refresco: una sola espera máxima para la petición.
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<"plazo">((resolver) => {
+    temporizador = setTimeout(() => resolver("plazo"), d.plazoMs);
+  });
+  const corte = new AbortController();
   const escritas: CookieEscrita[] = [];
   let cabeceras: Record<string, string> = {};
   let cerrado = false;
-  const corte = new AbortController();
+
+  const veredicto = await Promise.race([
+    comprobarToken(tokens.tokenAcceso, {
+      ...d.opciones(),
+      ahora: () => new Date(d.ahoraS() * 1000),
+    }).catch(() => "claves" as const),
+    plazo,
+  ]);
+  if (veredicto === "plazo") {
+    clearTimeout(temporizador);
+    return { estado: "fallo", errorCode: "refresh_timeout" };
+  }
+  if (veredicto === "claves") {
+    clearTimeout(temporizador);
+    return { estado: "fallo", errorCode: "jwks_unavailable" };
+  }
+  if (veredicto === "invalido") {
+    clearTimeout(temporizador);
+    return { estado: "no_aplica" };
+  }
+
   const cliente = d.crearCliente(
     {
       leer: () => cookies,
@@ -100,10 +139,6 @@ export async function refrescarSiHaceFalta(
     corte.signal,
   );
 
-  let temporizador: ReturnType<typeof setTimeout> | undefined;
-  const plazo = new Promise<"plazo">((resolver) => {
-    temporizador = setTimeout(() => resolver("plazo"), d.plazoMs);
-  });
   const resultado = await Promise.race([cliente.auth.getSession(), plazo]);
   clearTimeout(temporizador);
   if (resultado === "plazo") {

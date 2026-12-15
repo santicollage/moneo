@@ -1,65 +1,110 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Contrasena, CONTRASENA_MIN_CARACTERES, NombreVisible } from "@/contracts/auth";
 import { llamar, textoDeProblema } from "../_cliente/api";
-import { Aviso } from "../_cliente/campos";
+import { Aviso, Boton, Campo } from "../_cliente/campos";
 
-// El enlace del correo trae `#token_hash=...&type=email`. El fragmento no viaja al servidor ni a
-// los logs; esta página lo lee, lo borra de la barra y lo envía por POST (E-04).
+// El enlace del correo trae `#token_hash=...&type=email`. El fragmento no viaja al servidor ni a los
+// logs; esta página lo lee UNA vez, lo borra de la barra y lo guarda SOLO en la memoria del componente
+// (no en storage). No llama a la API hasta que la persona envía el formulario con su nombre y su
+// contraseña (E-04): abrir la página no gasta el enlace.
 export function Confirmar() {
-  const [estado, setEstado] = useState<"trabajando" | "listo" | "error">("trabajando");
-  const [mensaje, setMensaje] = useState("");
-  const usado = useRef(false);
+  const router = useRouter();
+  const [tokenHash, setTokenHash] = useState<string | null | undefined>(undefined);
+  const [nombre, setNombre] = useState("");
+  const [clave, setClave] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [enlaceMalo, setEnlaceMalo] = useState(false);
+
+  // Strict Mode ejecuta el efecto dos veces: la segunda ya no vería el fragmento (se borró).
+  const leido = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    if (usado.current) return; // el token es de un solo uso; Strict Mode monta dos veces.
-    usado.current = true;
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    const tokenHash = params.get("token_hash");
-    const tipo = params.get("type");
-    window.history.replaceState(null, "", window.location.pathname);
-    // Todo `setState` ocurre en una continuación asíncrona, no en el cuerpo del efecto.
-    const resultado =
-      !tokenHash || tipo !== "email"
-        ? Promise.resolve(null)
-        : llamar("/auth/confirm", "POST", { tokenHash, type: "email" });
-    void resultado.then((r) => {
-      if (r?.ok) setEstado("listo");
-      else {
-        setEstado("error");
-        setMensaje(
-          r
-            ? textoDeProblema(r.problema)
-            : "El enlace está incompleto. Abre el que llegó a tu correo o pide uno nuevo.",
-        );
-      }
-    });
+    if (leido.current === undefined) {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const t = params.get("token_hash");
+      window.history.replaceState(null, "", window.location.pathname);
+      leido.current = t && params.get("type") === "email" ? t : null;
+    }
+    const valor = leido.current;
+    void Promise.resolve().then(() => setTokenHash(valor));
   }, []);
 
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!NombreVisible.safeParse(nombre).success) {
+      return setError("Escribe cómo quieres que te llamemos (hasta 60 caracteres).");
+    }
+    if (!Contrasena.safeParse(clave).success) {
+      return setError(
+        `La contraseña necesita al menos ${CONTRASENA_MIN_CARACTERES} caracteres y no más de 72 bytes.`,
+      );
+    }
+    setCargando(true);
+    const r = await llamar("/auth/confirm", "POST", {
+      tokenHash,
+      type: "email",
+      displayName: nombre,
+      password: clave,
+    });
+    if (r.ok) {
+      setClave("");
+      router.replace("/empezar");
+      return;
+    }
+    setCargando(false);
+    // Un enlace que no sirve ya no se puede arreglar con otros datos: hay que pedir otro.
+    if (r.problema.code === "link_invalid") setEnlaceMalo(true);
+    setError(textoDeProblema(r.problema));
+  }
+
+  const sinEnlace = tokenHash === null || enlaceMalo;
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Confirmar correo</h1>
-      {estado === "trabajando" ? <Aviso tipo="info">Confirmando…</Aviso> : null}
-      {estado === "listo" ? (
-        <>
-          <Aviso tipo="info">Listo, tu correo quedó confirmado.</Aviso>
-          <p className="mt-6">
-            <Link className="underline" href="/entrar">
-              Entrar
-            </Link>
-          </p>
-        </>
+      <h1 className="text-2xl font-semibold">Terminar de crear tu cuenta</h1>
+      {tokenHash === undefined ? <Aviso tipo="info">Cargando…</Aviso> : null}
+      {tokenHash === null ? (
+        <Aviso tipo="error">
+          El enlace está incompleto o ya se usó. Abre el que llegó a tu correo o pide uno nuevo.
+        </Aviso>
       ) : null}
-      {estado === "error" ? (
-        <>
-          <Aviso tipo="error">{mensaje}</Aviso>
-          <p className="mt-6 text-sm">
-            <Link className="underline" href="/entrar">
-              Ir a entrar (ahí puedes pedir otro correo)
-            </Link>
-          </p>
-        </>
+      {enlaceMalo && error ? <Aviso tipo="error">{error}</Aviso> : null}
+      {sinEnlace ? (
+        <p className="mt-6 text-sm">
+          <Link className="underline" href="/registro">
+            Pedir otro enlace
+          </Link>
+        </p>
+      ) : null}
+      {tokenHash && !enlaceMalo ? (
+        <form onSubmit={enviar} noValidate>
+          <Campo
+            etiqueta="Nombre"
+            autoComplete="name"
+            maxLength={60}
+            required
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+          />
+          <Campo
+            etiqueta="Contraseña"
+            type="password"
+            autoComplete="new-password"
+            required
+            ayuda={`Al menos ${CONTRASENA_MIN_CARACTERES} caracteres. Una frase larga es mejor que una palabra rara.`}
+            value={clave}
+            onChange={(e) => setClave(e.target.value)}
+          />
+          {error ? <Aviso tipo="error">{error}</Aviso> : null}
+          <Boton type="submit" cargando={cargando}>
+            Crear mi cuenta
+          </Boton>
+        </form>
       ) : null}
     </section>
   );

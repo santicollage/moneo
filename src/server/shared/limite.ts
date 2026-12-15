@@ -27,6 +27,10 @@ export const LIMITES = {
   "recovery:email": { maximo: 3, ventanaSegundos: 60 * 60 },
   /** Reenviar confirmación: igual que recuperar. */
   "resend:email": { maximo: 3, ventanaSegundos: 60 * 60 },
+  /** F5-07d2 · por IP: E-02, E-03 y E-08 comparten este tope (cada una manda un correo o gasta un cupo de Auth). */
+  "auth_mail:ip": { maximo: 10, ventanaSegundos: 15 * 60 },
+  /** F5-07d2 · por IP: E-04 y E-09 comparten este tope (cada una gasta un enlace de un solo uso). */
+  "auth_link:ip": { maximo: 10, ventanaSegundos: 15 * 60 },
 } as const satisfies Record<string, { maximo: number; ventanaSegundos: number }>;
 
 export type Ambito = keyof typeof LIMITES;

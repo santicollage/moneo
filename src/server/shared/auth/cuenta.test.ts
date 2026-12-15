@@ -151,7 +151,7 @@ describe("E-02 registro (S-7, UC-01 A1/A2): solo correo, contraseña aleatoria",
     expect(a.g.llamadas[0]!.url.pathname).toBe("/auth/v1/signup");
     const cuerpo = a.g.llamadas[0]!.cuerpo as Record<string, unknown>;
     expect(cuerpo.email).toBe(CORREO);
-    expect(cuerpo.data).toBeUndefined();
+    expect(cuerpo.data ?? {}).toEqual({}); // sin `display_name`: el nombre lo define quien abre el enlace
     expect(a.perfiles).toEqual([]);
   });
 
