@@ -10,6 +10,7 @@
  *   - Donde existen los roles de Supabase (Supabase local, staging): anon, authenticated y service_role
  *     no tienen NINGÚN permiso sobre las tablas de public (12 comprobaciones de F3-03, aquí todas).
  */
+import type pg from "pg";
 import { describe, expect, it } from "vitest";
 import { conexiones, enTransaccion, errorDe, PG } from "./_conexion";
 
@@ -126,6 +127,22 @@ const filas = await dueno.query<{ n: number }>(
 );
 const hayRolesDeSupabase = filas.rows[0]?.n === ROLES_SUPABASE.length;
 
+/** Permisos EFECTIVOS (de tabla o de columna) de los tres roles de la Data API sobre public. Lo usan la prueba y su control. */
+async function permisosDeLaDataApi(c: { query: pg.Pool["query"] }) {
+  const r = await c.query(
+    `SELECT rol, c.relname, priv
+       FROM unnest($1::text[]) AS rol
+       CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       CROSS JOIN unnest($2::text[]) AS priv
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+        AND (has_table_privilege(rol, c.oid, priv)
+             OR (priv IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+                 AND has_any_column_privilege(rol, c.oid, priv)))`,
+    [ROLES_SUPABASE, PRIVILEGIOS],
+  );
+  return r.rows;
+}
+
 describe("S-2 roles de la Data API sin ningún permiso (solo donde existen)", () => {
   it("si EXPECT_SUPABASE_ROLES=1 (Supabase local), los tres roles existen: la sección de abajo no se omite en silencio", () => {
     if (process.env.EXPECT_SUPABASE_ROLES === "1") expect(hayRolesDeSupabase).toBe(true);
@@ -138,18 +155,24 @@ describe("S-2 roles de la Data API sin ningún permiso (solo donde existen)", ()
   it.skipIf(!hayRolesDeSupabase)(
     "anon, authenticated y service_role no tienen permisos de tabla ni de columna en public",
     async () => {
-      const r = await dueno.query(
-        `SELECT rol, c.relname, priv
-           FROM unnest($1::text[]) AS rol
-           CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           CROSS JOIN unnest($2::text[]) AS priv
-          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-            AND (has_table_privilege(rol, c.oid, priv)
-                 OR (priv IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
-                     AND has_any_column_privilege(rol, c.oid, priv)))`,
-        [ROLES_SUPABASE, PRIVILEGIOS],
-      );
-      expect(r.rows).toEqual([]);
+      expect(await permisosDeLaDataApi(dueno)).toEqual([]);
+    },
+  );
+
+  // F5-07d3 [c18] Control: la consulta de arriba SÍ encuentra un permiso. Sin esto, una consulta rota (un JOIN que
+  // no devuelve filas) daría verde para siempre. El GRANT vive dentro de una transacción que se deshace.
+  it.skipIf(!hayRolesDeSupabase)(
+    "[c18] control: con GRANT SELECT a anon dentro de una transacción que se deshace, la misma consulta lo encuentra",
+    async () => {
+      await enTransaccion(dueno, async (c) => {
+        await c.query("GRANT SELECT ON TABLE public.profile TO anon");
+        expect(await permisosDeLaDataApi(c)).toContainEqual({
+          rol: "anon",
+          relname: "profile",
+          priv: "SELECT",
+        });
+      });
+      expect(await permisosDeLaDataApi(dueno)).toEqual([]);
     },
   );
 
