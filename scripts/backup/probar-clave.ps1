@@ -64,49 +64,63 @@ try {
 # -Rango pide solo el primer byte (bytes=0-0): la descarga de la prueba no baja el respaldo entero.
 function Invoke-B2 {
     param([string]$Metodo, [string]$Url, [string]$Autorizacion, [string]$Cuerpo, [switch]$Rango)
-    $peticion = [System.Net.HttpWebRequest]::Create($Url)
-    $peticion.Method = $Metodo
-    $peticion.Timeout = 60000
-    $peticion.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
-    $peticion.Headers.Add("Authorization", $Autorizacion)
-    if ($Rango) { $peticion.AddRange(0, 0) }
-    if ($Cuerpo) {
-        $bytes = [Text.Encoding]::UTF8.GetBytes($Cuerpo)
-        $peticion.ContentType = "application/json"
-        $peticion.ContentLength = $bytes.Length
-        $flujo = $peticion.GetRequestStream()
-        $flujo.Write($bytes, 0, $bytes.Length)
-        $flujo.Close()
-    }
+    $respuesta = $null
+    $flujo = $null
     try {
+        # TODO dentro del try: la conexion se abre en GetRequestStream (POST) o en GetResponse (GET). Un DNS caido, un
+        # puerto cerrado, un timeout o una URL vacia dan estado 0 y NO CONCLUYE; nunca una excepcion con el codigo de salida 1.
+        $peticion = [System.Net.HttpWebRequest]::Create($Url)
+        $peticion.Method = $Metodo
+        $peticion.Timeout = 60000
+        $peticion.UserAgent = "probar-clave.ps1"
+        $peticion.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+        $peticion.Headers.Add("Authorization", $Autorizacion)
+        if ($Rango) { $peticion.AddRange(0, 0) }
+        if ($Cuerpo) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Cuerpo)
+            $peticion.ContentType = "application/json"
+            $peticion.ContentLength = $bytes.Length
+            $flujo = $peticion.GetRequestStream()
+            $flujo.Write($bytes, 0, $bytes.Length)
+            $flujo.Close()
+            $flujo = $null
+        }
         $respuesta = $peticion.GetResponse()
         $estado = [int]$respuesta.StatusCode
         $json = $null
         if (-not $Rango) {
             try {
                 $lector = New-Object System.IO.StreamReader($respuesta.GetResponseStream())
-                $json = $lector.ReadToEnd() | ConvertFrom-Json
-                $lector.Close()
+                try { $json = $lector.ReadToEnd() | ConvertFrom-Json } finally { $lector.Close() }
             } catch { }
         }
-        $respuesta.Close()
         return @{ Estado = $estado; Code = ""; Json = $json }
-    } catch [System.Net.WebException] {
+    } catch {
         $estado = 0
         $code = ""
-        if ($_.Exception.Response) {
-            $estado = [int]$_.Exception.Response.StatusCode
+        $conRespuesta = $null
+        # PowerShell envuelve la excepcion de un metodo .NET en MethodInvocationException: se mira tambien la interna.
+        $excepcion = $_.Exception
+        if (-not ($excepcion -is [System.Net.WebException]) -and $excepcion.InnerException) { $excepcion = $excepcion.InnerException }
+        if ($excepcion -is [System.Net.WebException]) { $conRespuesta = $excepcion.Response }
+        if ($conRespuesta) {
+            $estado = [int]$conRespuesta.StatusCode
             try {
-                $lector = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
-                $texto = $lector.ReadToEnd()
-                $lector.Close()
-                $cuerpoError = $texto | ConvertFrom-Json
-                if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
+                $lector = New-Object System.IO.StreamReader($conRespuesta.GetResponseStream())
+                try {
+                    $cuerpoError = $lector.ReadToEnd() | ConvertFrom-Json
+                    if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
+                } finally { $lector.Close() }
             } catch { }
+            try { $conRespuesta.Close() } catch { }
         }
         # Un error sin codigo se dice (no se deja en blanco): sigue siendo NO CONCLUYE, el criterio no se relaja.
+        # Nunca se imprime el mensaje de la excepcion: puede nombrar el servidor.
         if (-not $code) { $code = "(sin codigo)" }
         return @{ Estado = $estado; Code = $code; Json = $null }
+    } finally {
+        if ($flujo) { try { $flujo.Close() } catch { } }
+        if ($respuesta) { try { $respuesta.Close() } catch { } }
     }
 }
 
