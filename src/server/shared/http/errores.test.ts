@@ -182,6 +182,11 @@ describe("F5-07d3 [c13b] un fallo de red hacia Supabase Auth no es la base", () 
     });
   });
 
+  it("un Error genérico con cause.code de red tampoco cuenta (solo err.code)", () => {
+    const e = Object.assign(new Error("algo falló"), { cause: { code: "ECONNREFUSED" } });
+    expect(clasificar(e)).toMatchObject({ codigo: "internal", inesperado: true });
+  });
+
   it.each(["EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"])(
     "cause.code %s tampoco cuenta",
     (code) => {

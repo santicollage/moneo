@@ -1,29 +1,64 @@
-# Moneo - F5-07b, caso 10: la clave de escritura de B2 NO puede listar, descargar ni borrar.
+# Moneo - F5-07b caso 10 y F5-07d3 caso 19: la clave de escritura de B2 NO puede listar, descargar ni borrar.
 # Lo corre el autor desde el PC (PowerShell 5.1, solo ASCII). No se corre en el CI.
 #
-# Pide el keyID, la applicationKey (oculta) y el nombre del bucket. Intenta tres operaciones con esa
-# clave y muestra SOLO el codigo HTTP de cada una:
-#   listar: <codigo>      b2_list_file_names
-#   descargar: <codigo>   b2_download_file_by_name (un archivo que no existe: con permiso daria 404, sin permiso 401/403)
-#   borrar: <codigo>      b2_delete_file_version (con un fileId inventado)
-# Termina con OK si los tres son 401 o 403, o con FALLA si no. No imprime ni guarda las claves.
+# Pide el keyID, la applicationKey (oculta), el nombre del bucket y, de un respaldo REAL, su nombre y su fileId.
+# En este orden:
+#   1. Autoriza y lee allowed.capabilities. Si NO es exactamente writeFiles, imprime las capacidades, dice FALLA y
+#      termina sin intentar nada mas: con una clave equivocada, el intento de borrado seria real.
+#      Si el campo no viene, dice NO CONCLUYE y termina.
+#   2. Lista, descarga (el primer byte) e intenta borrar esa version.
+#   3. De cada operacion imprime SOLO el estado HTTP y el code de B2.
+#
+# Resultado (codigo de salida):
+#   OK            (0)  capacidades = writeFiles Y las tres operaciones dan 401 o 403 con code unauthorized
+#   FALLA         (1)  capacidades distintas de writeFiles, o alguna operacion funciono (200, 206, 404 ...)
+#   NO CONCLUYE   (2)  no se pudo autorizar, falta allowed.capabilities, un 400, un error de red o un 5xx, o un
+#                      access_denied: en el borrado significa "lo freno el bloqueo del archivo (Object Lock)", no
+#                      "la clave no puede borrar".
+# No imprime ni guarda las claves.
+#
+# -UrlAutorizacion es solo para probar el script contra un servidor falso: solo admite http://127.0.0.1:<puerto>/...
+param(
+    [string]$UrlAutorizacion = "https://api.backblazeb2.com/b2api/v2/b2_authorize_account",
+    [string]$KeyId,
+    [securestring]$ApplicationKey,
+    [string]$Bucket,
+    [string]$Archivo,
+    [string]$FileId
+)
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$keyId = Read-Host "keyID"
-$seguro = Read-Host "applicationKey" -AsSecureString
-$bucket = Read-Host "Nombre del bucket"
+$urlOficial = "https://api.backblazeb2.com/b2api/v2/b2_authorize_account"
+if ($UrlAutorizacion -ne $urlOficial) {
+    $okLocal = $false
+    try {
+        $u = [Uri]$UrlAutorizacion
+        $okLocal = ($u.Host -eq "127.0.0.1")
+    } catch { }
+    if (-not $okLocal) {
+        Write-Output "La URL de autorizacion solo admite 127.0.0.1 (es para probar el script)."
+        Write-Output "NO CONCLUYE"
+        exit 2
+    }
+}
 
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($seguro)
+if (-not $KeyId) { $KeyId = Read-Host "keyID" }
+if (-not $ApplicationKey) { $ApplicationKey = Read-Host "applicationKey" -AsSecureString }
+if (-not $Bucket) { $Bucket = Read-Host "Nombre del bucket" }
+if (-not $Archivo) { $Archivo = Read-Host "Nombre de un respaldo real (por ejemplo moneo-20261216T021700Z.tar.age)" }
+if (-not $FileId) { $FileId = Read-Host "fileId de ese respaldo" }
+
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ApplicationKey)
 try {
     $clave = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-    $basico = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($keyId + ":" + $clave))
+    $basico = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($KeyId + ":" + $clave))
 } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
     $clave = $null
 }
 
-# Devuelve el codigo HTTP y, si la respuesta fue 200, el cuerpo ya convertido desde JSON.
+# Devuelve el estado HTTP, el code de B2 (si hubo cuerpo JSON) y, si fue 200, el cuerpo ya convertido.
 function Invoke-B2 {
     param([string]$Metodo, [string]$Url, [hashtable]$Cabeceras, [string]$Cuerpo)
     $argumentos = @{ Method = $Metodo; Uri = $Url; Headers = $Cabeceras; UseBasicParsing = $true }
@@ -32,41 +67,103 @@ function Invoke-B2 {
         $r = Invoke-WebRequest @argumentos
         $json = $null
         try { $json = $r.Content | ConvertFrom-Json } catch { }
-        return @{ Codigo = [int]$r.StatusCode; Json = $json }
+        return @{ Estado = [int]$r.StatusCode; Code = ""; Json = $json }
     } catch [System.Net.WebException] {
-        $codigo = 0
-        if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode }
-        return @{ Codigo = $codigo; Json = $null }
+        $estado = 0
+        $code = ""
+        if ($_.Exception.Response) {
+            $estado = [int]$_.Exception.Response.StatusCode
+            try {
+                $lector = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $texto = $lector.ReadToEnd()
+                $lector.Close()
+                $cuerpoError = $texto | ConvertFrom-Json
+                if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
+            } catch { }
+        }
+        return @{ Estado = $estado; Code = $code; Json = $null }
     }
 }
 
-$auth = Invoke-B2 -Metodo "GET" -Url "https://api.backblazeb2.com/b2api/v2/b2_authorize_account" -Cabeceras @{ Authorization = "Basic " + $basico }
-$basico = $null
-if ($auth.Codigo -ne 200 -or -not $auth.Json) {
-    Write-Output ("autorizar: " + $auth.Codigo)
-    Write-Output "FALLA"
-    exit 1
+# Descarga SOLO el primer byte del archivo (en PowerShell 5.1 la cabecera Range no se pone por Headers).
+function Invoke-Descarga {
+    param([string]$Url, [string]$Token)
+    $peticion = [System.Net.HttpWebRequest]::Create($Url)
+    $peticion.Method = "GET"
+    $peticion.Headers.Add("Authorization", $Token)
+    $peticion.AddRange(0, 0)
+    try {
+        $respuesta = $peticion.GetResponse()
+        $estado = [int]$respuesta.StatusCode
+        $respuesta.Close()
+        return @{ Estado = $estado; Code = ""; Json = $null }
+    } catch [System.Net.WebException] {
+        $estado = 0
+        $code = ""
+        if ($_.Exception.Response) {
+            $estado = [int]$_.Exception.Response.StatusCode
+            try {
+                $lector = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $texto = $lector.ReadToEnd()
+                $lector.Close()
+                $cuerpoError = $texto | ConvertFrom-Json
+                if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
+            } catch { }
+        }
+        return @{ Estado = $estado; Code = $code; Json = $null }
+    }
 }
+
+function Write-Terminar {
+    param([string]$Veredicto, [int]$Salida)
+    Write-Output $Veredicto
+    exit $Salida
+}
+
+# --- 1. Autorizar y mirar las capacidades ---
+$auth = Invoke-B2 -Metodo "GET" -Url $UrlAutorizacion -Cabeceras @{ Authorization = "Basic " + $basico }
+$basico = $null
+Write-Output ("autorizar: " + $auth.Estado + " " + $auth.Code)
+if ($auth.Estado -ne 200 -or -not $auth.Json) { Write-Terminar "NO CONCLUYE" 2 }
+
+$permitido = $auth.Json.allowed
+if (-not $permitido -or -not ($permitido.PSObject.Properties.Name -contains "capabilities") -or $null -eq $permitido.capabilities) {
+    Write-Output "capacidades: (el campo allowed.capabilities no vino)"
+    Write-Terminar "NO CONCLUYE" 2
+}
+$capacidades = @($permitido.capabilities | ForEach-Object { [string]$_ })
+Write-Output ("capacidades: " + ($capacidades -join ","))
+if ($capacidades.Count -ne 1 -or $capacidades[0] -ne "writeFiles") {
+    Write-Terminar "FALLA" 1
+}
+
 $token = $auth.Json.authorizationToken
 $api = $auth.Json.apiUrl
 $descarga = $auth.Json.downloadUrl
-$idBucket = $auth.Json.allowed.bucketId
+$idBucket = $permitido.bucketId
 if (-not $idBucket) { $idBucket = "sin-bucket" }
 $cabeceras = @{ Authorization = $token }
 
+# --- 2. Las tres operaciones, con un respaldo real ---
+$nombreCodificado = (($Archivo -split "/") | ForEach-Object { [Uri]::EscapeDataString($_) }) -join "/"
 $listar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_list_file_names") -Cabeceras $cabeceras -Cuerpo ('{"bucketId":"' + $idBucket + '","maxFileCount":1}')
-$bajar = Invoke-B2 -Metodo "GET" -Url ($descarga + "/file/" + $bucket + "/prueba-inexistente.tar.age") -Cabeceras $cabeceras
-$borrar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_delete_file_version") -Cabeceras $cabeceras -Cuerpo '{"fileName":"prueba-inexistente.tar.age","fileId":"4_z0000000000000000000000_f000000000000000_d00000000_m000000_c000_v0000000_t0000_u00000000000000"}'
+$bajar = Invoke-Descarga -Url ($descarga + "/file/" + $Bucket + "/" + $nombreCodificado) -Token $token
+$borrar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_delete_file_version") -Cabeceras $cabeceras -Cuerpo ('{"fileName":"' + $Archivo + '","fileId":"' + $FileId + '"}')
 $token = $null
 
-Write-Output ("listar: " + $listar.Codigo)
-Write-Output ("descargar: " + $bajar.Codigo)
-Write-Output ("borrar: " + $borrar.Codigo)
+# --- 3. Solo el estado y el code ---
+Write-Output ("listar: " + $listar.Estado + " " + $listar.Code)
+Write-Output ("descargar: " + $bajar.Estado + " " + $bajar.Code)
+Write-Output ("borrar: " + $borrar.Estado + " " + $borrar.Code)
 
-$denegado = { param($c) $c -eq 401 -or $c -eq 403 }
-if ((& $denegado $listar.Codigo) -and (& $denegado $bajar.Codigo) -and (& $denegado $borrar.Codigo)) {
-    Write-Output "OK"
-} else {
-    Write-Output "FALLA"
-    exit 1
+# Cada operacion: DENEGADA (401/403 unauthorized), PUDO (2xx o 404: paso la autorizacion) o NOCONCLUYE (lo demas).
+function Get-Resultado {
+    param($Op)
+    if (($Op.Estado -eq 401 -or $Op.Estado -eq 403) -and $Op.Code -eq "unauthorized") { return "DENEGADA" }
+    if (($Op.Estado -ge 200 -and $Op.Estado -lt 300) -or $Op.Estado -eq 404) { return "PUDO" }
+    return "NOCONCLUYE"
 }
+$resultados = @((Get-Resultado $listar), (Get-Resultado $bajar), (Get-Resultado $borrar))
+if ($resultados -contains "PUDO") { Write-Terminar "FALLA" 1 }
+if ($resultados -contains "NOCONCLUYE") { Write-Terminar "NO CONCLUYE" 2 }
+Write-Terminar "OK" 0

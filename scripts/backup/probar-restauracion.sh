@@ -119,7 +119,7 @@ aplicar_migraciones() { # URL: la tabla de Prisma ANTES de la primera; una fila 
   done
 }
 aplicar_migraciones "$PG_O" || { echo "no se pudieron aplicar las migraciones al origen"; exit 2; }
-igual "origen: las 9 migraciones quedaron aplicadas" 9"$(q "$PG_O" -c 'SELECT count(*) FROM _prisma_migrations')"
+igual "origen: las 9 migraciones quedaron aplicadas" 9 "$(q "$PG_O" -c 'SELECT count(*) FROM _prisma_migrations')"
 
 PA=aaaaaaaa-0000-4000-8000-000000000001; PB=aaaaaaaa-0000-4000-8000-000000000002   # perfiles
 SA=bbbbbbbb-0000-4000-8000-000000000001; SB=bbbbbbbb-0000-4000-8000-000000000002   # espacios

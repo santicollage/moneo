@@ -29,6 +29,9 @@ export default defineConfig({
         test: {
           name: "unit",
           environment: "node",
+          // F5-07d3 (c22): con `PROP_NUM_RUNS` > 200 las propiedades de fast-check tardan más que los 5 s por defecto y
+          // fallarían por el reloj, no por un bug. Con 200 o menos sigue siendo 5 s: atrapa un bucle colgado.
+          testTimeout: Number(process.env.PROP_NUM_RUNS ?? 200) > 200 ? 60_000 : 5_000,
           include: [
             "src/**/*.test.ts",
             "tests/lint/**/*.test.ts",

@@ -4,6 +4,15 @@
  * Se lanza `ErrorApi` para todo error esperado. Lo demás pasa por `clasificar`:
  *   - Tiempos límite y conexiones cortadas → `busy` (503 + Retry-After). Postgres ya deshizo la
  *     transacción: reintentar es seguro (con `Idempotency-Key` en `POST /movements`, A-4).
+ *   - Base inalcanzable (F5-07d3) → `busy` Y se reporta (`inesperado: true`): se reintenta, pero alguien debe
+ *     enterarse. Llega de tres formas (leído en @prisma/adapter-pg 7.10.1 y pg-pool):
+ *       · `kind: DatabaseNotReachable` (el adaptador ya tradujo ENOTFOUND y ECONNREFUSED);
+ *       · el código crudo de red en `err.code` (EAI_AGAIN, EHOSTUNREACH, ENETUNREACH…), nunca en `err.cause.code`:
+ *         ahí llegan los fallos de red de Supabase Auth (un `fetch` fallido), que NO son la base;
+ *       · si el servidor no contesta, pg-pool lanza un error SIN código con uno de dos mensajes exactos
+ *         (`errorCode: connect_timeout`).
+ *   - `kind: TlsConnectionError` → `internal` (500): un certificado vencido o mal puesto no se arregla reintentando.
+ *     Su `errorCode` y el de DatabaseNotReachable ganan sobre P2010.
  *   - Todo lo demás → `internal` (500). Nunca se reenvía el mensaje de Postgres ni de Prisma.
  * Cómo llega un SQLSTATE por Prisma 7 + @prisma/adapter-pg (leído en el runtime 7.10.1):
  * `PrismaClientKnownRequestError` con `code` P2010 (consulta cruda) o P2039 (consulta de modelo) y
@@ -38,6 +47,28 @@ const SQLSTATE_REINTENTABLE = new Set([
 const PRISMA_REINTENTABLE = new Set(["P2028", "P2034"]);
 /** `kind` del adaptador para un socket cerrado o vencido. */
 const KIND_REINTENTABLE = new Set(["ConnectionClosed", "SocketTimeout"]);
+/** `kind` del adaptador cuando no hay base a la que llegar (ENOTFOUND, ECONNREFUSED): se reintenta y se reporta. */
+const KIND_BASE_INALCANZABLE = "DatabaseNotReachable";
+/** `kind` de un fallo de TLS contra la base: no se arregla reintentando. */
+const KIND_TLS = "TlsConnectionError";
+/** Códigos de red que `pg` deja CRUDOS en `err.code` (el adaptador solo traduce ENOTFOUND y ECONNREFUSED). */
+const CODIGOS_RED_BASE_INALCANZABLE = new Set([
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+/** `errorCode` cuando el servidor no contesta a tiempo (pg-pool, sin código propio). */
+const ERROR_CODE_CONNECT_TIMEOUT = "connect_timeout";
+/**
+ * Los dos mensajes de pg-pool al no poder conectar (`connectionTimeoutMillis`). Igualdad exacta: un mensaje que
+ * solo se parezca no cuenta. Solo clasifican; el mensaje nunca se registra.
+ */
+const MENSAJES_CONNECT_TIMEOUT = new Set([
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+]);
 
 /**
  * Errores de `pg` SIN código cuando la conexión ya no sirve (verificado en F4-04a con PG 17: tras
@@ -93,6 +124,31 @@ export function clasificar(err: unknown): Clasificacion {
   const kind = typeof causa?.kind === "string" ? causa.kind : undefined;
   const conexionPerdida =
     !sqlstate && !prisma && err instanceof Error && MENSAJE_CONEXION_PERDIDA.test(err.message);
+
+  // F5-07d3 · base inalcanzable. Solo `err.code` para los códigos crudos: `err.cause.code` es de otros fallos de red.
+  const codigoRed = typeof e.code === "string" ? e.code : undefined;
+  const baseInalcanzable =
+    kind === KIND_BASE_INALCANZABLE ||
+    (codigoRed !== undefined && CODIGOS_RED_BASE_INALCANZABLE.has(codigoRed));
+  const sinCodigoYTimeout =
+    !sqlstate &&
+    !prisma &&
+    !baseInalcanzable &&
+    err instanceof Error &&
+    MENSAJES_CONNECT_TIMEOUT.has(err.message);
+  if (kind === KIND_TLS) {
+    return { codigo: "internal", errorCode: KIND_TLS, inesperado: true };
+  }
+  if (baseInalcanzable || sinCodigoYTimeout) {
+    const errorCodeRed =
+      kind === KIND_BASE_INALCANZABLE
+        ? KIND_BASE_INALCANZABLE
+        : sinCodigoYTimeout
+          ? ERROR_CODE_CONNECT_TIMEOUT
+          : (codigoRed as string);
+    return { codigo: "busy", errorCode: errorCodeRed, inesperado: true };
+  }
+
   const errorCode =
     sqlstate ??
     prisma ??
