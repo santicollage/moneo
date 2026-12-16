@@ -290,7 +290,7 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
   }
 
   it("23a · el registro directo en Supabase va PRIMERO (la contraseña ajena era la vigente) y aun así la dueña define lo suyo", async () => {
-    const correo = nuevoCorreo("dueña-a");
+    const correo = nuevoCorreo("duena-a");
     const ajena = frase();
     await permitir(correo);
     const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
@@ -310,7 +310,7 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
   });
 
   it("23b · E-02 primero y el registro directo después: mismo resultado final", async () => {
-    const correo = nuevoCorreo("dueña-b");
+    const correo = nuevoCorreo("duena-b");
     const ajena = frase();
     await permitir(correo);
     expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
