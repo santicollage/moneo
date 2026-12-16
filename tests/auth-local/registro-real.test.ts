@@ -316,12 +316,20 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
     expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
     const vistos = new Set<string>();
     const primero = await esperarEnlace(correo, "Confirma tu correo", vistos);
+    // Supabase deja pasar un segundo registro del mismo correo solo pasado su intervalo mínimo entre correos
+    // (`over_email_send_rate_limit`): se reintenta con plazo hasta que el registro directo llega.
     const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
-    const { error } = await supa.auth.signUp({
-      email: correo,
-      password: ajena,
-      options: { data: { display_name: "Atacante" } },
-    });
+    const plazo = Date.now() + 10_000;
+    let error: Awaited<ReturnType<typeof supa.auth.signUp>>["error"];
+    for (;;) {
+      ({ error } = await supa.auth.signUp({
+        email: correo,
+        password: ajena,
+        options: { data: { display_name: "Atacante" } },
+      }));
+      if (error?.code !== "over_email_send_rate_limit" || Date.now() > plazo) break;
+      await new Promise((res) => setTimeout(res, 500));
+    }
     expect(error, "el registro directo del atacante debe llegar a Supabase").toBeNull();
     // El enlace más reciente (si Supabase reenvió el correo) o el primero.
     // Supabase no cambia la contraseña de un usuario sin confirmar (por eso 23b no lleva el control de 23a), pero puede
