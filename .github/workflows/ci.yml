@@ -277,6 +277,14 @@ jobs:
       - name: Auth real local (auth-local)
         run: pnpm test:auth-local
 
+      # F5-07d3 (c18): en el job `postgres17` los roles de Supabase (anon, authenticated, service_role,
+      # supabase_auth_admin) no existen y esas secciones se omiten. Aquí sí existen: con EXPECT_SUPABASE_ROLES=1 una
+      # sección omitida es un fallo. La política WF-07 exige este paso.
+      - name: Pruebas de la base con los roles de Supabase
+        env:
+          EXPECT_SUPABASE_ROLES: "1"
+        run: pnpm exec vitest run --project integration tests/integration/db/rls.test.ts tests/integration/db/signup-gate.test.ts tests/integration/db/invitacion-registro.test.ts
+
       - run: pnpm build
 
       - name: Instalar Chromium para Playwright

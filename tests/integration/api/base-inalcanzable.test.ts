@@ -24,14 +24,18 @@ if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(base.hostname)) {
 
 const abiertos: PrismaClient[] = [];
 const servidores: net.Server[] = [];
+const conexiones = new Set<net.Socket>();
 afterAll(async () => {
   await Promise.all(abiertos.map((c) => c.$disconnect()));
+  // `server.close` espera a que cierren las conexiones abiertas: la del servidor mudo no se cierra sola.
+  for (const c of conexiones) c.destroy();
   await Promise.all(servidores.map((s) => new Promise((r) => s.close(r))));
 });
 
 function escuchar(alConectar?: (s: net.Socket) => void): Promise<net.Server> {
   return new Promise((resolver, rechazar) => {
     const s = net.createServer((sock) => {
+      conexiones.add(sock);
       sock.on("error", () => undefined);
       alConectar?.(sock);
     });

@@ -5,7 +5,7 @@
 -- Por qué hace falta: el respaldo trae tablas, políticas, los GRANT de las tablas y `_prisma_migrations`, pero NO
 -- trae los roles, los tiempos límite de los roles ni los privilegios por defecto. Sin esto, en un proyecto nuevo de
 -- Supabase las tablas nacen abiertas a anon, authenticated y service_role (los privilegios por defecto de `postgres`
--- en `public`), `moneo_app` queda sin tiempos límite, y `migrate deploy` no lo arregla porque la
+-- en `public`), `moneo_app` queda sin tiempos límite ni zona UTC, y `migrate deploy` no lo arregla porque la
 -- `_prisma_migrations` restaurada ya marca todas las migraciones como aplicadas.
 --
 -- Sin contraseñas ni acceso por conexión: eso se asigna aparte, una vez por entorno. Repetible.
@@ -28,3 +28,6 @@ GRANT USAGE ON SCHEMA public TO moneo_app;
 
 -- 3. Los tres tiempos límite de moneo_app (20261118000000_role_timeouts).
 \ir ../../prisma/migrations/20261118000000_role_timeouts/migration.sql
+
+-- 4. La zona horaria de moneo_app, UTC (20261216000000_role_timezone, F5-07d3). restore.sh la exige antes de restaurar.
+\ir ../../prisma/migrations/20261216000000_role_timezone/migration.sql

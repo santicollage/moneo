@@ -1,10 +1,11 @@
-# Respaldo diario de producción (F5-07b · O-9, O-11 · casos en Claude outputs/F5-07b/casos.md).
+# Respaldo de producción cada 6 horas (F5-07b · O-9, O-11 · casos en Claude outputs/F5-07b/casos.md).
 #
 # Una sola foto de `public`, `signup_gate`, `signup_invite` y los datos de `auth.users` y
 # `auth.identities`, cifrada con la clave PÚBLICA de age y subida a B2 con una clave que solo
 # tiene `writeFiles` (el bucket tiene Object Lock en modo Compliance, 30 días).
-# Healthchecks.io avisa si en 1 día + 2 h no llega un ping de éxito (hombre muerto: también cubre
-# que GitHub apague el cron tras 60 días sin actividad).
+# Corre a las 02:17, 08:17, 14:17 y 20:17 UTC (F5-07d3): un solo cron, y entre dos respaldos buenos nunca pasan
+# más de 24 h aunque GitHub se salte una corrida. Healthchecks.io avisa tras 24 h sin un respaldo bueno (hombre
+# muerto: también cubre que GitHub apague el cron tras 60 días sin actividad).
 #
 # Environment `backup` (F5-07b-D1): solo la rama `main`, SIN revisores. No usa `production`: si
 # `production` exige aprobación manual (R-10), un job programado quedaría esperando y fallaría a
@@ -17,7 +18,7 @@ name: Respaldo
 
 on:
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "17 2,8,14,20 * * *"
   workflow_dispatch:
 
 permissions:

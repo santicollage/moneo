@@ -52,12 +52,12 @@ limpiar() {
   # no de la base) y borrar la base no los quita. Se borran DESPUÉS de la base, y solo los que no estaban antes del caso 3.
   local sobran="" r estado=0
   if [ -n "$ROLES_ANTES_GUARDADOS" ]; then
-    sobran=$(comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))
+    sobran=$(LC_ALL=C comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))
     for r in $sobran; do
       psql "$NAT_ADMIN" -X -q -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$r\"" > /dev/null 2>&1 \
         || { echo "AVISO: no se pudo borrar el rol sobrante «$r» (¿algo depende de él?)"; estado=1; }
     done
-    if [ -n "$(comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))" ]; then
+    if [ -n "$(LC_ALL=C comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))" ]; then
       echo "FALLA c33: el Postgres nativo quedó con roles que no estaban antes"; estado=1
     else
       echo "c33 OK: el Postgres nativo no quedó con roles nuevos"
