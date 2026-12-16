@@ -38,6 +38,7 @@ test.describe.configure({ mode: "serial" });
 
 const correo = `e2e-${randomUUID()}@moneo.test`;
 const ajeno = `e2e-ajeno-${randomUUID()}@moneo.test`;
+let enlaceUsado = "";
 const pendiente = `e2e-pendiente-${randomUUID()}@moneo.test`;
 // Frases de prueba de ≥ 15 caracteres, distintas en cada corrida. Nunca contraseñas reales.
 const clave = `frase de prueba ${randomBytes(6).toString("hex")}`;
@@ -88,6 +89,7 @@ test("2 · registro solo con el correo; el nombre y la contraseña se eligen al 
 
   const enlace = await enlaceDelCorreo(correo, "Confirma tu correo", "/confirmar");
   expect(enlace.startsWith(`${BASE}/confirmar#token_hash=`)).toBe(true);
+  enlaceUsado = enlace;
 
   // Abrir la página no gasta el enlace: no sale ninguna petición a E-04 hasta enviar el formulario.
   const confirmaciones: string[] = [];
@@ -140,6 +142,22 @@ test("2b · quien no confirmó pide otro correo desde /registro y el enlace nuev
   await page.getByRole("button", { name: "Crear mi cuenta" }).click();
   await expect(page).toHaveURL(`${BASE}/empezar`);
   await expect(page.getByTestId("identidad")).toContainText(pendiente);
+});
+
+test("2c · volver a abrir un enlace ya usado y enviar: sin callejón, con salida a recuperar la contraseña", async ({
+  page,
+}) => {
+  expect(enlaceUsado).not.toBe("");
+  await page.goto(enlaceUsado);
+  await expect(page.getByLabel("Nombre")).toBeVisible();
+  await page.getByLabel("Nombre").fill("Otra vez");
+  await page.getByLabel("Contraseña", { exact: true }).fill(claveNueva);
+  await page.getByRole("button", { name: "Crear mi cuenta" }).click();
+  await expect(page.getByRole("link", { name: "Recuperar mi contraseña" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Entrar" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Pedir otro enlace" })).toBeVisible();
+  // El formulario ya no está: no queda nada que reenviar con un enlace gastado.
+  await expect(page.getByLabel("Nombre")).toHaveCount(0);
 });
 
 test("3 · entrar muestra la identidad (E-10) y la cookie es HttpOnly", async ({ browser }) => {
