@@ -58,45 +58,39 @@ try {
     $clave = $null
 }
 
-# Devuelve el estado HTTP, el code de B2 (si hubo cuerpo JSON) y, si fue 200, el cuerpo ya convertido.
+# UNA sola funcion para las cuatro llamadas (autorizar, listar, descargar, borrar), sobre HttpWebRequest: en PowerShell 5.1
+# el cmdlet web ya leyo el cuerpo del error y, con Content-Length o gzip, el codigo de B2 se perdia (F5-07d3, corrida real).
+# Devuelve el estado HTTP, el code de B2 (solo en errores) y, si fue 200 sin -Rango, el cuerpo ya convertido desde JSON.
+# -Rango pide solo el primer byte (bytes=0-0): la descarga de la prueba no baja el respaldo entero.
 function Invoke-B2 {
-    param([string]$Metodo, [string]$Url, [hashtable]$Cabeceras, [string]$Cuerpo)
-    $argumentos = @{ Method = $Metodo; Uri = $Url; Headers = $Cabeceras; UseBasicParsing = $true }
-    if ($Cuerpo) { $argumentos["Body"] = $Cuerpo; $argumentos["ContentType"] = "application/json" }
-    try {
-        $r = Invoke-WebRequest @argumentos
-        $json = $null
-        try { $json = $r.Content | ConvertFrom-Json } catch { }
-        return @{ Estado = [int]$r.StatusCode; Code = ""; Json = $json }
-    } catch [System.Net.WebException] {
-        $estado = 0
-        $code = ""
-        if ($_.Exception.Response) {
-            $estado = [int]$_.Exception.Response.StatusCode
-            try {
-                $lector = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
-                $texto = $lector.ReadToEnd()
-                $lector.Close()
-                $cuerpoError = $texto | ConvertFrom-Json
-                if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
-            } catch { }
-        }
-        return @{ Estado = $estado; Code = $code; Json = $null }
-    }
-}
-
-# Descarga SOLO el primer byte del archivo (en PowerShell 5.1 la cabecera Range no se pone por Headers).
-function Invoke-Descarga {
-    param([string]$Url, [string]$Token)
+    param([string]$Metodo, [string]$Url, [string]$Autorizacion, [string]$Cuerpo, [switch]$Rango)
     $peticion = [System.Net.HttpWebRequest]::Create($Url)
-    $peticion.Method = "GET"
-    $peticion.Headers.Add("Authorization", $Token)
-    $peticion.AddRange(0, 0)
+    $peticion.Method = $Metodo
+    $peticion.Timeout = 60000
+    $peticion.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $peticion.Headers.Add("Authorization", $Autorizacion)
+    if ($Rango) { $peticion.AddRange(0, 0) }
+    if ($Cuerpo) {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Cuerpo)
+        $peticion.ContentType = "application/json"
+        $peticion.ContentLength = $bytes.Length
+        $flujo = $peticion.GetRequestStream()
+        $flujo.Write($bytes, 0, $bytes.Length)
+        $flujo.Close()
+    }
     try {
         $respuesta = $peticion.GetResponse()
         $estado = [int]$respuesta.StatusCode
+        $json = $null
+        if (-not $Rango) {
+            try {
+                $lector = New-Object System.IO.StreamReader($respuesta.GetResponseStream())
+                $json = $lector.ReadToEnd() | ConvertFrom-Json
+                $lector.Close()
+            } catch { }
+        }
         $respuesta.Close()
-        return @{ Estado = $estado; Code = ""; Json = $null }
+        return @{ Estado = $estado; Code = ""; Json = $json }
     } catch [System.Net.WebException] {
         $estado = 0
         $code = ""
@@ -110,6 +104,8 @@ function Invoke-Descarga {
                 if ($cuerpoError.code) { $code = [string]$cuerpoError.code }
             } catch { }
         }
+        # Un error sin codigo se dice (no se deja en blanco): sigue siendo NO CONCLUYE, el criterio no se relaja.
+        if (-not $code) { $code = "(sin codigo)" }
         return @{ Estado = $estado; Code = $code; Json = $null }
     }
 }
@@ -121,7 +117,7 @@ function Write-Terminar {
 }
 
 # --- 1. Autorizar y mirar las capacidades ---
-$auth = Invoke-B2 -Metodo "GET" -Url $UrlAutorizacion -Cabeceras @{ Authorization = "Basic " + $basico }
+$auth = Invoke-B2 -Metodo "GET" -Url $UrlAutorizacion -Autorizacion ("Basic " + $basico)
 $basico = $null
 Write-Output ("autorizar: " + $auth.Estado + " " + $auth.Code)
 if ($auth.Estado -ne 200 -or -not $auth.Json) { Write-Terminar "NO CONCLUYE" 2 }
@@ -142,13 +138,12 @@ $api = $auth.Json.apiUrl
 $descarga = $auth.Json.downloadUrl
 $idBucket = $permitido.bucketId
 if (-not $idBucket) { $idBucket = "sin-bucket" }
-$cabeceras = @{ Authorization = $token }
 
 # --- 2. Las tres operaciones, con un respaldo real ---
 $nombreCodificado = (($Archivo -split "/") | ForEach-Object { [Uri]::EscapeDataString($_) }) -join "/"
-$listar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_list_file_names") -Cabeceras $cabeceras -Cuerpo ('{"bucketId":"' + $idBucket + '","maxFileCount":1}')
-$bajar = Invoke-Descarga -Url ($descarga + "/file/" + $Bucket + "/" + $nombreCodificado) -Token $token
-$borrar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_delete_file_version") -Cabeceras $cabeceras -Cuerpo ('{"fileName":"' + $Archivo + '","fileId":"' + $FileId + '"}')
+$listar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_list_file_names") -Autorizacion $token -Cuerpo ('{"bucketId":"' + $idBucket + '","maxFileCount":1}')
+$bajar = Invoke-B2 -Metodo "GET" -Url ($descarga + "/file/" + $Bucket + "/" + $nombreCodificado) -Autorizacion $token -Rango
+$borrar = Invoke-B2 -Metodo "POST" -Url ($api + "/b2api/v2/b2_delete_file_version") -Autorizacion $token -Cuerpo ('{"fileName":"' + $Archivo + '","fileId":"' + $FileId + '"}')
 $token = $null
 
 # --- 3. Solo el estado y el code ---
