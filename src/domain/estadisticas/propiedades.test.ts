@@ -30,6 +30,8 @@ import {
   type ResultadoEstadisticas,
 } from "./index";
 
+const PERIODOS_TODOS: RangoEstadisticas = { from: "2026-05", to: "2026-11" };
+
 const CORRIDAS = {
   numRuns: Number(process.env.PROP_NUM_RUNS ?? 200),
   // `PROP_SEED` fija la semilla (para medir tasas y reproducir); sin ella, la de fast-check.
@@ -131,7 +133,7 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
   });
 
   it("metamórfica: quitar las transferencias, los saldos iniciales y los ajustes no cambia expenses ni income", () => {
-    let conIngresos = 0;
+    let conIngresosEnTodo = 0;
     let conAlgoQueQuitar = 0;
     fc.assert(
       fc.property(historiaArb(), filtrosArb, rangoArb, (historia, azar, rango) => {
@@ -152,7 +154,14 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
         expect(sin.totals.expensesCents).toBe(con.totals.expensesCents);
         expect(sin.totals.incomeCents).toBe(con.totals.incomeCents);
         expect(sin.byCategory).toEqual(con.byCategory);
-        if ((con.totals.incomeCents ?? 0n) > 0n) conIngresos += 1;
+        // F5-07d3 [c15]: la misma comparación SIN filtros y en TODO el rango. Con filtros aleatorios casi nunca
+        // quedan ingresos que comparar (el piso viejo, numRuns / 100, no protegía nada).
+        const conTodo = calcular(e, {}, PERIODOS_TODOS);
+        const sinTodo = calcular(limpio, {}, PERIODOS_TODOS);
+        expect(sinTodo.totals.expensesCents).toBe(conTodo.totals.expensesCents);
+        expect(sinTodo.totals.incomeCents).toBe(conTodo.totals.incomeCents);
+        expect(sinTodo.byCategory).toEqual(conTodo.byCategory);
+        if ((conTodo.totals.incomeCents ?? 0n) > 0n) conIngresosEnTodo += 1;
         const enRango = (m: { occurredOn: string }) =>
           m.occurredOn.slice(0, 7) >= rango.from && m.occurredOn.slice(0, 7) <= rango.to;
         if (e.movimientos.some((m) => enRango(m) && !limpio.movimientos.includes(m)))
@@ -161,19 +170,20 @@ describe("RN-24 [c20] P-11 · Σ byCategory = Σ byGroup = Σ byHolder = totals.
       CORRIDAS,
     );
     console.log(
-      `[c20] metamórfica numRuns=${CORRIDAS.numRuns} con algo que quitar=${conAlgoQueQuitar} con ingresos=${conIngresos}`,
+      `[c20] metamórfica numRuns=${CORRIDAS.numRuns} con algo que quitar=${conAlgoQueQuitar} con ingresos (sin filtros, todo el rango)=${conIngresosEnTodo}`,
     );
     expect(
       conAlgoQueQuitar,
       "la metamórfica casi nunca tuvo una transferencia o un ajuste que quitar en el rango",
     ).toBeGreaterThan(CORRIDAS.numRuns / 20);
-    expect(conIngresos, "la metamórfica casi nunca vio ingresos").toBeGreaterThan(
-      CORRIDAS.numRuns / 100,
-    );
+    // Medido (F5-07d3): media 64 de 200 y mínimo 47 en 400 semillas; el piso es numRuns / 10.
+    expect(
+      conIngresosEnTodo,
+      "la metamórfica sin filtros casi nunca vio ingresos en todo el rango",
+    ).toBeGreaterThanOrEqual(CORRIDAS.numRuns / 10);
   });
 });
 
-const PERIODOS_TODOS: RangoEstadisticas = { from: "2026-05", to: "2026-11" };
 const creacionArb = (tipo: OpAbstracta["tipo"]) =>
   opAbstractaArb.map((o): OpAbstracta => ({
     ...o,

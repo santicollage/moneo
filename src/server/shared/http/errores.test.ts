@@ -89,3 +89,104 @@ describe("R68 traducción de errores", () => {
     );
   });
 });
+
+describe("F5-07d3 [c13] base inalcanzable → busy, y se reporta", () => {
+  const delAdaptador = (kind: string, code = "P2010") =>
+    Object.assign(new Error("No se pudo conectar a db.proyecto.supabase.co:5432"), {
+      name: "PrismaClientKnownRequestError",
+      code,
+      meta: { driverAdapterError: { cause: { kind } } },
+    });
+
+  it("kind DatabaseNotReachable → busy, errorCode del tipo e inesperado: true", () => {
+    expect(clasificar(delAdaptador("DatabaseNotReachable"))).toMatchObject({
+      codigo: "busy",
+      errorCode: "DatabaseNotReachable",
+      inesperado: true,
+    });
+  });
+
+  it.each(["EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"])(
+    "código crudo %s en err.code → busy, con ese código e inesperado: true",
+    (code) => {
+      const e = Object.assign(new Error(`connect ${code} 10.0.0.7:5432`), { code });
+      expect(clasificar(e)).toMatchObject({ codigo: "busy", errorCode: code, inesperado: true });
+    },
+  );
+
+  it.each([
+    "timeout exceeded when trying to connect",
+    "Connection terminated due to connection timeout",
+  ])("pg-pool sin código («%s») → busy, connect_timeout e inesperado: true", (m) => {
+    expect(clasificar(new Error(m))).toMatchObject({
+      codigo: "busy",
+      errorCode: "connect_timeout",
+      inesperado: true,
+    });
+  });
+
+  it("los mensajes de pg-pool se comparan por igualdad exacta", () => {
+    for (const m of [
+      "timeout exceeded when trying to connect a 10.0.0.7",
+      "xtimeout exceeded when trying to connect",
+      "Connection terminated due to connection timeout de Ana",
+    ]) {
+      expect(clasificar(new Error(m)).codigo, m).toBe("internal");
+    }
+  });
+
+  it("kind TlsConnectionError → internal (no se arregla reintentando), reportado", () => {
+    expect(clasificar(delAdaptador("TlsConnectionError"))).toMatchObject({
+      codigo: "internal",
+      errorCode: "TlsConnectionError",
+      inesperado: true,
+    });
+  });
+
+  it("el errorCode de los dos kind nuevos gana sobre P2010", () => {
+    expect(clasificar(delAdaptador("DatabaseNotReachable", "P2010")).errorCode).toBe(
+      "DatabaseNotReachable",
+    );
+    expect(clasificar(delAdaptador("TlsConnectionError", "P2010")).errorCode).toBe(
+      "TlsConnectionError",
+    );
+  });
+
+  it("ConnectionClosed y SocketTimeout siguen como hoy: busy sin reportar", () => {
+    for (const kind of ["ConnectionClosed", "SocketTimeout"]) {
+      expect(clasificar(delAdaptador(kind))).toMatchObject({ codigo: "busy", inesperado: false });
+    }
+  });
+
+  it("el errorCode es el tipo: nunca el host, el puerto ni el mensaje", () => {
+    for (const e of [
+      delAdaptador("DatabaseNotReachable"),
+      Object.assign(new Error("getaddrinfo ENOTFOUND db.proyecto.supabase.co"), {
+        code: "ENOTFOUND",
+      }),
+      new Error("timeout exceeded when trying to connect"),
+    ]) {
+      const c = clasificar(e);
+      expect(JSON.stringify(c)).not.toMatch(/supabase|5432|10.0.0|getaddrinfo/);
+    }
+  });
+});
+
+describe("F5-07d3 [c13b] un fallo de red hacia Supabase Auth no es la base", () => {
+  it("TypeError de fetch con cause.code ENOTFOUND sigue en internal", () => {
+    const e = Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+    expect(clasificar(e)).toMatchObject({
+      codigo: "internal",
+      errorCode: "TypeError",
+      inesperado: true,
+    });
+  });
+
+  it.each(["EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"])(
+    "cause.code %s tampoco cuenta",
+    (code) => {
+      const e = Object.assign(new TypeError("fetch failed"), { cause: { code } });
+      expect(clasificar(e).codigo).toBe("internal");
+    },
+  );
+});

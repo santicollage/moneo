@@ -19,7 +19,7 @@ const SONDEO_MS = 100;
 const dormirSondeo = () => new Promise((r) => setTimeout(r, SONDEO_MS));
 
 describe("F4-03d tiempos del rol", () => {
-  it("el rol tiene exactamente los tres tiempos del catálogo", async () => {
+  it("el rol tiene exactamente los tres tiempos del catálogo y la zona UTC (F5-07d3)", async () => {
     const r = await dueno.query<{ setconfig: string[] }>(
       `SELECT setconfig FROM pg_db_role_setting WHERE setrole = 'moneo_app'::regrole`,
     );
@@ -29,6 +29,8 @@ describe("F4-03d tiempos del rol", () => {
         `idle_in_transaction_session_timeout=${s(TIEMPOS_ROL.idleInTransactionMs)}`,
         `lock_timeout=${s(TIEMPOS_ROL.lockTimeoutMs)}`,
         `statement_timeout=${s(TIEMPOS_ROL.statementTimeoutMs)}`,
+        // F5-07d3 [c17]: Postgres guarda `timezone = 'UTC'` como `TimeZone=UTC`.
+        "TimeZone=UTC",
       ].sort(),
     );
   });

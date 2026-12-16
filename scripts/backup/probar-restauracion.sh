@@ -105,7 +105,7 @@ PG_O=$(url "$P_O" postgres moneo)   # origen, como postgres
 PG_D=$(url "$P_D" postgres moneo)   # destino, como postgres
 echo "   servidor del origen: $(q "$ADM_O" -c "SHOW server_version")"
 
-# ---------- origen: las 8 migraciones con psql -f (no con Prisma) y una _prisma_migrations hecha a mano ----------
+# ---------- origen: las 9 migraciones con psql -f (no con Prisma) y una _prisma_migrations hecha a mano ----------
 aplicar_migraciones() { # URL: la tabla de Prisma ANTES de la primera; una fila por migración aplicada
   psql "$1" -X -q -v ON_ERROR_STOP=1 -c 'CREATE TABLE "_prisma_migrations" (
       id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
@@ -119,7 +119,7 @@ aplicar_migraciones() { # URL: la tabla de Prisma ANTES de la primera; una fila 
   done
 }
 aplicar_migraciones "$PG_O" || { echo "no se pudieron aplicar las migraciones al origen"; exit 2; }
-igual "origen: las 8 migraciones quedaron aplicadas" 8 "$(q "$PG_O" -c 'SELECT count(*) FROM _prisma_migrations')"
+igual "origen: las 9 migraciones quedaron aplicadas" 9"$(q "$PG_O" -c 'SELECT count(*) FROM _prisma_migrations')"
 
 PA=aaaaaaaa-0000-4000-8000-000000000001; PB=aaaaaaaa-0000-4000-8000-000000000002   # perfiles
 SA=bbbbbbbb-0000-4000-8000-000000000001; SB=bbbbbbbb-0000-4000-8000-000000000002   # espacios
@@ -219,13 +219,13 @@ preparar "$T/c1b.out"; RC=$?
 igual "preparar el destino otra vez (repetible): código 0" 0 "$RC"
 igual "moneo_app: sin LOGIN, superusuario, CREATEDB, CREATEROLE, herencia, BYPASSRLS ni replicación" "f|f|f|f|f|f|f" \
   "$(q "$PG_D" -c "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = 'moneo_app'")"
-igual "moneo_app: los tres tiempos exactos" "idle_in_transaction_session_timeout=10s,lock_timeout=5s,statement_timeout=15s" \
-  "$(q "$PG_D" -c "SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole CROSS JOIN LATERAL unnest(s.setconfig) c WHERE r.rolname = 'moneo_app' AND s.setdatabase = 0")"
+igual "moneo_app: los tres tiempos y la zona UTC, exactos (cuatro ajustes)" "TimeZone=UTC,idle_in_transaction_session_timeout=10s,lock_timeout=5s,statement_timeout=15s" \
+  "$(q "$PG_D" -c "SELECT string_agg(c, ',' ORDER BY c COLLATE \"C\") FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole CROSS JOIN LATERAL unnest(s.setconfig) c WHERE r.rolname = 'moneo_app' AND s.setdatabase = 0")"
 igual "moneo_app: USAGE y no CREATE en public" "true|false" "$(q "$PG_D" -c "SELECT has_schema_privilege('moneo_app', 'public', 'USAGE') || chr(124) || has_schema_privilege('moneo_app', 'public', 'CREATE')")"
 igual "anon, authenticated y service_role: sin privilegios por defecto (de postgres, en public ni globales)" 0 "$(privilegios_por_defecto "$PG_D")"
 igual "una tabla nueva de postgres en public nace sin permisos para anon" 0 "$(q "$PG_D" -c "CREATE TABLE public.zz_nueva (id int)" -c "SELECT count(*) FROM information_schema.role_table_grants WHERE table_name = 'zz_nueva' AND grantee IN ('anon', 'authenticated', 'service_role')" | tail -n 1)"
 SIN_COMENTARIOS=$(grep -v '^[[:space:]]*--' "$PREP" 2> /dev/null)
-igual "incluye con \\ir los dos archivos de migración, no los copia" "2" "$(printf '%s\n' "$SIN_COMENTARIOS" | grep -c '^\\ir .*\(20261117000000_default_privileges\|20261118000000_role_timeouts\)/migration\.sql')"
+igual "incluye con \\ir los tres archivos de migración, no los copia" "3" "$(printf '%s\n' "$SIN_COMENTARIOS" | grep -c '^\\ir .*\(20261117000000_default_privileges\|20261118000000_role_timeouts\|20261216000000_role_timezone\)/migration\.sql')"
 afirma "no copia el contenido de las migraciones (ni ALTER DEFAULT PRIVILEGES ni ALTER ROLE)" no_tiene "$SIN_COMENTARIOS" "ALTER "
 afirma "sin contraseñas ni LOGIN (solo NOLOGIN)" bash -c '! printf "%s\n" "$1" | grep -Eiq "\bpassword\b|\bLOGIN\b"' _ "$SIN_COMENTARIOS"
 afirma "ON_ERROR_STOP activo" tiene "$SIN_COMENTARIOS" '\set ON_ERROR_STOP 1'
@@ -298,7 +298,7 @@ igual "(b) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 afirma "(b) …sin URL ni contraseña" sin_secretos "$T/c4b.out"
 # (b2) solo dos de los tres tiempos; (b3) los tres, pero uno con otro valor
 for v in "b2|-c|ALTER ROLE moneo_app SET lock_timeout = '5s'|-c|ALTER ROLE moneo_app SET statement_timeout = '15s'" \
-         "b3|-c|ALTER ROLE moneo_app SET lock_timeout = '6s'|-c|ALTER ROLE moneo_app SET statement_timeout = '15s'|-c|ALTER ROLE moneo_app SET idle_in_transaction_session_timeout = '10s'"; do
+         "b3|-c|ALTER ROLE moneo_app SET lock_timeout = '6s'|-c|ALTER ROLE moneo_app SET statement_timeout = '15s'|-c|ALTER ROLE moneo_app SET idle_in_transaction_session_timeout = '10s'|-c|ALTER ROLE moneo_app SET timezone = 'UTC'"; do
   IFS='|' read -r -a parte <<< "$v"
   nombre=${parte[0]}
   base_nueva "$P_D"
@@ -309,10 +309,30 @@ for v in "b2|-c|ALTER ROLE moneo_app SET lock_timeout = '5s'|-c|ALTER ROLE moneo
   afirma "($nombre) …dice que los tiempos límite no son los exactos, ANTES de restaurar" linea_con "$T/c4$nombre.out" "antes de restaurar" "tiempos límite"
   igual "($nombre) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 done
+# (b4) F5-07d3 [c17]: los tres tiempos exactos pero SIN la zona del rol: se rechaza antes de restaurar y por la zona,
+# no por los tiempos (que están bien).
+base_nueva "$P_D"
+psql "$PG_D" -X -q -v ON_ERROR_STOP=1 -c "CREATE ROLE moneo_app NOLOGIN" -c "ALTER ROLE moneo_app SET lock_timeout = '5s'" \
+  -c "ALTER ROLE moneo_app SET statement_timeout = '15s'" -c "ALTER ROLE moneo_app SET idle_in_transaction_session_timeout = '10s'" \
+  -f "$RAIZ/prisma/migrations/20261117000000_default_privileges/migration.sql" || { echo "   MAL · no se pudo armar el estado (b4)"; CASO_MAL=1; }
+restaurar "$T/c4b4.out" "$T/lf.tar.age"; RC=$?
+afirma "(b4) tiempos bien y sin zona: código distinto de 0" test "$RC" -ne 0
+afirma "(b4) …dice que la zona horaria no es UTC, ANTES de restaurar" linea_con "$T/c4b4.out" "antes de restaurar" "zona horaria"
+afirma "(b4) …y no menciona los tiempos límite (que están bien)" no_contiene "$T/c4b4.out" "tiempos límite"
+igual "(b4) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
+afirma "(b4) …sin URL ni contraseña" sin_secretos "$T/c4b4.out"
+# (b5) la zona puesta en otro valor también se rechaza
+base_nueva "$P_D"; preparar
+psql "$PG_D" -X -q -v ON_ERROR_STOP=1 -c "ALTER ROLE moneo_app SET timezone = 'America/Bogota'" || { echo "   MAL · no se pudo armar el estado (b5)"; CASO_MAL=1; }
+restaurar "$T/c4b5.out" "$T/lf.tar.age"; RC=$?
+afirma "(b5) zona distinta de UTC: código distinto de 0" test "$RC" -ne 0
+afirma "(b5) …dice que la zona horaria no es UTC, ANTES de restaurar" linea_con "$T/c4b5.out" "antes de restaurar" "zona horaria"
+igual "(b5) …y no creó ninguna tabla" 0 "$(tablas_en "$PG_D")"
 # (c) con el rol y los tiempos, pero con los privilegios por defecto de Supabase abiertos
 base_nueva "$P_D"
 psql "$PG_D" -X -q -v ON_ERROR_STOP=1 -c "CREATE ROLE moneo_app NOLOGIN" -c "ALTER ROLE moneo_app SET lock_timeout = '5s'" \
   -c "ALTER ROLE moneo_app SET statement_timeout = '15s'" -c "ALTER ROLE moneo_app SET idle_in_transaction_session_timeout = '10s'" \
+  -c "ALTER ROLE moneo_app SET timezone = 'UTC'" \
   || { echo "   MAL · no se pudo armar el estado (c)"; CASO_MAL=1; }
 restaurar "$T/c4c.out" "$T/lf.tar.age"; RC=$?
 afirma "(c) con privilegios por defecto abiertos: código distinto de 0" test "$RC" -ne 0

@@ -37,6 +37,10 @@ T=$(mktemp -d)
 mkdir -p "$T/tmpbk" "$T/fake-age" "$T/fake-pgdump"
 B2_PID=""
 FALLOS=0
+# F5-07d3 [c33]: lista de roles del Postgres nativo ANTES del caso 3 (solo se llena si se llegó a él).
+ROLES_ANTES=""
+ROLES_ANTES_GUARDADOS=""
+roles_nativos() { psql "$NAT_ADMIN" -X -q -A -t -c "SELECT rolname FROM pg_roles ORDER BY rolname COLLATE \"C\"" | tr -d '\r'; }
 
 limpiar() {
   [ -n "$B2_PID" ] && kill "$B2_PID" 2> /dev/null
@@ -44,7 +48,23 @@ limpiar() {
     -c "DELETE FROM auth.users WHERE email LIKE '%.f507b.invalid'" \
     -c "DELETE FROM signup_gate.allowed_email WHERE email = 'gate.f507b.invalid'" > /dev/null 2>&1
   psql "$NAT_ADMIN" -X -q -c "DROP DATABASE IF EXISTS moneo_restore_f507b" > /dev/null 2>&1
+  # F5-07d3 [c33]: restore.sh con CREATE_MISSING_ROLES=1 crea roles vacíos en el Postgres nativo (es de todo el servidor,
+  # no de la base) y borrar la base no los quita. Se borran DESPUÉS de la base, y solo los que no estaban antes del caso 3.
+  local sobran="" r estado=0
+  if [ -n "$ROLES_ANTES_GUARDADOS" ]; then
+    sobran=$(comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))
+    for r in $sobran; do
+      psql "$NAT_ADMIN" -X -q -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$r\"" > /dev/null 2>&1 \
+        || { echo "AVISO: no se pudo borrar el rol sobrante «$r» (¿algo depende de él?)"; estado=1; }
+    done
+    if [ -n "$(comm -13 <(printf '%s\n' "$ROLES_ANTES") <(roles_nativos))" ]; then
+      echo "FALLA c33: el Postgres nativo quedó con roles que no estaban antes"; estado=1
+    else
+      echo "c33 OK: el Postgres nativo no quedó con roles nuevos"
+    fi
+  fi
   rm -rf "$T"
+  [ "$estado" -eq 0 ] || exit 1
 }
 trap limpiar EXIT
 
@@ -238,6 +258,8 @@ fin_caso
 # c3 · restore.sh sobre un Postgres 17 nuevo: conteos y sumas IGUALES; auth contra el archivo de datos
 # =====================================================================================================
 caso c3 "el manifiesto coincide con lo restaurado"
+ROLES_ANTES=$(roles_nativos); ROLES_ANTES_GUARDADOS=1
+[ -n "$ROLES_ANTES" ] || { echo "   MAL · no se pudo leer la lista de roles del Postgres nativo"; CASO_MAL=1; ROLES_ANTES_GUARDADOS=""; }
 psql "$NAT_ADMIN" -X -q -c "DROP DATABASE IF EXISTS moneo_restore_f507b" -c "CREATE DATABASE moneo_restore_f507b" \
   || { echo "   MAL · no se pudo crear la base desechable (¿permiso?)"; CASO_MAL=1; }
 MANIFEST_SQL="$RAIZ/scripts/backup/manifest.sql" CREATE_MISSING_ROLES=1 TMPDIR="$T/tmpbk" \

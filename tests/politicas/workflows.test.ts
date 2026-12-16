@@ -12,6 +12,8 @@
  *   WF-04  actions/checkout siempre con persist-credentials: false
  *   WF-05  forma de backup.yml: cron, environment: backup, sin npm, timeout ≤ 15, sin cancelar, pings, sin set -x (F5-07b)
  *   WF-06  solo backup.yml usa `environment: backup`, y backup.yml no usa `production` (F5-07b)
+ *   WF-07  el job e2e de ci.yml corre rls, signup-gate e invitacion-registro con EXPECT_SUPABASE_ROLES=1,
+ *          en un paso posterior a auth-local (F5-07d3, caso 18)
  *
  * Igual que las reglas ARQ-xx: cada regla tiene un caso que DEBE fallar sobre un texto de ejemplo.
  * Si un workflow necesita de verdad un permiso de escritura, se cambia WF-03 y su caso en el mismo
@@ -89,8 +91,11 @@ function violacionesBackup(texto: string): string[] {
   const t = sinComentarios(texto);
   const v: string[] = [];
 
-  if (!/^\s*-\s*cron:\s*['"]17 8 \* \* \*['"]\s*$/m.test(t))
-    v.push("falta `cron: '17 8 * * *'` (WF-05a)");
+  // F5-07d3 [c20]: cada 6 horas (02:17, 08:17, 14:17 y 20:17 UTC) y NINGÚN otro cron: un segundo horario
+  // movería el hueco máximo entre respaldos sin que nadie lo note.
+  if (!/^\s*-\s*cron:\s*['"]17 2,8,14,20 \* \* \*['"]\s*$/m.test(t))
+    v.push("falta `cron: '17 2,8,14,20 * * *'` (WF-05a)");
+  if ((t.match(/\bcron:/g) ?? []).length !== 1) v.push("debe haber exactamente un `cron` (WF-05a)");
   if (!/^\s*workflow_dispatch:/m.test(t)) v.push("falta `workflow_dispatch` (WF-05b)");
   if (!/^\s*environment:\s*backup\s*$/m.test(t)) v.push("falta `environment: backup` (WF-05c)");
   if (/\bnpm\b|\bpnpm\b/.test(t))
@@ -162,12 +167,58 @@ function violacionesEnvironment(archivos: { nombre: string; texto: string }[]): 
   return v;
 }
 
+/**
+ * WF-07 · el job `e2e` de ci.yml corre las tres pruebas de la base que solo tienen sentido con los roles de
+ * Supabase (rls, signup-gate, invitacion-registro) con `EXPECT_SUPABASE_ROLES: "1"`, en un paso POSTERIOR
+ * al de `auth-local` (F5-07d3, caso 18). Sin ese paso, en el PG17 del CI esas secciones se omiten en silencio.
+ */
+const ARCHIVOS_ROLES = ["rls", "signup-gate", "invitacion-registro"];
+function violacionesE2e(texto: string): string[] {
+  const t = sinComentarios(texto);
+  const trabajo = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}[a-z][\w-]*:\n|(?![\s\S]))/m.exec(t)?.[1];
+  if (!trabajo) return ["no hay un job `e2e` (WF-07)"];
+  const pasos = trabajo.split(/^ {6}- /m).slice(1);
+  const iAuth = pasos.findIndex((p) => /pnpm test:auth-local/.test(p));
+  if (iAuth === -1) return ["el job e2e no corre `pnpm test:auth-local` (WF-07)"];
+  const despues = pasos.slice(iAuth + 1);
+  const paso = despues.find(
+    (p) => /EXPECT_SUPABASE_ROLES:\s*"1"/.test(p) && /--project integration/.test(p),
+  );
+  if (!paso) {
+    return [
+      'falta un paso después de auth-local con `EXPECT_SUPABASE_ROLES: "1"` y `--project integration` (WF-07)',
+    ];
+  }
+  return ARCHIVOS_ROLES.filter(
+    (a) => !new RegExp(`tests/integration/db/${a}\\.test\\.ts`).test(paso),
+  ).map((a) => `el paso de roles de Supabase no corre ${a} (WF-07)`);
+}
+
+const CI_E2E_VALIDO = `name: CI
+jobs:
+  verificar:
+    steps:
+      - run: pnpm test
+  e2e:
+    steps:
+      - name: Auth real local (auth-local)
+        run: pnpm test:auth-local
+      - name: Pruebas de la base con los roles de Supabase
+        env:
+          EXPECT_SUPABASE_ROLES: "1"
+        run: pnpm exec vitest run --project integration tests/integration/db/rls.test.ts tests/integration/db/signup-gate.test.ts tests/integration/db/invitacion-registro.test.ts
+      - run: pnpm build
+  ci-ok:
+    steps:
+      - run: echo ok
+`;
+
 const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 const BACKUP_VALIDO = `name: Respaldo
 on:
   schedule:
-    - cron: '17 8 * * *'
+    - cron: '17 2,8,14,20 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -294,7 +345,22 @@ describe("respaldo diario: WF-05 y WF-06 (F5-07b, casos 8 y 9)", () => {
   });
 
   it.each([
-    ["WF-05a", "cron distinto", (t: string) => quita(t, "'17 8 * * *'", "'0 3 * * *'")],
+    ["WF-05a", "cron distinto", (t: string) => quita(t, "'17 2,8,14,20 * * *'", "'0 3 * * *'")],
+    [
+      "WF-05a",
+      "el cron viejo, una vez al día",
+      (t: string) => quita(t, "'17 2,8,14,20 * * *'", "'17 8 * * *'"),
+    ],
+    [
+      "WF-05a",
+      "un segundo cron",
+      (t: string) =>
+        quita(
+          t,
+          "    - cron: '17 2,8,14,20 * * *'\n",
+          "    - cron: '17 2,8,14,20 * * *'\n    - cron: '30 5 * * *'\n",
+        ),
+    ],
     ["WF-05b", "sin workflow_dispatch", (t: string) => quita(t, "  workflow_dispatch:\n")],
     [
       "WF-05c",
@@ -425,6 +491,73 @@ describe("respaldo diario: WF-05 y WF-06 (F5-07b, casos 8 y 9)", () => {
     expect(violacionesEnvironment([otro, { nombre: "backup.yml", texto: BACKUP_VALIDO }])).toEqual(
       [],
     );
+  });
+});
+
+describe("e2e con los roles de Supabase: WF-07 (F5-07d3, caso 18)", () => {
+  const ci = readFileSync(join(DIR_WORKFLOWS, "ci.yml"), "utf8");
+  const quita = (texto: string, de: string, a = "") => {
+    expect(texto).toContain(de);
+    return texto.replace(de, a);
+  };
+
+  it("[c18] ci.yml cumple WF-07", () => {
+    expect(violacionesE2e(ci)).toEqual([]);
+  });
+
+  it("[c18] el ejemplo válido pasa", () => {
+    expect(violacionesE2e(CI_E2E_VALIDO)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "sin EXPECT_SUPABASE_ROLES",
+      (t: string) => quita(t, '          EXPECT_SUPABASE_ROLES: "1"\n', ""),
+    ],
+    [
+      "con EXPECT_SUPABASE_ROLES en 0",
+      (t: string) => quita(t, 'EXPECT_SUPABASE_ROLES: "1"', 'EXPECT_SUPABASE_ROLES: "0"'),
+    ],
+    [
+      "el paso entero quitado",
+      (t: string) =>
+        quita(
+          t,
+          / {6}- name: Pruebas de la base con los roles de Supabase\n[\s\S]*?(?= {6}- run: pnpm build)/.exec(
+            t,
+          )![0],
+        ),
+    ],
+    ["sin rls", (t: string) => quita(t, " tests/integration/db/rls.test.ts", "")],
+    ["sin signup-gate", (t: string) => quita(t, " tests/integration/db/signup-gate.test.ts", "")],
+    [
+      "sin invitacion-registro",
+      (t: string) => quita(t, " tests/integration/db/invitacion-registro.test.ts", ""),
+    ],
+    [
+      "el paso ANTES de auth-local",
+      (t: string) =>
+        t.replace(
+          /( {6}- name: Auth real local \(auth-local\)\n[^\n]*\n)( {6}- name: Pruebas de la base[\s\S]*?)( {6}- run: pnpm build)/,
+          "$2$1$3",
+        ),
+    ],
+    ["sin auth-local", (t: string) => quita(t, "pnpm test:auth-local", "pnpm test:otra-cosa")],
+    [
+      "sin el proyecto integration",
+      (t: string) => quita(t, "vitest run --project integration", "vitest run"),
+    ],
+  ])("[c18] falla: %s", (_desc, muta) => {
+    expect(violacionesE2e(muta(CI_E2E_VALIDO)).join("\n")).toContain("WF-07");
+  });
+
+  it("[c18] un comentario que nombra EXPECT_SUPABASE_ROLES no sustituye al paso", () => {
+    const malo = quita(
+      CI_E2E_VALIDO,
+      '          EXPECT_SUPABASE_ROLES: "1"\n',
+      '          # EXPECT_SUPABASE_ROLES: "1"\n',
+    );
+    expect(violacionesE2e(malo).join("\n")).toContain("WF-07");
   });
 });
 
