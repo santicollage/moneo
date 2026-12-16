@@ -126,13 +126,19 @@ test("2b · quien no confirmó pide otro correo desde /registro y el enlace nuev
   await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
   const primero = await enlaceDelCorreo(pendiente, "Confirma tu correo", "/confirmar");
 
-  await abrir(page, "/registro");
-  await page.getByLabel("Correo").fill(pendiente);
-  await page.getByRole("button", { name: "Enviar enlace" }).click();
-  await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
-  const segundo = await enlaceDelCorreo(pendiente, "Confirma tu correo", "/confirmar", 20_000, [
-    primero,
-  ]);
+  // Supabase no manda otro correo si el segundo registro llega antes de su intervalo mínimo entre correos: se vuelve a pedir
+  // desde /registro (como haría la persona) hasta que llegue el enlace nuevo, con plazo.
+  let segundo: string | null = null;
+  for (let intento = 0; intento < 4 && segundo === null; intento++) {
+    await abrir(page, "/registro");
+    await page.getByLabel("Correo").fill(pendiente);
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
+    await expect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
+    segundo = await enlaceDelCorreo(pendiente, "Confirma tu correo", "/confirmar", 4_000, [
+      primero,
+    ]).catch(() => null);
+  }
+  if (segundo === null) throw new Error("No llegó un segundo correo tras pedirlo desde /registro.");
   expect(segundo).not.toBe(primero);
 
   await page.goto(segundo);
