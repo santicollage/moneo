@@ -13,8 +13,8 @@
  *      invitación vigente → el hook lo deja pasar → confirma → tiene perfil y NO es miembro del
  *      espacio (EN-2: vuelve a abrir el enlace y acepta con E-17).
  *
- *   6. F5-07d2 (casos 23 y 24): quien registra el correo de otra persona no deja su contraseña ni su
- *      nombre; un nombre o contraseña inválidos no gastan el enlace; si falla el cambio de contraseña
+ *   6. F5-07d2 (casos 23a, 23b y 24): quien registra el correo de otra persona (antes o después de E-02) no
+ *      deja su contraseña ni su nombre; un nombre o contraseña inválidos no gastan el enlace; si falla el cambio de contraseña
  *      o el cierre de otras sesiones no sale cookie y E-08 + E-09 permiten entrar.
  *
  * Usa las funciones de los Route Handlers (`cuenta.ts`) con el Supabase y el Postgres locales de
@@ -46,6 +46,7 @@ import {
   cookieDe,
   dueno,
   esperarEnlace,
+  type Enlace,
   permitir,
   quitarPermiso,
   usuariosConCorreo,
@@ -271,35 +272,14 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
       )
     ).rows[0]?.n;
 
-  it("23 · quien registra el correo de otra persona (por E-02 y directo en Supabase) no deja su contraseña ni su nombre", async () => {
-    const correo = nuevoCorreo("dueña");
-    const ajena = frase();
+  /** La dueña abre su enlace y define lo suyo; la contraseña y el nombre ajenos no valen. */
+  async function duenaDefine(correo: string, enlace: Enlace, ajena: string) {
     const propia = frase();
-    await permitir(correo);
-
-    // (a) por E-02: ya no acepta contraseña ni nombre.
-    expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
-    const vistos = new Set<string>();
-    const primero = await esperarEnlace(correo, "Confirma tu correo", vistos);
-    // (b) directo en Supabase con la clave publicable, su propia contraseña y su propio nombre.
-    const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
-    const { error: errorAtaque } = await supa.auth.signUp({
-      email: correo,
-      password: ajena,
-      options: { data: { display_name: "Atacante" } },
-    });
-    expect(errorAtaque, "el registro directo del atacante debe llegar a Supabase").toBeNull();
-
-    // La dueña abre el enlace más reciente (si Supabase reenvió el correo) o el primero; define nombre y contraseña.
-    const enlace = await esperarEnlace(correo, "Confirma tu correo", vistos, 4_000).catch(
-      () => primero,
-    );
     const r = await confirmar(
       pet({ ...enlace, displayName: "Dueña Real", password: propia }),
       deps,
     );
     expect(r.status).toBe(204);
-
     expect(await codigoDe(entrar(pet({ email: correo, password: ajena }), deps))).toBe(
       "invalid_credentials",
     );
@@ -307,6 +287,53 @@ describe("F5-07d2 · la contraseña y el nombre los define quien abre el correo"
     const s = await verificar(conCookie(cookieDe(r)));
     expect((await perfilDe(s!.profileId))?.display_name).toBe("Dueña Real");
     expect(await metadatoDe(correo)).toBe("Dueña Real");
+  }
+
+  it("23a · el registro directo en Supabase va PRIMERO (la contraseña ajena era la vigente) y aun así la dueña define lo suyo", async () => {
+    const correo = nuevoCorreo("dueña-a");
+    const ajena = frase();
+    await permitir(correo);
+    const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
+    const { error } = await supa.auth.signUp({
+      email: correo,
+      password: ajena,
+      options: { data: { display_name: "Atacante" } },
+    });
+    expect(error, "el registro directo del atacante debe llegar a Supabase").toBeNull();
+    // Control: antes de confirmar, la contraseña ajena ES la de la cuenta (403 solo con la contraseña correcta).
+    expect(await codigoDe(entrar(pet({ email: correo, password: ajena }), deps))).toBe(
+      "email_not_confirmed",
+    );
+
+    const enlace = await esperarEnlace(correo, "Confirma tu correo");
+    await duenaDefine(correo, enlace, ajena);
+  });
+
+  it("23b · E-02 primero y el registro directo después: mismo resultado final", async () => {
+    const correo = nuevoCorreo("dueña-b");
+    const ajena = frase();
+    await permitir(correo);
+    expect((await registrar(pet({ email: correo }), deps)).status).toBe(202);
+    const vistos = new Set<string>();
+    const primero = await esperarEnlace(correo, "Confirma tu correo", vistos);
+    const supa = createClient(URL_SUPA, CLAVE, { auth: { persistSession: false } });
+    const { error } = await supa.auth.signUp({
+      email: correo,
+      password: ajena,
+      options: { data: { display_name: "Atacante" } },
+    });
+    expect(error, "el registro directo del atacante debe llegar a Supabase").toBeNull();
+    // El enlace más reciente (si Supabase reenvió el correo) o el primero.
+    // Supabase no cambia la contraseña de un usuario sin confirmar (por eso 23b no lleva el control de 23a), pero puede
+    // reenviar el correo con otro enlace: se usa el más reciente si llegó dentro del plazo y, si no, el primero. Cualquiera
+    // de los dos lleva al mismo resultado final que se comprueba abajo. Solo se traga el «no llegó»; otro error se propaga.
+    const enlace = await esperarEnlace(correo, "Confirma tu correo", vistos, 4_000).catch(
+      (e: unknown) => {
+        if (e instanceof Error && e.message.startsWith("No llegó a Mailpit")) return primero;
+        throw e;
+      },
+    );
+    await duenaDefine(correo, enlace, ajena);
   });
 
   /** Registra un correo permitido y devuelve el enlace de confirmación (sin abrirlo). */

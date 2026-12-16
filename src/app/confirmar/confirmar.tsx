@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Contrasena, CONTRASENA_MIN_CARACTERES, NombreVisible } from "@/contracts/auth";
 import { llamar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
+import { destinoTrasError } from "./resultado";
 
 // El enlace del correo trae `#token_hash=...&type=email`. El fragmento no viaja al servidor ni a los
 // logs; esta página lo lee UNA vez, lo borra de la barra y lo guarda SOLO en la memoria del componente
@@ -58,8 +59,8 @@ export function Confirmar() {
       return;
     }
     setCargando(false);
-    // Un enlace que no sirve ya no se puede arreglar con otros datos: hay que pedir otro.
-    if (r.problema.code === "link_invalid") setEnlaceMalo(true);
+    // Si el enlace ya se gastó, el formulario no sirve: la persona ve las dos salidas (entrar o recuperar / pedir otro).
+    if (destinoTrasError(r.problema) === "enlace_gastado") setEnlaceMalo(true);
     setError(textoDeProblema(r.problema));
   }
 
@@ -75,11 +76,24 @@ export function Confirmar() {
       ) : null}
       {enlaceMalo && error ? <Aviso tipo="error">{error}</Aviso> : null}
       {sinEnlace ? (
-        <p className="mt-6 text-sm">
-          <Link className="underline" href="/registro">
-            Pedir otro enlace
-          </Link>
-        </p>
+        <div className="mt-6 text-sm">
+          <p>
+            Si ya creaste tu cuenta, entra o recupera tu contraseña:{" "}
+            <Link className="underline" href="/entrar">
+              Entrar
+            </Link>
+            {" · "}
+            <Link className="underline" href="/recuperar">
+              Recuperar mi contraseña
+            </Link>
+          </p>
+          <p className="mt-3">
+            Si no, pide otro enlace:{" "}
+            <Link className="underline" href="/registro">
+              Pedir otro enlace
+            </Link>
+          </p>
+        </div>
       ) : null}
       {tokenHash && !enlaceMalo ? (
         <form onSubmit={enviar} noValidate>

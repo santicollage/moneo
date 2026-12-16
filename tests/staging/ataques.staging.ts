@@ -434,28 +434,44 @@ describe("c11 [marcas] las peticiones que el autor busca en los logs", () => {
 });
 
 describe("c28 [refresco] una cookie falsa vencida no gasta el refresco de nadie", () => {
-  it("40 peticiones a E-10 con una cookie falsa vencida → 401 todas; enseguida Pr entra → 204", async () => {
+  it("100 peticiones a E-10 en tandas de 10 con una cookie falsa vencida → 401 todas y ninguna con Set-Cookie; enseguida Pr entra → 204", async () => {
     const fallos = new Recolector();
-    for (let i = 0; i < 40; i++) {
-      const res = await atacar("c28", RUTAS["E-10"].path, {
-        metodo: "GET",
-        cookies: cookieFalsaVencida(),
-        etiqueta: "E-10 (cookie falsa)",
-      });
-      fallos.comprobar(
-        esDenegadoExacto(res, 401),
-        `petición ${i + 1}: esperado 401 exacto, obtenido ${describir(res)}`,
+    let n = 0;
+    for (let tanda = 0; tanda < 10; tanda++) {
+      const respuestas = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          atacar("c28", RUTAS["E-10"].path, {
+            metodo: "GET",
+            cookies: cookieFalsaVencida(),
+            etiqueta: "E-10 (cookie falsa)",
+          }),
+        ),
       );
+      for (const res of respuestas) {
+        n++;
+        fallos.comprobar(
+          esDenegadoExacto(res, 401),
+          `petición ${n}: esperado 401 exacto, obtenido ${describir(res)}`,
+        );
+        // Señal que no depende de ningún cupo: si el proxy llamara a Supabase con el refresh inventado, Supabase lo rechazaría
+        // y la respuesta traería un Set-Cookie que borra la sesión. Si no llama, no trae ninguno.
+        fallos.comprobar(
+          res.headers.getSetCookie().length === 0,
+          `petición ${n}: la respuesta trae Set-Cookie (el proxy llamó a Supabase)`,
+        );
+      }
     }
+    // OJO: el login de Pr NO es una señal de cupo (100 peticiones quedan por debajo de lo que lo agotaría); la señal que no
+    // depende de ningún cupo es la ausencia de Set-Cookie de arriba. El login solo comprueba que nadie quedó sin entrar.
     const { correo, clave } = credenciales("Pr");
     const login = await atacar("c28", RUTAS["E-05"].path, {
       metodo: "POST",
       cuerpo: JSON.stringify({ email: correo, password: clave }),
-      etiqueta: "E-05 (login de Pr tras las 40)",
+      etiqueta: "E-05 (login de Pr tras las 100)",
     });
     fallos.comprobar(
       login.status === 204,
-      `login de Pr tras las 40: esperado 204, obtenido ${describir(login)}`,
+      `login de Pr tras las 100: esperado 204, obtenido ${describir(login)}`,
     );
     fallos.lanzar("c28");
   });
@@ -493,7 +509,7 @@ describe("no vacuidad y 5xx", () => {
     expect(hechas("c7")).toBe(4);
     expect(hechas("c9")).toBe(4);
     expect(hechas("c11")).toBe(2);
-    expect(hechas("c28"), "c28 = 40 peticiones con la cookie falsa + el login de Pr").toBe(41);
+    expect(hechas("c28"), "c28 = 100 peticiones con la cookie falsa + el login de Pr").toBe(101);
     expect(cliente.estado.hallazgos500, cliente.estado.hallazgos500.join("\n")).toEqual([]);
     expect(cliente.estado.cabecerasFaltantes).toEqual([]);
   });

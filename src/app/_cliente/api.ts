@@ -1,7 +1,8 @@
 // Cliente mínimo de /api/v1 para las páginas (F4-05c). Mismo origen: el navegador manda `Origin`
 // y la cookie `moneo-sesion` (HttpOnly) sola; aquí nunca se toca un token de sesión.
 
-export type Problema = { code: string; status: number; requestId?: string };
+/** `rules`: solo los nombres de las reglas que falló un 400 (nunca los valores). */
+export type Problema = { code: string; status: number; requestId?: string; rules?: string[] };
 export type Resultado<T> =
   { ok: true; status: number; datos: T } | { ok: false; problema: Problema };
 
@@ -31,13 +32,14 @@ export async function llamar<T = null>(
     }
   }
   if (res.ok) return { ok: true, status: res.status, datos: json as T };
-  const p = (json ?? {}) as { code?: string; requestId?: string };
+  const p = (json ?? {}) as { code?: string; requestId?: string; errors?: unknown };
   return {
     ok: false,
     problema: {
       code: p.code ?? "internal",
       status: res.status,
       requestId: p.requestId ?? res.headers.get("X-Request-Id") ?? undefined,
+      ...reglasDe(p.errors),
     },
   };
 }
@@ -57,4 +59,14 @@ const TEXTOS: Record<string, string> = {
 export function textoDeProblema(p: Problema): string {
   const base = TEXTOS[p.code] ?? "Ocurrió un error inesperado.";
   return p.requestId ? `${base} (código ${p.requestId})` : base;
+}
+
+const REGLA = /^[a-z0-9_]{1,40}$/;
+/** Los nombres de regla de `errors` de un 400 (sin campos ni valores). Sin reglas, ni la propiedad. */
+function reglasDe(errors: unknown): { rules?: string[] } {
+  if (!Array.isArray(errors)) return {};
+  const reglas = (errors as unknown[])
+    .map((e) => (typeof e === "object" && e !== null ? (e as { rule?: unknown }).rule : undefined))
+    .filter((r): r is string => typeof r === "string" && REGLA.test(r));
+  return reglas.length > 0 ? { rules: reglas } : {};
 }
