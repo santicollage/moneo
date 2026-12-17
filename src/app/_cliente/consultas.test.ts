@@ -458,6 +458,36 @@ describe("K2 busy final en una mutación recarga las consultas", () => {
     baja();
   });
 
+  it("K1 un 504 con HTML en una escritura recarga las consultas y no reenvía", async () => {
+    let lecturas = 0;
+    responde((url) => {
+      if (url.includes("/me")) {
+        lecturas++;
+        return me();
+      }
+      return new Response("<html>Gateway Timeout</html>", {
+        status: 504,
+        headers: { "content-type": "text/html" },
+      });
+    });
+    const { baja } = observarLectura();
+    await avanzar(0);
+    const { fin } = escribir("E-20", { params: { spaceId: ESPACIO }, body: CUENTA_NUEVA });
+    await avanzar(60_000);
+    await fin;
+    expect(lecturas).toBe(2);
+    expect(llamadas.filter((l) => l.init.method === "POST")).toHaveLength(1);
+    baja();
+  });
+
+  it("K2 un busy de una lectura no recarga nada más (solo reintenta, 3 llamadas)", async () => {
+    responde(() => problema(503, "busy", { "Retry-After": "1" }));
+    const { baja } = observarLectura();
+    await avanzar(60_000);
+    expect(llamadas).toHaveLength(3);
+    baja();
+  });
+
   it("K2 E-29: durante los reintentos no recarga; al agotarlos, sí", async () => {
     let lecturas = 0;
     responde((url) => {

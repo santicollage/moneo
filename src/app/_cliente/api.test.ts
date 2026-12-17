@@ -113,9 +113,9 @@ describe("c16 la ruta sale de RUTAS", () => {
       respondeJson(500, { code: "internal" });
       await expect(
         intentar("E-19", { params: { spaceId: ESPACIO, accountId: malo } }),
-      ).rejects.toThrow();
-      await expect(intentar("E-12", { params: { spaceId: malo } })).rejects.toThrow();
-      await expect(pedir("E-12", { params: { spaceId: malo } })).rejects.toThrow();
+      ).rejects.toThrow(/no válido/);
+      await expect(intentar("E-12", { params: { spaceId: malo } })).rejects.toThrow(/no válido/);
+      await expect(pedir("E-12", { params: { spaceId: malo } })).rejects.toThrow(/no válido/);
       expect(llamadas).toHaveLength(0);
     },
   );
@@ -407,6 +407,11 @@ describe("K1 un 5xx sin nuestro code en una escritura es «no sabemos si se guar
 
   it("K1 502 con HTML en una escritura también", async () => {
     html(502);
+    expect((await problemaDe(crearCuenta())).code).toBe("sin_respuesta");
+  });
+
+  it("K1 500 con HTML (sin nuestro code) en una escritura también: la frontera es >= 500", async () => {
+    html(500);
     expect((await problemaDe(crearCuenta())).code).toBe("sin_respuesta");
   });
 
