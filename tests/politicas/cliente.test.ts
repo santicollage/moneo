@@ -42,7 +42,8 @@ describe("c23 textos en español", () => {
       expect(texto, codigo).not.toMatch(
         /\b(HTTP|JSON|API|token|idempoten|Zod|SQL|null|undefined)\b/i,
       );
-      if (codigo !== "respuesta_inesperada") expect(texto, codigo).not.toMatch(/se guard/i);
+      if (!["respuesta_inesperada", "sin_respuesta"].includes(codigo))
+        expect(texto, codigo).not.toMatch(/se guard/i);
     }
   });
 

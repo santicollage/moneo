@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Contrasena, CONTRASENA_MIN_CARACTERES } from "@/contracts/auth";
-import { llamar, textoDeProblema } from "../_cliente/api";
+import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 
 // El `token_hash` viaja en el fragmento del enlace (`#token_hash=...&type=recovery`). Se lee una
@@ -38,7 +38,7 @@ export function FormularioRestablecer() {
       );
     }
     setCargando(true);
-    const r = await llamar("/auth/reset-password", "POST", { tokenHash, password: clave });
+    const r = await intentar("E-09", { body: { tokenHash: tokenHash as string, password: clave } });
     setCargando(false);
     if (r.ok) {
       setClave("");

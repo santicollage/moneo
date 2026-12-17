@@ -59,8 +59,11 @@ export const SignedMoney = z
     description: "COP, signed decimal string, |x| ≤ 999999999.99",
   });
 
-/** Salida: cualquier Cents (sumas incluidas, sin tope) → string canónico con 2 decimales. */
+/**
+ * Salida (EN-36): el string que viaja en JSON, con 2 decimales y sin tope (sumas incluidas). Los servicios lo
+ * producen con `formatCents`; este esquema describe esa forma y es el que valida el cliente.
+ */
 export const MoneyOut = z
-  .custom<Cents>((v) => typeof v === "bigint")
-  .transform((c) => formatCents(c))
+  .string()
+  .regex(/^-?(0|[1-9]\d*)\.\d{2}$/, { message: "money_format" })
   .meta({ type: "string", pattern: "^-?(0|[1-9]\\d*)\\.\\d{2}$" });

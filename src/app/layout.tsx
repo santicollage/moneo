@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Proveedor } from "./_cliente/proveedor";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="es">
       <body>
-        <main className="mx-auto w-full max-w-md px-4 py-10">{children}</main>
+        <Proveedor>
+          <main className="mx-auto w-full max-w-md px-4 py-10">{children}</main>
+        </Proveedor>
       </body>
     </html>
   );

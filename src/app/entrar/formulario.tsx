@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { llamar, textoDeProblema } from "../_cliente/api";
+import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 
 export function FormularioEntrar() {
@@ -21,7 +21,7 @@ export function FormularioEntrar() {
     setError(null);
     setInfo(null);
     setSinConfirmar(false);
-    const r = await llamar("/auth/login", "POST", { email: correo, password: clave });
+    const r = await intentar("E-05", { body: { email: correo, password: clave } });
     if (r.ok) {
       router.replace("/empezar");
       return;
@@ -33,7 +33,7 @@ export function FormularioEntrar() {
 
   async function reenviar() {
     setCargando(true);
-    const r = await llamar("/auth/resend-confirmation", "POST", { email: correo });
+    const r = await intentar("E-03", { body: { email: correo } });
     setCargando(false);
     if (r.ok) {
       setError(null);

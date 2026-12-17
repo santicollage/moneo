@@ -39,6 +39,12 @@ const MSG = {
   only: "[ARQ-09] Prohibido .only: dejaría el resto de las pruebas sin correr sin que nadie lo note.",
   supabase:
     "[ARQ-11] @supabase/ssr y @supabase/supabase-js solo se importan en src/server/shared/auth: ahí está el único cliente de Auth (EN-11) y el navegador nunca usa Supabase (D-06). La sesión se pide a withPolicy.",
+  appServidor:
+    "[ARQ-12] src/app (salvo src/app/api) no importa @/server: la interfaz habla con el servidor solo por /api/v1, con el cliente de src/app/_cliente (F6-01a).",
+  appFetch:
+    "[ARQ-13] src/app no usa fetch: el único lugar es src/app/_cliente/api.ts (pedir e intentar). Un fetch suelto se salta el plazo, la validación y las reglas de reintento (F6-01a).",
+  appAlmacen:
+    "[ARQ-14] src/app no guarda nada en el navegador (localStorage, sessionStorage, indexedDB ni la persistencia de TanStack Query): sin conexión no hay escrituras en cola (RNF-DIS-PWA-04, F6-01a).",
   sqlDirecto:
     "[ARQ-10] El driver de Postgres (`pg`) solo se usa en tests/: la app pasa por Prisma (@prisma/adapter-pg crea el pool). Fuera de ahí es SQL sin repositorio ni withPolicy (EN-14, S-1, F4-03b, F4-04a). En src/server/shared/db solo se importan sus TIPOS.",
 };
@@ -62,14 +68,20 @@ const SEL = {
   transaction: miembro("$transaction"),
   unsafeRaw: miembro("$queryRawUnsafe", "$executeRawUnsafe"),
   rawSeguro: miembro("$queryRaw", "$executeRaw"),
+  appFetch: [
+    "CallExpression[callee.name='fetch']",
+    "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
+  ].join(", "),
+  appAlmacen: "Identifier[name=/^(localStorage|sessionStorage|indexedDB)$/]",
   only: "CallExpression > MemberExpression.callee[property.name='only'][object.name=/^(it|test|describe|suite|bench)$/]",
 };
 
 /**
  * Reglas de sintaxis de un alcance.
- * @param {{ transaction?: boolean, rawSeguro?: boolean }} permite Lo que ese alcance SÍ puede usar.
+ * @param {{ transaction?: boolean, rawSeguro?: boolean, app?: boolean, fetch?: boolean }} permite Lo que ese alcance SÍ puede usar.
+ *   `app`: la interfaz (src/app salvo la API): sin localStorage & co. (ARQ-14) y, salvo `fetch`, sin fetch (ARQ-13).
  */
-function sintaxis({ transaction = false, rawSeguro = false } = {}) {
+function sintaxis({ transaction = false, rawSeguro = false, app = false, fetch = false } = {}) {
   const reglas = [
     { selector: SEL.useServer, message: MSG.useServer },
     { selector: SEL.unsafeRaw, message: MSG.unsafeRaw },
@@ -77,6 +89,8 @@ function sintaxis({ transaction = false, rawSeguro = false } = {}) {
   ];
   if (!transaction) reglas.push({ selector: SEL.transaction, message: MSG.transaction });
   if (!rawSeguro) reglas.push({ selector: SEL.rawSeguro, message: MSG.rawSeguro });
+  if (app) reglas.push({ selector: SEL.appAlmacen, message: MSG.appAlmacen });
+  if (app && !fetch) reglas.push({ selector: SEL.appFetch, message: MSG.appFetch });
   return ["error", ...reglas];
 }
 
@@ -98,7 +112,14 @@ const PRISMA_PATTERNS = [
  *   `sql`: el driver `pg`. Por defecto "no" (ni tipos); "tipos" en src/server/shared/db (F4-04a);
  *   "libre" solo en tests/.
  */
-function importes({ domain = false, nextServerOnly = false, prisma, sql = "no", supabase = "no" }) {
+function importes({
+  domain = false,
+  nextServerOnly = false,
+  prisma,
+  sql = "no",
+  supabase = "no",
+  app = false,
+}) {
   const paths = [];
   const patterns = [];
 
@@ -134,6 +155,14 @@ function importes({ domain = false, nextServerOnly = false, prisma, sql = "no", 
     const allowTypeImports = prisma === "tipos";
     for (const name of PRISMA_PATHS) paths.push({ name, message, allowTypeImports });
     patterns.push({ group: PRISMA_PATTERNS, message, allowTypeImports });
+  }
+
+  // La interfaz no importa el servidor (ARQ-12) ni la persistencia de TanStack Query (ARQ-14).
+  if (app) {
+    patterns.push(
+      { group: ["@/server", "@/server/**", "**/server/**"], message: MSG.appServidor },
+      { group: ["@tanstack/*persist*"], message: MSG.appAlmacen },
+    );
   }
 
   // El driver crudo (ARQ-10). Donde Prisma está restringido, ni siquiera sus tipos.
@@ -214,6 +243,21 @@ export default defineConfig([
   alcance(["src/**/*.{ts,tsx}"], {
     imp: importes({ prisma: "todo" }),
     sint: sintaxis(),
+  }),
+
+  // 1b) La interfaz (src/app salvo la API): sin @/server (ARQ-12), sin fetch (ARQ-13) y sin guardar nada en
+  //     el navegador (ARQ-14). Declara la lista completa de las reglas de 1): el último bloque reemplaza al anterior.
+  {
+    ...alcance(["src/app/**/*.{ts,tsx}"], {
+      imp: importes({ prisma: "todo", app: true }),
+      sint: sintaxis({ app: true }),
+    }),
+    ignores: ["src/app/api/**"],
+  },
+  // 1c) El cliente de la interfaz: el único archivo con fetch (ARQ-13). Conserva el resto de 1b.
+  alcance(["src/app/_cliente/api.ts"], {
+    imp: importes({ prisma: "todo", app: true }),
+    sint: sintaxis({ app: true, fetch: true }),
   }),
 
   // 2) API y servidor: además, sin next/headers ni next/cache.

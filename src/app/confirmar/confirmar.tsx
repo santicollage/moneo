@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Contrasena, CONTRASENA_MIN_CARACTERES, NombreVisible } from "@/contracts/auth";
-import { llamar, textoDeProblema } from "../_cliente/api";
+import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 import { destinoTrasError } from "./resultado";
 
@@ -47,11 +47,8 @@ export function Confirmar() {
       );
     }
     setCargando(true);
-    const r = await llamar("/auth/confirm", "POST", {
-      tokenHash,
-      type: "email",
-      displayName: nombre,
-      password: clave,
+    const r = await intentar("E-04", {
+      body: { tokenHash: tokenHash as string, type: "email", displayName: nombre, password: clave },
     });
     if (r.ok) {
       setClave("");

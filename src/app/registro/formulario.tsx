@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { llamar, textoDeProblema } from "../_cliente/api";
+import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 
 // Solo el correo: el nombre y la contraseña los elige quien abre el enlace que llega a ese correo (/confirmar).
@@ -16,7 +16,7 @@ export function FormularioRegistro() {
     e.preventDefault();
     setError(null);
     setCargando(true);
-    const r = await llamar("/auth/register", "POST", { email: correo });
+    const r = await intentar("E-02", { body: { email: correo } });
     setCargando(false);
     if (r.ok) return setEnviado(true);
     setError(textoDeProblema(r.problema));

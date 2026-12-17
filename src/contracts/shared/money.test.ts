@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
+import { z } from "zod";
 import { PositiveMoney, SignedMoney, MoneyOut, MAX_AMOUNT_CENTS, formatCents } from "./money";
 
 const ok = (s: unknown) => PositiveMoney.safeParse(s).success;
@@ -87,4 +88,13 @@ describe("c19 EN-36 · MoneyOut es el string que viaja en JSON", () => {
     "c19 rechaza %s",
     (s) => expect(MoneyOut.safeParse(s).success).toBe(false),
   );
+});
+
+describe("c19 EN-36 · lo que publica OpenAPI es lo que valida", () => {
+  it("c19 el patrón del esquema JSON acepta y rechaza lo mismo que el esquema", () => {
+    const patron = new RegExp(String(z.toJSONSchema(MoneyOut).pattern));
+    for (const s of ["10.00", "-30.00", "0.00", "18000000000000.00"])
+      expect(patron.test(s)).toBe(true);
+    for (const s of ["10", "10.0", "01.00", "1,00", ""]) expect(patron.test(s)).toBe(false);
+  });
 });

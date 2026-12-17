@@ -57,8 +57,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   irA = vi.fn<(ruta: "/entrar") => void>();
   cliente = crearQueryClient({ irA });
+  // Como lo hace QueryClientProvider: sin montar, el cliente no oye el regreso de la señal y la prueba no mediría nada.
+  cliente.mount();
 });
 afterEach(() => {
+  cliente.unmount();
   cliente.clear();
   onlineManager.setOnline(true);
   vi.useRealTimers();
