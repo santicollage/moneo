@@ -34,14 +34,16 @@ export function leerMonto(
   texto: string,
   { signo = false }: { signo?: boolean } = {},
 ): ResultadoMonto {
-  let t = texto.replace(/\s/gu, "");
+  // Los espacios solo se quitan en los extremos y alrededor del signo y del $ (pegado desde el banco). Dentro
+  // de la cifra se dejan: «15 20» no es 1.520 ni «1.5 00» es 1.500.
+  let t = texto.replace(/^\s+|\s+$/gu, "");
   let negativo = false;
   if (t.startsWith("-") || t.startsWith(MENOS)) {
     if (!signo) return { ok: false, error: "formato" };
     negativo = true;
-    t = t.slice(1);
+    t = t.slice(1).trimStart();
   }
-  if (t.startsWith("$")) t = t.slice(1);
+  if (t.startsWith("$")) t = t.slice(1).trimStart();
 
   let enteros: string;
   let decimales: string;

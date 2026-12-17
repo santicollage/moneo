@@ -23,7 +23,7 @@ import {
 const REINTENTOS_MAXIMOS = 2;
 /** Un `Retry-After` enorme no deja la pantalla colgada: se espera como mucho esto. */
 const ESPERA_MAXIMA_S = 10;
-const RECARGAN = new Set(["version_conflict", "balance_changed", "sin_respuesta"]);
+const RECARGAN = new Set(["version_conflict", "balance_changed", "sin_respuesta", "busy"]);
 
 const problemaDe = (error: unknown): Problema | undefined =>
   error instanceof ErrorCliente ? error.problema : undefined;

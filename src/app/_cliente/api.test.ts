@@ -108,7 +108,7 @@ describe("c16 la ruta sale de RUTAS", () => {
   });
 
   it.each([[".."], ["."], [""]])(
-    "c16 un parámetro «%s» se rechaza sin llamar a fetch (el navegador lo resolvería como carpeta)",
+    "c16 un parámetro «%s» se rechaza y no sale ninguna petición (el navegador lo resolvería como carpeta)",
     async (malo) => {
       respondeJson(500, { code: "internal" });
       await expect(
@@ -432,7 +432,7 @@ describe("K1 un 5xx sin nuestro code en una escritura es «no sabemos si se guar
     respondeJson(500, { code: "internal" });
     const p = await problemaDe(crearCuenta());
     expect(p.code).toBe("internal");
-    expect(textoDeProblema(p)).toBe("Ocurrió un error inesperado.");
+    expect(textoDeProblema(p)).toBe("Ocurrió un error inesperado. (código r-1)");
   });
 
   it("K1 un 4xx sin code no se convierte (solo ≥ 500)", async () => {
@@ -452,7 +452,7 @@ describe("K2 busy en una escritura no invita a repetir", () => {
     const p = await problemaDe(crearCuenta());
     expect(p).toMatchObject({ code: "busy", status: 503, escritura: true });
     expect(textoDeProblema(p)).toBe(
-      "El servidor está ocupado y no sabemos si se guardó. Revisa antes de repetir.",
+      "El servidor está ocupado y no sabemos si se guardó. Revisa antes de repetir. (código r-1)",
     );
   });
 
@@ -461,11 +461,13 @@ describe("K2 busy en una escritura no invita a repetir", () => {
     const lectura = await problemaDe(intentar("E-10", {}));
     expect(lectura.escritura).toBeUndefined();
     expect(textoDeProblema(lectura)).toBe(
-      "El servidor está ocupado. Intenta de nuevo en un momento.",
+      "El servidor está ocupado. Intenta de nuevo en un momento. (código r-1)",
     );
     const auth = await problemaDe(intentar("E-05", { body: { email: "a@b.co", password: "x" } }));
     expect(auth.escritura).toBeUndefined();
-    expect(textoDeProblema(auth)).toBe("El servidor está ocupado. Intenta de nuevo en un momento.");
+    expect(textoDeProblema(auth)).toBe(
+      "El servidor está ocupado. Intenta de nuevo en un momento. (código r-1)",
+    );
   });
 
   it("K2 otros errores de una escritura no llevan escritura", async () => {

@@ -21,7 +21,7 @@ export const TEXTOS: Readonly<Record<string, string>> = {
   unavailable: "El servicio no está disponible ahora. Intenta más tarde.",
   invalid_request: "Revisa los datos e intenta de nuevo.",
 
-  // Pendientes de aprobación del autor (listados en el reporte).
+  // Aprobados por el autor (reporte de F6-01a y orden de correcciones).
   invalid_cursor: "La lista cambió mientras la mirabas. Vuelve a cargarla.",
   idempotency_key_missing: "No se pudo enviar el cambio. Intenta de nuevo.",
   unauthenticated: "Tu sesión terminó. Entra de nuevo.",
@@ -33,15 +33,16 @@ export const TEXTOS: Readonly<Record<string, string>> = {
   insufficient_unassigned:
     "No alcanza lo que tienes por asignar. Baja el monto o libera dinero de otra categoría.",
   preview_stale: "El plan cambió desde que lo viste. Revisa la vista previa de nuevo.",
-  resource_archived: "Esto está archivado. Elige otra opción.",
+  resource_archived: "Esto está archivado. Desarchívalo para poder cambiarlo.",
   has_balance: "La cuenta todavía tiene saldo. Déjala en cero para poder archivarla.",
-  has_movements: "La cuenta ya tiene movimientos, así que no se puede hacer este cambio.",
+  has_movements: "La cuenta ya tiene movimientos, así que no se puede borrar. Puedes archivarla.",
   negative_available:
     "La categoría tiene el disponible negativo. Cubre el faltante antes de seguir.",
   name_taken: "Ese nombre ya existe. Elige otro.",
-  holder_inactive: "El titular ya no es miembro del espacio. Elige otro titular.",
+  holder_inactive:
+    "El titular de esta cuenta ya no está en el espacio, así que no se puede desarchivar.",
   already_voided: "Este movimiento ya está anulado.",
-  not_editable: "Este movimiento ya no se puede editar.",
+  not_editable: "Un ajuste de saldo no se edita. Anúlalo y haz otro.",
   already_in_space: "Ya perteneces a un espacio.",
   already_member: "Ya eres miembro de este espacio.",
   space_full: "El espacio ya está completo.",
@@ -68,6 +69,8 @@ export function textoDeProblema(p: Problema): string {
   let base: string;
   if (p.code === "respuesta_inesperada" && p.guardado) {
     base = "Se guardó, pero Moneo se actualizó. Recarga la página.";
+  } else if (p.code === "busy" && p.escritura) {
+    base = "El servidor está ocupado y no sabemos si se guardó. Revisa antes de repetir.";
   } else if (p.code === "too_many_attempts" && p.retryAfter !== undefined && p.retryAfter > 0) {
     base = `Demasiados intentos. Espera ${esperaDe(p.retryAfter)}.`;
   } else {
