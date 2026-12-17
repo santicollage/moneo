@@ -80,6 +80,16 @@ describe("RN-16 / EN-8 · decidirFijar, en el orden de la tabla (versión → si
     ).toEqual({ tipo: "escribir", antes: p(100), despues: p(130) });
   });
 
+  it("RN-16 [g4]: con 1 centavo por asignar, subir la celda 2 centavos no cabe (maxAssignable = celda + 0,01) y subirla 1 sí", () => {
+    const celda = { centavos: p(100), version: 1 };
+    expect(
+      decidirFijar(base({ celda, versionEsperada: 1, nuevo: 10_002n, porAsignar: 1n })),
+    ).toEqual({ tipo: "sin_por_asignar", maxAssignable: 10_001n });
+    expect(
+      decidirFijar(base({ celda, versionEsperada: 1, nuevo: 10_001n, porAsignar: 1n })),
+    ).toEqual({ tipo: "escribir", antes: 10_000n, despues: 10_001n });
+  });
+
   it("RN-04 [c25]: una celda negativa que sube hacia 0 gasta PA solo por la diferencia (nuevo − actual)", () => {
     const celda = { centavos: p(-50), version: 2 };
     expect(

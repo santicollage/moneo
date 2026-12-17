@@ -225,6 +225,21 @@ describe("decisión del ajuste (EN-7)", () => {
     });
   });
 
+  it("RN-12 [g3]: ajustar 1 centavo: 480,00 → 480,01 crea un inflow de 0,01 y 480,00 → 479,99 un outflow de 0,01", () => {
+    expect(decidirAjuste({ ...base, objetivoCents: 48_001n })).toEqual({
+      tipo: "crear",
+      diferenciaCents: 1n,
+      direction: "inflow",
+      montoCents: 1n,
+    });
+    expect(decidirAjuste({ ...base, objetivoCents: 47_999n })).toEqual({
+      tipo: "crear",
+      diferenciaCents: -1n,
+      direction: "outflow",
+      montoCents: 1n,
+    });
+  });
+
   it("EN-7 [c25]: saldo = objetivo → sin_cambio, aunque lo esperado sea otro", () => {
     expect(decidirAjuste({ ...base, saldoActualCents: pesos(500) })).toEqual({
       tipo: "sin_cambio",

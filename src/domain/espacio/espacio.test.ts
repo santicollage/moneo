@@ -965,3 +965,48 @@ describe("UC-23 [c57] repetir mes (E-45) en el dominio", () => {
     expect(celda(e, "c1")).toBeUndefined();
   });
 });
+
+describe("RN-05 [g2] el ejemplo numérico: saldo total = PA + Σ disponibles", () => {
+  it("RN-05 [g2]: Nequi 500, tarjeta −200, tercera 0; +1.000 de ingreso, 600 asignados y 100 gastados con la tarjeta", () => {
+    // Montos en centavos. a1 = Nequi, a2 = tarjeta, a3 = la tercera cuenta.
+    const base = inicial();
+    const apertura = (id: string, centavos: bigint) => ({
+      ...base.cuentas.find((c) => c.id === id)!,
+      openingBalanceCents: centavos,
+    });
+    const e0: EstadoEspacio = {
+      ...base,
+      cuentas: [apertura("a1", 50_000n), apertura("a2", -20_000n), apertura("a3", 0n)],
+    };
+    expect(derivados(e0).entradaCents).toBe(30_000n); // E = 300
+
+    const e1 = acepta(e0, crear("m1", "income", { amountCents: 100_000n, accountId: "a1" }));
+    expect(derivados(e1).entradaCents).toBe(130_000n); // E = 1.300
+
+    const e2 = acepta(e1, fijar("c1", 60_000n, null));
+    const e3 = acepta(
+      e2,
+      crear("m2", "expense", { amountCents: 10_000n, accountId: "a2", categoryId: "c1" }),
+    );
+
+    const d = derivados(e3);
+    expect(saldoDe(e3, "a1")).toBe(150_000n); // Nequi 1.500
+    expect(saldoDe(e3, "a2")).toBe(-30_000n); // tarjeta −300
+    expect(saldoDe(e3, "a3")).toBe(0n);
+    const total = d.saldos.a1! + d.saldos.a2! + d.saldos.a3!;
+    expect(total).toBe(120_000n); // saldo total 1.200
+    expect(d.porAsignarCents).toBe(70_000n); // PA 700
+    expect(porAsignarDe(e3)).toBe(70_000n);
+    expect(d.disponibles.c1).toBe(50_000n); // disponible de la categoría 500
+    expect(d.disponibles.c2).toBe(0n);
+    expect(d.disponibles.c3).toBe(0n);
+    // La igualdad: 1.200 = PA 700 + Σ disponibles 500.
+    const sumaDisponibles = Object.values(d.disponibles).reduce((s, x) => s + x, 0n);
+    expect(total).toBe(d.porAsignarCents + sumaDisponibles);
+    // La gemela del plan dice lo mismo.
+    const plan = planActualDe(e3);
+    expect(plan.porAsignar).toBe(70_000n);
+    expect(plan.sumaDisponibles).toBe(50_000n);
+    expect(total).toBe(plan.porAsignar + plan.sumaDisponibles);
+  });
+});

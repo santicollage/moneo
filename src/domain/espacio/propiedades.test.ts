@@ -317,7 +317,7 @@ function recorrer(
   }
 }
 
-describe("RN-17 [c42] P-1 completo · el saldo total es PA + Σ D(actual) después de cada operación", () => {
+describe("RN-05 / RN-17 [c42] P-1 completo · el saldo total es PA + Σ D(actual) después de cada operación", () => {
   it("en cualquier secuencia con asignaciones (también tras rechazos): Σ saldos = PA + Σ D, archivadas incluidas", () => {
     let conAsignaciones = 0;
     fc.assert(
@@ -343,7 +343,7 @@ describe("RN-17 [c42] P-1 completo · el saldo total es PA + Σ D(actual) despu�
   });
 });
 
-describe("RN-03 [c43] P-2 · E = PA + Σ A, y Σ A = Σ G + Σ D(actual)", () => {
+describe("RN-05 / RN-03 [c43] P-2 · E = PA + Σ A, y Σ A = Σ G + Σ D(actual)", () => {
   it("después de cada operación de cualquier secuencia", () => {
     let conCeldas = 0;
     fc.assert(

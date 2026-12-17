@@ -343,7 +343,7 @@ describe("CHECK de la parte B y de A-1 (invisibles para migrate diff)", () => {
   );
 });
 
-describe("A-1 el CHECK de la base y MAX_AMOUNT_CENTS son el mismo número", () => {
+describe("RN-25 / A-1 el CHECK de la base y MAX_AMOUNT_CENTS son el mismo número", () => {
   it("las tres definiciones en pg_constraint usan exactamente MAX_AMOUNT_CENTS", async () => {
     const r = await dueno.query<{ conname: string; def: string }>(
       `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint

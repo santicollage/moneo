@@ -5,7 +5,7 @@ import { PositiveMoney, SignedMoney, MoneyOut, MAX_AMOUNT_CENTS, formatCents } f
 const ok = (s: unknown) => PositiveMoney.safeParse(s).success;
 const sok = (s: unknown) => SignedMoney.safeParse(s).success;
 
-describe("PositiveMoney (entrada de movimientos)", () => {
+describe("RN-25 · PositiveMoney (entrada de movimientos)", () => {
   it("acepta 0 o 2 decimales", () => {
     expect(PositiveMoney.parse("23500")).toBe(2_350_000n);
     expect(PositiveMoney.parse("23500.50")).toBe(2_350_050n);
@@ -40,7 +40,7 @@ describe("PositiveMoney (entrada de movimientos)", () => {
   });
 });
 
-describe("SignedMoney (saldo inicial, saldo objetivo, celda)", () => {
+describe("RN-25 · SignedMoney (saldo inicial, saldo objetivo, celda)", () => {
   it("acepta negativos y cero", () => {
     expect(SignedMoney.parse("-120000")).toBe(-12_000_000n);
     expect(SignedMoney.parse("0")).toBe(0n);
@@ -51,7 +51,7 @@ describe("SignedMoney (saldo inicial, saldo objetivo, celda)", () => {
   );
 });
 
-describe("propiedades", () => {
+describe("RN-25 · propiedades", () => {
   const cents = fc.bigInt({ min: -MAX_AMOUNT_CENTS, max: MAX_AMOUNT_CENTS });
   it("ida y vuelta centavos → string → centavos sin pérdida", () => {
     fc.assert(fc.property(cents, (c) => SignedMoney.parse(formatCents(c)) === c));

@@ -1136,7 +1136,7 @@ describe("F5-02 concurrencia real · dos peticiones esperando el mismo bloqueo",
   });
 });
 
-describe("F5-02 invariante dentro de la transacción · CT-08, D2", () => {
+describe("RN-05 / CT-08 · invariante dentro de la transacción (F5-02, D2)", () => {
   const quien = (id: string) => ({ profileId: id });
 
   it("CT-08 [c35]: las escrituras normales de la API pasan la comprobación (y ésta no es vacía: las dos orillas valen lo mismo y no son 0)", async () => {
