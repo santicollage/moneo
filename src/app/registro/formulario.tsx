@@ -25,7 +25,9 @@ export function FormularioRegistro() {
   if (enviado) {
     return (
       <section>
-        <h1 className="text-2xl font-semibold">Revisa tu correo</h1>
+        <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">
+          Revisa tu correo
+        </h1>
         <Aviso tipo="info">
           Si el correo puede registrarse, te enviamos un enlace para terminar de crear tu cuenta. Si
           no lo ves en un par de minutos, revisa spam.
@@ -41,7 +43,7 @@ export function FormularioRegistro() {
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Crear cuenta</h1>
+      <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">Crear cuenta</h1>
       <p className="mt-2 text-sm">
         Moneo está en acceso cerrado: solo pueden registrarse correos autorizados. Te enviamos un
         enlace para elegir tu nombre y tu contraseña.

@@ -1,6 +1,10 @@
 "use client";
 
 import { useId } from "react";
+import { Alert } from "../_ui/alert";
+import { Button } from "../_ui/button";
+import { Input } from "../_ui/input";
+import { Label } from "../_ui/label";
 
 export function Campo({
   etiqueta,
@@ -10,17 +14,15 @@ export function Campo({
   const id = useId();
   return (
     <div className="mt-4">
-      <label htmlFor={id} className="block font-medium">
-        {etiqueta}
-      </label>
-      <input
+      <Label htmlFor={id}>{etiqueta}</Label>
+      <Input
         id={id}
         aria-describedby={ayuda ? `${id}-ayuda` : undefined}
-        className="mt-1 w-full border px-3 py-2"
+        className="mt-1"
         {...props}
       />
       {ayuda ? (
-        <p id={`${id}-ayuda`} className="mt-1 text-sm">
+        <p id={`${id}-ayuda`} className="mt-1 text-sm text-muted-foreground">
           {ayuda}
         </p>
       ) : null}
@@ -30,9 +32,13 @@ export function Campo({
 
 export function Aviso({ tipo, children }: { tipo: "error" | "info"; children: React.ReactNode }) {
   return (
-    <p role={tipo === "error" ? "alert" : "status"} className="mt-4 border px-3 py-2">
+    <Alert
+      role={tipo === "error" ? "alert" : "status"}
+      variant={tipo === "error" ? "destructive" : "default"}
+      className="mt-4"
+    >
       {children}
-    </p>
+    </Alert>
   );
 }
 
@@ -42,12 +48,8 @@ export function Boton({
   ...props
 }: { cargando?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      className="mt-6 w-full border px-3 py-2 font-medium disabled:opacity-60"
-      disabled={cargando || props.disabled}
-      {...props}
-    >
+    <Button className="mt-6 w-full" disabled={cargando || props.disabled} {...props}>
       {cargando ? "Un momento…" : children}
-    </button>
+    </Button>
   );
 }

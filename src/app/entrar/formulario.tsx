@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { intentar, textoDeProblema } from "../_cliente/api";
+import { vaciarAlEntrar } from "../_cliente/consultas";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 
 export function FormularioEntrar() {
   const router = useRouter();
+  const cliente = useQueryClient();
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -23,6 +26,8 @@ export function FormularioEntrar() {
     setSinConfirmar(false);
     const r = await intentar("E-05", { body: { email: correo, password: clave } });
     if (r.ok) {
+      vaciarAlEntrar(cliente);
+      // Sin espacio llega a /empezar; con espacio, esa página lo lleva a /plan.
       router.replace("/empezar");
       return;
     }
@@ -47,7 +52,7 @@ export function FormularioEntrar() {
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Entrar</h1>
+      <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">Entrar</h1>
       <form onSubmit={enviar} noValidate>
         <Campo
           etiqueta="Correo"
@@ -72,7 +77,12 @@ export function FormularioEntrar() {
         </Boton>
       </form>
       {sinConfirmar ? (
-        <button type="button" className="mt-3 underline" onClick={reenviar} disabled={cargando}>
+        <button
+          type="button"
+          className="mt-3 min-h-11 underline"
+          onClick={reenviar}
+          disabled={cargando}
+        >
           Reenviar el correo de confirmación
         </button>
       ) : null}

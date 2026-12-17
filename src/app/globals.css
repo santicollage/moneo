@@ -1,24 +1,195 @@
 @import "tailwindcss";
 
-/* F4-05c: base mínima y accesible. Los tokens y el diseño real llegan en F6-01. */
+/*
+ * F6-01b · «Horizonte» (aprobado el 2026-12-17). Solo tema claro (DS-1): no hay tema oscuro.
+ * Los nombres son los de shadcn con estos valores. Ningún componente usa colores sueltos.
+ * Menta (`highlight`): solo como relleno con `highlight-foreground`, o sobre azul noche; nunca como texto, icono ni
+ * borde sobre crema o tarjeta (1,2:1). Marca la acción principal y lo activo; nunca un estado bueno ni dinero positivo.
+ */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --radius: 1.125rem;
+  --radius-control: 0.75rem;
+  --background: #fbf6ec;
+  --foreground: #14222f;
+  --card: #f7f3ee;
+  --card-foreground: #14222f;
+  --popover: #f7f3ee;
+  --popover-foreground: #14222f;
+  --muted: #ede6da;
+  --muted-foreground: #4f5b67;
+  --secondary: #ede6da;
+  --secondary-foreground: #14222f;
+  --accent: #ede6da;
+  --accent-foreground: #14222f;
+  --border: #ded6c6;
+  --input: #66727e;
+  --field: #fcfbf9;
+  --primary: #1f3449;
+  --primary-foreground: #fbf6ec;
+  --primary-muted: #d3dce5;
+  --ring: #1f3449;
+  --highlight: #3fffdc;
+  --highlight-foreground: #14222f;
+  --nav: #1f3449;
+  --nav-foreground: #d3dce5;
+  --nav-active: #3fffdc;
+  --nav-active-foreground: #14222f;
+  --nav-ring: #fbf6ec;
+  --warning: #8f5913;
+  --warning-foreground: #73420f;
+  --warning-surface: #f4dda9;
+  --destructive: #9a3a1a;
+  --danger-foreground: #7a2812;
+  --danger-surface: #f2d2c2;
+  --success-foreground: #2f5e58;
+  --success-surface: #d3e3dc;
+  --info-surface: #dde5e3;
+  --bar-track: #ded6c6;
+  --group-necesidades: #2c4c63;
+  --group-deseos: #b0602e;
+  --group-ahorro: #4b7a74;
+  --group-inversion: #6e6650;
+  --group-necesidades-surface: #d6e2e8;
+  --group-deseos-surface: #f0d8c5;
+  --group-ahorro-surface: #d6e5e0;
+  --group-inversion-surface: #e4dfd0;
+  --chart-1: var(--group-necesidades);
+  --chart-2: var(--group-deseos);
+  --chart-3: var(--group-ahorro);
+  --chart-4: var(--group-inversion);
+  --chart-5: var(--primary);
+
+  /* Degradado y grano (grano.css del paso). */
+  --sky-1: #a9bad3;
+  --sky-2: #ffd3a6;
+  --sky-3: #d9dce2;
+  --sky-4: #bfe4ec;
+  --grain-image: url("./_texturas/grano.png");
+  --grain-opacity: 0.7;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-field: var(--field);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-muted: var(--primary-muted);
+  --color-ring: var(--ring);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-nav: var(--nav);
+  --color-nav-foreground: var(--nav-foreground);
+  --color-nav-active: var(--nav-active);
+  --color-nav-active-foreground: var(--nav-active-foreground);
+  --color-nav-ring: var(--nav-ring);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-destructive: var(--destructive);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-surface: var(--danger-surface);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-surface: var(--success-surface);
+  --color-info-surface: var(--info-surface);
+  --color-bar-track: var(--bar-track);
+  --color-group-necesidades: var(--group-necesidades);
+  --color-group-deseos: var(--group-deseos);
+  --color-group-ahorro: var(--group-ahorro);
+  --color-group-inversion: var(--group-inversion);
+  --color-group-necesidades-surface: var(--group-necesidades-surface);
+  --color-group-deseos-surface: var(--group-deseos-surface);
+  --color-group-ahorro-surface: var(--group-ahorro-surface);
+  --color-group-inversion-surface: var(--group-inversion-surface);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sky-1: var(--sky-1);
+  --color-sky-2: var(--sky-2);
+  --color-sky-3: var(--sky-3);
+  --color-sky-4: var(--sky-4);
+  --radius-card: var(--radius);
+  --radius-control: var(--radius-control);
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
 }
 
 body {
+  background: var(--background);
+  color: var(--foreground);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
-input,
-button {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border-radius: 0.25rem;
+/* Foco: 3 px sólidos en `ring`; sobre la píldora y la barra lateral, `nav-ring` (el azul de `ring` no se vería). */
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.sobre-nav :focus-visible {
+  outline-color: var(--nav-ring);
 }
 
-:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+/* Cifras: ancho fijo y sin salto de línea. */
+.amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Fondo: primer hijo del marco (que lleva position: relative; isolation: isolate). Se desplaza con la página. */
+.cielo {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 640px;
+  z-index: -1;
+  isolation: isolate;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 60% at 0% 0%, var(--sky-1) 0, transparent 100%),
+    radial-gradient(80% 75% at 100% 5%, var(--sky-2) 0, transparent 100%),
+    linear-gradient(var(--sky-3), var(--sky-4) 75%);
+  -webkit-mask: linear-gradient(#000 35%, transparent);
+  mask: linear-gradient(#000 35%, transparent);
+}
+/* Grano sobre superficies azul noche: tarjeta principal, píldora y barra lateral. Sin overflow: hidden (recortaría el foco). */
+.grain {
+  position: relative;
+  isolation: isolate;
+}
+.cielo::before,
+.grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: var(--grain-image);
+  background-size: 128px;
+  opacity: var(--grain-opacity);
 }
