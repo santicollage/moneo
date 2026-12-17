@@ -496,6 +496,14 @@ describe("RN-11 / CT-01 [g5] una escritura válida en un espacio no toca ninguna
     expect(esperadas).toHaveLength(24);
   });
 
+  it("la foto cubre todas las tablas de `public` con una columna space_id (si nace una tabla nueva, entra en la foto)", async () => {
+    const r = await dueno.query<{ t: string }>(
+      "SELECT DISTINCT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'space_id'",
+    );
+    const conSpaceId = TABLAS.filter(([, col]) => col === "space_id").map(([t]) => t as string);
+    expect(r.rows.map((x) => x.t).sort()).toEqual(conSpaceId.sort());
+  });
+
   for (const [id, caso] of Object.entries(CASOS)) {
     it(`${id} escribe en ${caso.donde === "nuevo" ? "el espacio nuevo" : caso.donde}: 2xx, su foto cambia y la de los demás queda idéntica`, async () => {
       const m = await buildWorld(p);
