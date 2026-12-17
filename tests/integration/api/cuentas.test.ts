@@ -839,6 +839,30 @@ describe("F5-02 ajuste de saldo · E-25", () => {
     expect((await entrada(m.X)).E - antes.E).toBe(centavos(-30));
   });
 
+  it("RN-12 [g3]: ajustar 1 centavo: 480,00 → 480,01 → 201 con difference 0.01 y la cuenta queda en 480,01; y de vuelta → 201 con difference −0.01 y queda en 480,00", async () => {
+    m = await buildWorld(p);
+    const id = m.cuentas.nequiAna;
+    await fijarSaldo(p, m.X, m.ana, id, centavos(480));
+    const sube = await ajustar(m.ana.sesion, m.X, id, {
+      targetBalance: "480.01",
+      expectedBalance: "480.00",
+    });
+    expect(sube.status).toBe(201);
+    const js = await cuerpo<AjusteJ>(sube);
+    expect(js.difference).toBe("0.01");
+    expect(js.movement).toMatchObject({ direction: "inflow", amount: "0.01" });
+    expect((await cuerpo<CuentaJ>(await leer(m.ana.sesion, m.X, id))).balance).toBe("480.01");
+    const baja = await ajustar(m.ana.sesion, m.X, id, {
+      targetBalance: "480.00",
+      expectedBalance: "480.01",
+    });
+    expect(baja.status).toBe(201);
+    const jb = await cuerpo<AjusteJ>(baja);
+    expect(jb.difference).toBe("-0.01");
+    expect(jb.movement).toMatchObject({ direction: "outflow", amount: "0.01" });
+    expect((await cuerpo<CuentaJ>(await leer(m.ana.sesion, m.X, id))).balance).toBe("480.00");
+  });
+
   it("EN-7 reintento [c25]: repetir el caso 23 → 200 con difference 0.00 y movement null, y sigue habiendo UN solo ajuste; con el saldo ya igual al objetivo también, aunque expectedBalance sea otro", async () => {
     m = await buildWorld(p);
     const id = m.cuentas.nequiAna;
