@@ -152,3 +152,31 @@ describe("c12 tope y ida y vuelta", () => {
     );
   });
 });
+
+describe("K4 los espacios dentro de un monto lo rechazan", () => {
+  it.each(["15 20", "1.5 00", "12 500", `1${NBSP}500`, "1 .500", "1. 500", "1,5 0"])(
+    "K4 «%s» es formato",
+    (texto) => {
+      expect(leerMonto(texto, {})).toEqual({ ok: false, error: "formato" });
+      expect(leerMonto(texto, { signo: true })).toEqual({ ok: false, error: "formato" });
+    },
+  );
+  it("K4 los de los extremos y los de alrededor del signo y del $ siguen valiendo", () => {
+    expect(leerMonto(" $ 23.500 ", {})).toEqual({ ok: true, monto: "23500.00" });
+    expect(leerMonto(`${NBSP}$${NBSP}23.500${NBSP}`, {})).toEqual({ ok: true, monto: "23500.00" });
+    expect(leerMonto(`${MENOS}$${NBSP}30.000`, { signo: true })).toEqual({
+      ok: true,
+      monto: "-30000.00",
+    });
+    expect(leerMonto(" - $ 30.000 ", { signo: true })).toEqual({ ok: true, monto: "-30000.00" });
+    expect(leerMonto(`  ${MENOS} ${NBSP}500`, { signo: true })).toEqual({
+      ok: true,
+      monto: "-500.00",
+    });
+  });
+  it("K4 solo espacios o un signo suelto no es un monto", () => {
+    for (const t of ["   ", "$", "$ ", "- $", MENOS]) {
+      expect(leerMonto(t, { signo: true })).toEqual({ ok: false, error: "formato" });
+    }
+  });
+});

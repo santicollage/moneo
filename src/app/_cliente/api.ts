@@ -25,6 +25,8 @@ export type Problema = {
   retryAfter?: number;
   /** Solo `respuesta_inesperada` en una escritura: el servidor sí aceptó el cambio. */
   guardado?: true;
+  /** Solo `busy` en una escritura: la conexión pudo perderse al confirmar, no se sabe si se guardó. */
+  escritura?: true;
 };
 
 // ───────── Tipos: todo sale de RUTAS ─────────
