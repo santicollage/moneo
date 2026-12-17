@@ -23,7 +23,9 @@ export function FormularioRecuperar() {
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Recuperar contraseña</h1>
+      <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">
+        Recuperar contraseña
+      </h1>
       {enviado ? (
         <Aviso tipo="info">
           Si el correo está registrado, te enviamos un enlace para elegir una contraseña nueva.

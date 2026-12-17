@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Contrasena, CONTRASENA_MIN_CARACTERES, NombreVisible } from "@/contracts/auth";
 import { intentar, textoDeProblema } from "../_cliente/api";
+import { vaciarAlEntrar } from "../_cliente/consultas";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 import { destinoTrasError } from "./resultado";
 
@@ -14,6 +16,7 @@ import { destinoTrasError } from "./resultado";
 // contraseña (E-04): abrir la página no gasta el enlace.
 export function Confirmar() {
   const router = useRouter();
+  const cliente = useQueryClient();
   const [tokenHash, setTokenHash] = useState<string | null | undefined>(undefined);
   const [nombre, setNombre] = useState("");
   const [clave, setClave] = useState("");
@@ -52,6 +55,7 @@ export function Confirmar() {
     });
     if (r.ok) {
       setClave("");
+      vaciarAlEntrar(cliente);
       router.replace("/empezar");
       return;
     }
@@ -64,7 +68,9 @@ export function Confirmar() {
   const sinEnlace = tokenHash === null || enlaceMalo;
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Terminar de crear tu cuenta</h1>
+      <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">
+        Terminar de crear tu cuenta
+      </h1>
       {tokenHash === undefined ? <Aviso tipo="info">Cargando…</Aviso> : null}
       {tokenHash === null ? (
         <Aviso tipo="error">

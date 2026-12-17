@@ -77,5 +77,10 @@ export function opcionesEscritura<I extends IdRuta>(
   };
 }
 
-/** Al iniciar sesión o confirmar la cuenta: vacía TODA la caché, antes de navegar (caso 45). */
-export const vaciarAlEntrar: (cliente: QueryClient) => void = () => {};
+/**
+ * Al iniciar sesión (E-05) o confirmar la cuenta (E-04): vacía TODA la caché de consultas, antes de navegar (caso 45).
+ * Si no, la pantalla siguiente podría mostrar un instante lo de la persona anterior.
+ */
+export function vaciarAlEntrar(cliente: QueryClient): void {
+  cliente.clear();
+}

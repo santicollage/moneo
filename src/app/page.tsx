@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// La portada real llega en F6; hoy la raíz solo lleva a la pantalla de entrada de la sesión.
+// `/` lleva directo a /plan, que decide (sesión y espacio): quien abre la app con espacio no pasa por /empezar.
 export default function Inicio() {
-  redirect("/empezar");
+  redirect("/plan");
 }
