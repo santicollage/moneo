@@ -2,7 +2,25 @@
 // y la cookie `moneo-sesion` (HttpOnly) sola; aquí nunca se toca un token de sesión.
 
 /** `rules`: solo los nombres de las reglas que falló un 400 (nunca los valores). */
-export type Problema = { code: string; status: number; requestId?: string; rules?: string[] };
+import type { z } from "zod";
+import type { IdRuta, RUTAS } from "@/contracts/shared/routes";
+
+export type Problema = {
+  code: string;
+  status: number;
+  requestId?: string;
+  rules?: string[];
+  field?: string;
+  maxAssignable?: string;
+  shortfall?: string;
+  preview?: unknown;
+  archivedId?: string;
+  movementId?: string;
+  /** Segundos de Retry-After. */
+  retryAfter?: number;
+  /** Solo respuesta_inesperada en una escritura: el servidor sí aceptó el cambio. */
+  guardado?: true;
+};
 export type Resultado<T> =
   { ok: true; status: number; datos: T } | { ok: false; problema: Problema };
 
@@ -70,3 +88,62 @@ function reglasDe(errors: unknown): { rules?: string[] } {
     .filter((r): r is string => typeof r === "string" && REGLA.test(r));
   return reglas.length > 0 ? { rules: reglas } : {};
 }
+
+// ───────── Cliente tipado (F6-01a): los tipos salen de RUTAS ─────────
+export type { IdRuta };
+type Def<I extends IdRuta> = (typeof RUTAS)[I];
+
+type NombresDe<P extends string> = P extends `${string}:${infer N}/${infer R}`
+  ? N | NombresDe<`/${R}`>
+  : P extends `${string}:${infer N}`
+    ? N
+    : never;
+type ParamsOpc<I extends IdRuta> = [NombresDe<Def<I>["path"]>] extends [never]
+  ? { params?: undefined }
+  : { params: Record<NombresDe<Def<I>["path"]>, string> };
+type CuerpoOpc<I extends IdRuta> =
+  Def<I> extends { input: infer S extends z.ZodType }
+    ? Def<I> extends { bodyOptional: true }
+      ? { body?: z.input<S> }
+      : { body: z.input<S> }
+    : { body?: undefined };
+type ConsultaOpc<I extends IdRuta> =
+  Def<I> extends { query: infer Q extends z.ZodType }
+    ? { query?: z.input<Q> }
+    : { query?: undefined };
+type ClaveOpc<I extends IdRuta> =
+  Def<I> extends { headers: z.ZodType }
+    ? { claveIdempotencia: string }
+    : { claveIdempotencia?: undefined };
+
+export type OpcionesDe<I extends IdRuta> = ParamsOpc<I> &
+  CuerpoOpc<I> &
+  ConsultaOpc<I> &
+  ClaveOpc<I>;
+
+type Salidas<I extends IdRuta> = Def<I>["output"];
+export type RespuestaDe<I extends IdRuta> = {
+  [S in keyof Salidas<I> & number]: {
+    status: S;
+    datos: Salidas<I>[S] extends z.ZodType ? z.output<Salidas<I>[S]> : null;
+  };
+}[keyof Salidas<I> & number];
+
+export class ErrorCliente extends Error {
+  constructor(readonly problema: Problema) {
+    super(problema.code);
+  }
+}
+
+export type ResultadoRuta<I extends IdRuta> =
+  ({ ok: true } & RespuestaDe<I>) | { ok: false; problema: Problema };
+
+const pendiente = (): never => {
+  throw new Error("no implementado");
+};
+export const pedir: <I extends IdRuta>(id: I, opciones: OpcionesDe<I>) => Promise<RespuestaDe<I>> =
+  pendiente;
+export const intentar: <I extends IdRuta>(
+  id: I,
+  opciones: OpcionesDe<I>,
+) => Promise<ResultadoRuta<I>> = pendiente;

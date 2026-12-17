@@ -1,0 +1,52 @@
+// F6-01a · casos 13 a 15 (RNF-IDI-04, RN-15)
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  mostrarFecha,
+  mostrarPeriodo,
+  periodoActual,
+  periodoAnterior,
+  periodoSiguiente,
+} from "./fechas";
+
+// c13: el proceso corre de verdad en Bogotá. Sin esta comprobación la prueba no protegería nada:
+// con la zona en UTC, `new Date("2026-11-01")` también daría 1.
+process.env.TZ = "America/Bogota";
+
+afterEach(() => vi.useRealTimers());
+
+describe("c13 fecha", () => {
+  it("c13 la zona del proceso es Bogotá y new Date(iso) se corre un día", () => {
+    expect(new Date("2026-11-01").getDate()).toBe(31);
+  });
+  it("c13 2026-11-01 → 01/11/2026", () => {
+    expect(mostrarFecha("2026-11-01")).toBe("01/11/2026");
+    expect(mostrarFecha("2026-01-09")).toBe("09/01/2026");
+  });
+});
+
+describe("c14 periodos", () => {
+  it("c14 2026-10 → octubre 2026", () => {
+    expect(mostrarPeriodo("2026-10")).toBe("octubre 2026");
+    expect(mostrarPeriodo("2026-01")).toBe("enero 2026");
+    expect(mostrarPeriodo("2026-12")).toBe("diciembre 2026");
+  });
+  it("c14 anterior y siguiente cruzan el año", () => {
+    expect(periodoAnterior("2026-01")).toBe("2025-12");
+    expect(periodoAnterior("2026-11")).toBe("2026-10");
+    expect(periodoSiguiente("2026-12")).toBe("2027-01");
+    expect(periodoSiguiente("2026-10")).toBe("2026-11");
+  });
+});
+
+describe("c15 periodo actual", () => {
+  it("c15 las 23:30 del 31 de octubre en Bogotá son 2026-10", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T04:30:00Z"));
+    expect(periodoActual()).toBe("2026-10");
+  });
+  it("c15 un minuto después ya es noviembre", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T05:00:00Z"));
+    expect(periodoActual()).toBe("2026-11");
+  });
+});
