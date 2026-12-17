@@ -258,6 +258,11 @@ test("43 · si E-10 falla, la vista muestra el error con su código y «Reintent
   browser,
 }) => {
   const { contexto, page } = await conSesion(browser, conHtml);
+  // Ninguna navegación indebida (a /empezar o /entrar) en todo el caso, aunque ocurra tarde.
+  const destinos: string[] = [];
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) destinos.push(new URL(f.url()).pathname);
+  });
   let falla = true;
   await page.route("**/api/v1/me", (ruta) =>
     falla
@@ -274,7 +279,6 @@ test("43 · si E-10 falla, la vista muestra el error con su código y «Reintent
   await expect(page.getByRole("alert").filter({ hasText: "r-43" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(0);
-  // Un momento para que una navegación indebida (a /empezar o /entrar) tuviera tiempo de ocurrir.
   await expect(page).toHaveURL(`${BASE}/plan`);
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   // Sin red: lo mismo.
@@ -291,6 +295,7 @@ test("43 · si E-10 falla, la vista muestra el error con su código y «Reintent
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+  expect(destinos.filter((d) => d !== "/plan")).toEqual([]);
   await contexto.close();
 });
 
@@ -311,6 +316,13 @@ test("44 · si E-10 ya respondió y una recarga falla, la vista sigue visible", 
   // Volver a enfocar la ventana recarga las consultas.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   expect((await recarga).status()).toBe(500);
+  // Deja que el fallo se procese (React Query notifica en el siguiente ciclo) antes de las aserciones negativas.
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
   await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(1);
@@ -345,10 +357,25 @@ test("46 · /ajustes se abre desde las tres vistas; muestra el correo; Salir lle
   await expect(page).toHaveURL(`${BASE}/plan`);
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page).toHaveURL(`${BASE}/ajustes`);
+  // Sin parpadeo de error ni vuelta a /plan con la guardia montada: se vigila desde antes de pulsar «Salir».
+  await page.evaluate(() => {
+    (window as unknown as { __parpadeo: boolean }).__parpadeo = false;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("No pudimos cargar tu espacio")) {
+        (window as unknown as { __parpadeo: boolean }).__parpadeo = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  const rutas: string[] = [];
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) rutas.push(new URL(f.url()).pathname);
+  });
   await page.getByRole("button", { name: "Salir", exact: true }).click();
   await expect(page).toHaveURL(`${BASE}/entrar`);
-  // Sin parpadeo de error ni vuelta a /plan con la guardia montada.
-  await expect(page.getByText("No pudimos cargar tu espacio")).toHaveCount(0);
+  expect(rutas.filter((r) => r === "/plan" || r === "/empezar")).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as { __parpadeo: boolean }).__parpadeo)).toBe(
+    false,
+  );
   await page.goto("/plan");
   await expect(page).toHaveURL(`${BASE}/entrar`);
   await contexto.close();
