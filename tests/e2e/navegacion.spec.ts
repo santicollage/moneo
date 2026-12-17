@@ -15,8 +15,6 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { permitir, quitarPermiso } from "../auth-local/_comun";
 import { abrir, BASE, enlaceDelCorreo, reiniciarContadorIp } from "./_ayudantes";
 
-test.describe.configure({ mode: "serial" });
-
 const NOMBRE_CON_HTML = "<b>Casa</b>";
 const NOMBRE_LARGO = "Abcdefghij".repeat(6); // 60 letras seguidas, sin espacios
 const clave = `frase de prueba ${randomBytes(6).toString("hex")}`;
@@ -248,7 +246,9 @@ test("39 · un espacio llamado <b>Casa</b> se lee literal", async ({ browser }) 
   for (const tam of [MOVIL_1, ESCRITORIO]) {
     const { contexto, page } = await conSesion(browser, conHtml, tam);
     await abrir(page, "/plan");
-    await expect(page.getByText(NOMBRE_CON_HTML, { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByText(NOMBRE_CON_HTML, { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
     expect(await page.locator("b").count()).toBe(0);
     await contexto.close();
   }
@@ -353,8 +353,14 @@ test("46 · /ajustes se abre desde las tres vistas; muestra el correo; Salir lle
   await abrir(page, "/entrar");
   await page.getByLabel("Correo").fill(salida.correo);
   await page.getByLabel("Contraseña", { exact: true }).fill(clave);
+  // Quien ya tiene espacio no pasa por /empezar al entrar (se vigila desde antes de pulsar «Entrar»).
+  const rutasAlEntrar: string[] = [];
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) rutasAlEntrar.push(new URL(f.url()).pathname);
+  });
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page).toHaveURL(`${BASE}/plan`);
+  expect(rutasAlEntrar).not.toContain("/empezar");
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page).toHaveURL(`${BASE}/ajustes`);
   // Sin parpadeo de error ni vuelta a /plan con la guardia montada: se vigila desde antes de pulsar «Salir».
