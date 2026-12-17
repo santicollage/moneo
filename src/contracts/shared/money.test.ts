@@ -59,7 +59,7 @@ describe("RN-25 · propiedades", () => {
   it("positivos válidos pasan PositiveMoney y salen con 2 decimales", () => {
     fc.assert(
       fc.property(fc.bigInt({ min: 1n, max: MAX_AMOUNT_CENTS }), (c) => {
-        const s = MoneyOut.parse(c);
+        const s = MoneyOut.parse(formatCents(c));
         return /\.\d{2}$/.test(s) && PositiveMoney.parse(s) === c;
       }),
     );
@@ -73,7 +73,18 @@ describe("RN-25 · propiedades", () => {
     );
   });
   it("la salida no tiene tope (sumas)", () => {
-    expect(MoneyOut.parse(1_800_000_000_000_000n)).toBe("18000000000000.00");
-    expect(MoneyOut.parse(-5n)).toBe("-0.05");
+    expect(MoneyOut.parse(formatCents(1_800_000_000_000_000n))).toBe("18000000000000.00");
+    expect(MoneyOut.parse(formatCents(-5n))).toBe("-0.05");
   });
+});
+
+describe("c19 EN-36 · MoneyOut es el string que viaja en JSON", () => {
+  it.each(["10.00", "-30.00", "0.00", "18000000000000.00"])("c19 acepta %s", (s) => {
+    expect(MoneyOut.safeParse(s).success).toBe(true);
+    expect(MoneyOut.parse(s)).toBe(s);
+  });
+  it.each(["10", "10.0", "10.000", "01.00", "-0.0", "", "1,00", 10, 10n, null])(
+    "c19 rechaza %s",
+    (s) => expect(MoneyOut.safeParse(s).success).toBe(false),
+  );
 });

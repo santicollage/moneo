@@ -708,3 +708,188 @@ describe("PROM-02 promesa donde se espera un valor o una función sin resultado 
     expect(await reglasConTipos(codigo, "tests/lint/_tipos-jsx.tsx")).not.toContain(MAL_USADA);
   });
 });
+
+// F6-01a (casos 24 y 34): la interfaz no toca el servidor, no usa fetch fuera del cliente y no guarda nada en el navegador.
+pruebaDe(
+  "ARQ-12",
+  "src/app (salvo la API) no importa @/server",
+  [
+    {
+      nombre: "una página importa un servicio",
+      ruta: "src/app/plan/plan.tsx",
+      codigo:
+        'import { listar } from "@/server/cuentas/cuentas.service";\nexport const x = listar;',
+    },
+    {
+      nombre: "import de la raíz del servidor",
+      ruta: "src/app/_cliente/api.ts",
+      codigo: 'import { x } from "@/server";\nexport const y = x;',
+    },
+    {
+      nombre: "ruta relativa al servidor",
+      ruta: "src/app/entrar/formulario.tsx",
+      codigo: 'import { x } from "../../server/shared/reloj";\nexport const y = x;',
+    },
+    {
+      nombre: "import de solo tipo",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'import type { T } from "@/server/shared/http/problem";\nexport type U = T;',
+    },
+  ],
+  [
+    {
+      nombre: "la API sí puede (es el servidor)",
+      ruta: "src/app/api/v1/health/route.ts",
+      codigo: 'import { x } from "@/server/shared/reloj";\nexport const y = x;',
+    },
+    {
+      nombre: "los contratos son de todos",
+      ruta: "src/app/_cliente/api.ts",
+      codigo: 'import { RUTAS } from "@/contracts/shared/routes";\nexport const y = RUTAS;',
+    },
+    {
+      nombre: "una carpeta de la interfaz que se llama parecido",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'import { x } from "./servidor-falso";\nexport const y = x;',
+    },
+    {
+      nombre: "una prueba fuera de src/app",
+      ruta: "tests/politicas/cliente.test.ts",
+      codigo: 'import { x } from "@/server/shared/reloj";\nexport const y = x;',
+    },
+  ],
+);
+
+pruebaDe(
+  "ARQ-13",
+  "src/app no usa fetch salvo en el cliente (api.ts)",
+  [
+    {
+      nombre: "fetch directo en una pantalla",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'export const x = () => fetch("/api/v1/me");',
+    },
+    {
+      nombre: "window.fetch",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'export const x = () => window.fetch("/api/v1/me");',
+    },
+    {
+      nombre: "globalThis.fetch",
+      ruta: "src/app/_cliente/consultas.ts",
+      codigo: 'export const x = () => globalThis.fetch("/api/v1/me");',
+    },
+    {
+      nombre: "fetch en un archivo de _cliente que no es api.ts",
+      ruta: "src/app/_cliente/otro.ts",
+      codigo: 'export const x = () => fetch("/api/v1/me");',
+    },
+    {
+      nombre: "una prueba dentro de src/app",
+      ruta: "src/app/_cliente/otro.test.ts",
+      codigo: 'export const x = () => fetch("/api/v1/me");',
+    },
+  ],
+  [
+    {
+      nombre: "api.ts es el único lugar",
+      ruta: "src/app/_cliente/api.ts",
+      codigo: 'export const x = () => fetch("/api/v1/me");',
+    },
+    {
+      nombre: "window.fetch en api.ts",
+      ruta: "src/app/_cliente/api.ts",
+      codigo: 'export const x = () => window.fetch("/api/v1/me");',
+    },
+    {
+      nombre: "un método que se llama parecido",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: "export const x = (c: { fetchQuery: () => void }) => c.fetchQuery();",
+    },
+    {
+      nombre: "fuera de src/app (las pruebas de tests/)",
+      ruta: "tests/staging/_cliente.ts",
+      codigo: 'export const x = () => fetch("/api/v1/me");',
+    },
+  ],
+);
+
+pruebaDe(
+  "ARQ-14",
+  "src/app no guarda nada en el navegador (ni persistencia de TanStack)",
+  [
+    {
+      nombre: "localStorage",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'export const x = () => localStorage.setItem("a", "b");',
+    },
+    {
+      nombre: "window.localStorage",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'export const x = () => window.localStorage.getItem("a");',
+    },
+    {
+      nombre: "sessionStorage",
+      ruta: "src/app/_cliente/consultas.ts",
+      codigo: 'export const x = () => sessionStorage.getItem("a");',
+    },
+    {
+      nombre: "indexedDB",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: 'export const x = () => indexedDB.open("a");',
+    },
+    {
+      nombre: "persistencia de TanStack (cliente React)",
+      ruta: "src/app/_cliente/proveedor.tsx",
+      codigo:
+        'import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";\nexport const x = PersistQueryClientProvider;',
+    },
+    {
+      nombre: "persistencia de TanStack (núcleo)",
+      ruta: "src/app/_cliente/consultas.ts",
+      codigo:
+        'import { persistQueryClient } from "@tanstack/query-persist-client-core";\nexport const x = persistQueryClient;',
+    },
+    {
+      nombre: "persistidor en localStorage de TanStack",
+      ruta: "src/app/_cliente/consultas.ts",
+      codigo:
+        'import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";\nexport const x = createSyncStoragePersister;',
+    },
+  ],
+  [
+    {
+      nombre: "TanStack Query sin persistencia",
+      ruta: "src/app/_cliente/consultas.ts",
+      codigo: 'import { QueryClient } from "@tanstack/react-query";\nexport const x = QueryClient;',
+    },
+    {
+      nombre: "una variable que se llama parecido",
+      ruta: "src/app/plan/plan.tsx",
+      codigo: "export const almacenamientoLocal = 1;",
+    },
+    {
+      nombre: "fuera de src/app",
+      ruta: "tests/e2e/sesion.spec.ts",
+      codigo: 'export const x = () => localStorage.getItem("a");',
+    },
+  ],
+);
+
+describe("F6-01a · las reglas de src/app se suman a las de todo src, no las reemplazan", () => {
+  it("un archivo de la interfaz recibe a la vez ARQ-03, ARQ-05, ARQ-12, ARQ-13 y ARQ-14", async () => {
+    const ids = await reglasDeArquitectura(
+      "src/app/plan/plan.tsx",
+      '"use server";\nimport { PrismaClient } from "@prisma/client";\nimport { x } from "@/server/shared/reloj";\nexport const a = [PrismaClient, x, fetch("/a"), localStorage];',
+    );
+    expect(ids).toEqual(expect.arrayContaining(["ARQ-03", "ARQ-05", "ARQ-12", "ARQ-13", "ARQ-14"]));
+  });
+  it("la API conserva sus reglas (ARQ-04) y no recibe las de la interfaz", async () => {
+    const ids = await reglasDeArquitectura(
+      "src/app/api/v1/x/route.ts",
+      'import { headers } from "next/headers";\nimport { x } from "@/server/shared/reloj";\nexport const a = [headers, x];',
+    );
+    expect(ids).toContain("ARQ-04");
+    expect(ids).not.toContain("ARQ-12");
+  });
+});
