@@ -71,6 +71,9 @@ const PARES_TEXTO: [string, string][] = [
   ["primary-foreground", "destructive"],
   ["nav-foreground", "nav"],
   ["nav-active-foreground", "nav-active"],
+  ["foreground", "field"],
+  ["card-foreground", "card"],
+  ["primary-foreground", "nav"],
 ];
 
 const PARES_COMPONENTE: [string, string][] = [
@@ -82,6 +85,7 @@ const PARES_COMPONENTE: [string, string][] = [
   ["ring", "highlight"],
   ["ring", "sky-1"],
   ["nav-ring", "nav"],
+  ["ring", "field"],
   ["primary", "bar-track"],
   ["warning", "bar-track"],
   ["destructive", "bar-track"],

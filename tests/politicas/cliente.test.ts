@@ -131,7 +131,7 @@ describe("c45 al entrar se vacía la caché antes de navegar", () => {
 
 describe("c41 la menta es relleno, nunca texto, borde ni trazo (regla 1)", () => {
   const MENTA_MALA =
-    /(?<![\w-])(?:[\w-]+:)*(?:text|border|ring|stroke|outline|fill|decoration|divide|accent|caret)-highlight(?![\w-])/;
+    /(?<![\w-])(?:[\w-]+:)*(?:text|border|ring|stroke|outline|fill|decoration|divide|accent|caret|from|to|via|shadow|placeholder)-highlight(?![\w-])/;
   it("la regla distingue lo prohibido de lo permitido", () => {
     for (const mala of [
       "text-highlight",
@@ -156,5 +156,9 @@ describe("c41 la menta es relleno, nunca texto, borde ni trazo (regla 1)", () =>
     expect(todos.length).toBeGreaterThan(15);
     const malos = todos.filter(({ codigo }) => MENTA_MALA.test(codigo));
     expect(malos.map((m) => m.f)).toEqual([]);
+  });
+  it("c41 el literal de la menta (#3fffdc) solo vive en globals.css", () => {
+    const sueltos = leidos().filter(({ codigo }) => /#3fffdc/i.test(codigo));
+    expect(sueltos.map((m) => m.f)).toEqual([]);
   });
 });

@@ -36,7 +36,7 @@ function Enlace({
         "flex items-center justify-center rounded-full font-medium outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-nav-ring",
         lateral
           ? "h-12 flex-row justify-start gap-3 px-4 text-base"
-          : "h-14 flex-1 flex-col gap-0.5 text-xs",
+          : "h-14 flex-1 flex-col gap-0.5 text-sm",
         activo
           ? "bg-nav-active text-nav-active-foreground"
           : "text-nav-foreground hover:bg-white/10",

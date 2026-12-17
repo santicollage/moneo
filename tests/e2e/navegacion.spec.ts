@@ -268,16 +268,21 @@ test("43 · si E-10 falla, la vista muestra el error con su código y «Reintent
         })
       : ruta.continue(),
   );
+  const primera = page.waitForResponse((r) => r.url().includes("/api/v1/me"));
   await page.goto("/plan");
+  await primera;
   await expect(page.getByRole("alert").filter({ hasText: "r-43" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(0);
-  await page.waitForTimeout(800);
+  // Un momento para que una navegación indebida (a /empezar o /entrar) tuviera tiempo de ocurrir.
   await expect(page).toHaveURL(`${BASE}/plan`);
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   // Sin red: lo mismo.
   await page.unroute("**/api/v1/me");
   await page.route("**/api/v1/me", (ruta) => ruta.abort());
+  const fallida = page.waitForEvent("requestfailed", (r) => r.url().includes("/api/v1/me"));
   await page.getByRole("button", { name: "Reintentar" }).click();
+  await fallida;
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   await expect(page).toHaveURL(`${BASE}/plan`);
   // Con E-10 sano, «Reintentar» muestra la vista.
@@ -302,11 +307,10 @@ test("44 · si E-10 ya respondió y una recarga falla, la vista sigue visible", 
       body: JSON.stringify({ code: "internal", requestId: "r-44" }),
     }),
   );
-  const recarga = page.waitForRequest((r) => r.url().includes("/api/v1/me"));
+  const recarga = page.waitForResponse((r) => r.url().includes("/api/v1/me"));
   // Volver a enfocar la ventana recarga las consultas.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-  await recarga;
-  await page.waitForTimeout(800);
+  expect((await recarga).status()).toBe(500);
   await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(1);
@@ -343,6 +347,8 @@ test("46 · /ajustes se abre desde las tres vistas; muestra el correo; Salir lle
   await expect(page).toHaveURL(`${BASE}/ajustes`);
   await page.getByRole("button", { name: "Salir", exact: true }).click();
   await expect(page).toHaveURL(`${BASE}/entrar`);
+  // Sin parpadeo de error ni vuelta a /plan con la guardia montada.
+  await expect(page.getByText("No pudimos cargar tu espacio")).toHaveCount(0);
   await page.goto("/plan");
   await expect(page).toHaveURL(`${BASE}/entrar`);
   await contexto.close();
