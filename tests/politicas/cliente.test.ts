@@ -139,6 +139,11 @@ describe("c41 la menta es relleno, nunca texto, borde ni trazo (regla 1)", () =>
       "border-highlight",
       "ring-highlight",
       "stroke-highlight",
+      "from-highlight",
+      "via-highlight",
+      "to-highlight",
+      "shadow-highlight",
+      "placeholder-highlight",
     ]) {
       expect(MENTA_MALA.test(mala), mala).toBe(true);
     }
