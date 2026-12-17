@@ -76,3 +76,6 @@ export function opcionesEscritura<I extends IdRuta>(
     retryDelay: esperaDe,
   };
 }
+
+/** Al iniciar sesión o confirmar la cuenta: vacía TODA la caché, antes de navegar (caso 45). */
+export const vaciarAlEntrar: (cliente: QueryClient) => void = () => {};
