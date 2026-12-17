@@ -228,6 +228,18 @@ test("38 · cargar /entrar y /plan no pide nada fuera del origen; la fuente es p
   const ajenas = pedidas.filter((u) => !/^(data|blob):/.test(u) && new URL(u).origin !== origen);
   expect(ajenas).toEqual([]);
   expect(pedidas.some((u) => u.startsWith(origen) && /\.woff2(\?|$)/.test(u))).toBe(true);
+  // La fuente propia SE USA (no basta con que el archivo se pida): el título la tiene en su font-family y está cargada.
+  const familia = await pa.evaluate(
+    () => getComputedStyle(document.querySelector(".font-display")!).fontFamily,
+  );
+  expect(familia.toLowerCase()).toContain("bricolage");
+  const cargada = await pa.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(
+      (f) => f.family.toLowerCase().includes("bricolage") && f.status === "loaded",
+    );
+  });
+  expect(cargada).toBe(true);
   await anonimo.close();
   await contexto.close();
 });
