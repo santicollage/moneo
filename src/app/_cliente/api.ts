@@ -105,8 +105,6 @@ export function esEscritura(id: IdRuta): boolean {
 const PLAZO_MS = 30_000;
 const REGLA = /^[a-z0-9_]{1,40}$/;
 
-const codificar = (valor: string) => encodeURIComponent(valor).replace(/\./g, "%2E");
-
 type Opciones = {
   params?: Record<string, string>;
   body?: unknown;
@@ -118,7 +116,12 @@ function armarUrl(def: DefinicionRuta, { params, query }: Opciones): string {
   const ruta = def.path.replace(/:(\w+)/g, (_, nombre: string) => {
     const valor = params?.[nombre];
     if (valor === undefined) throw new Error(`falta el parámetro ${nombre} de ${def.id}`);
-    return codificar(valor);
+    // `.` y `..` no se pueden codificar: el navegador los resuelve como carpeta (`%2E%2E` también) y la
+    // petición terminaría en otra ruta. Un parámetro vacío tampoco es una ruta.
+    if (valor === "" || valor === "." || valor === "..") {
+      throw new Error(`parámetro ${nombre} de ${def.id} no válido`);
+    }
+    return encodeURIComponent(valor);
   });
   const busqueda = new URLSearchParams();
   for (const [campo, valor] of Object.entries(query ?? {})) {
@@ -201,12 +204,12 @@ function interpretar(
     return r.success ? { ok: true, status: res.status, datos: r.data } : inesperada;
   }
 
-  return { ok: false, problema: problemaDe(res, json) };
+  return { ok: false, problema: problemaDe(res, json, escritura) };
 }
 
 const cadena = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
-function problemaDe(res: Response, json: unknown): Problema {
+function problemaDe(res: Response, json: unknown, escritura: boolean): Problema {
   const p = (typeof json === "object" && json !== null ? json : {}) as Record<string, unknown>;
   const espera = res.headers.get("Retry-After");
   const extensiones: Partial<Problema> = {
@@ -222,10 +225,15 @@ function problemaDe(res: Response, json: unknown): Problema {
   const limpias = Object.fromEntries(
     Object.entries(extensiones).filter(([, v]) => v !== undefined),
   );
+  const codigo = cadena(p.code);
+  // Un 502/504 de la plataforma (sin nuestro `code`) en una escritura: no sabemos si llegó al servidor.
+  const dudosa = escritura && res.status >= 500 && codigo === undefined;
   return {
-    code: cadena(p.code) ?? "internal",
+    code: dudosa ? "sin_respuesta" : (codigo ?? "internal"),
     status: res.status,
     requestId: cadena(p.requestId) ?? res.headers.get("X-Request-Id") ?? undefined,
+    // `busy` incluye la conexión perdida, que pudo ocurrir al confirmar: el texto no invita a repetir.
+    ...(escritura && codigo === "busy" ? { escritura: true as const } : {}),
     ...limpias,
   } as Problema;
 }
