@@ -27,8 +27,8 @@ export function FormularioEntrar() {
     const r = await intentar("E-05", { body: { email: correo, password: clave } });
     if (r.ok) {
       vaciarAlEntrar(cliente);
-      // Sin espacio llega a /empezar; con espacio, esa página lo lleva a /plan.
-      router.replace("/empezar");
+      // Todos entran por /plan: quien no tiene espacio pasa de ahí a /empezar por la guardia (y quien lo tiene no ve «Empezar»).
+      router.replace("/plan");
       return;
     }
     setCargando(false);
