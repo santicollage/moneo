@@ -161,35 +161,41 @@ body {
   }
 }
 
-/* Fondo: primer hijo del marco (que lleva position: relative; isolation: isolate). Se desplaza con la página. */
-.cielo {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 640px;
-  z-index: -1;
-  isolation: isolate;
-  pointer-events: none;
-  background:
-    radial-gradient(70% 60% at 0% 0%, var(--sky-1) 0, transparent 100%),
-    radial-gradient(80% 75% at 100% 5%, var(--sky-2) 0, transparent 100%),
-    linear-gradient(var(--sky-3), var(--sky-4) 75%);
-  -webkit-mask: linear-gradient(#000 35%, transparent);
-  mask: linear-gradient(#000 35%, transparent);
-}
-/* Grano sobre superficies azul noche: tarjeta principal, píldora y barra lateral. Sin overflow: hidden (recortaría el foco). */
-.grain {
-  position: relative;
-  isolation: isolate;
-}
-.cielo::before,
-.grain::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background-image: var(--grain-image);
-  background-size: 128px;
-  opacity: var(--grain-opacity);
+/*
+ * En la capa `components`: así las utilidades de Tailwind (p. ej. `fixed` en la píldora) pueden pisar `position: relative`
+ * de `.grain`. Fuera de una capa, estas reglas ganarían a toda utilidad.
+ */
+@layer components {
+  /* Fondo: primer hijo del marco (que lleva position: relative; isolation: isolate). Se desplaza con la página. */
+  .cielo {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 640px;
+    z-index: -1;
+    isolation: isolate;
+    pointer-events: none;
+    background:
+      radial-gradient(70% 60% at 0% 0%, var(--sky-1) 0, transparent 100%),
+      radial-gradient(80% 75% at 100% 5%, var(--sky-2) 0, transparent 100%),
+      linear-gradient(var(--sky-3), var(--sky-4) 75%);
+    -webkit-mask: linear-gradient(#000 35%, transparent);
+    mask: linear-gradient(#000 35%, transparent);
+  }
+  /* Grano sobre superficies azul noche: tarjeta principal, píldora y barra lateral. Sin overflow: hidden (recortaría el foco). */
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .cielo::before,
+  .grain::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--grain-image);
+    background-size: 128px;
+    opacity: var(--grain-opacity);
+  }
 }
