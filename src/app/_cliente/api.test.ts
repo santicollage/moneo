@@ -87,16 +87,38 @@ describe("c16 la ruta sale de RUTAS", () => {
     expect(llamadas[0]?.init.credentials).toBe("same-origin");
   });
 
-  it("c16 un parámetro con / o .. viaja codificado", async () => {
+  it("c16 un parámetro con / ? # viaja codificado y la ruta no se sale de su sitio", async () => {
     respondeJson(500, { code: "internal" });
     await intentar("E-42", {
-      params: { spaceId: "../x", period: "a/b", categoryId: "c?d#e" },
+      params: { spaceId: "a/b", period: "2026-11", categoryId: "c?d#e" },
       body: { amount: "1.00", version: null },
     });
     const url = llamadas[0]?.url ?? "";
-    expect(url).toBe("/api/v1/spaces/%2E%2E%2Fx/plan/a%2Fb/allocations/c%3Fd%23e");
-    expect(url).not.toContain("..");
+    expect(url).toBe("/api/v1/spaces/a%2Fb/plan/2026-11/allocations/c%3Fd%23e");
+    const u = new URL(url, "https://m.test");
+    expect(u.pathname).toBe("/api/v1/spaces/a%2Fb/plan/2026-11/allocations/c%3Fd%23e");
+    expect(u.search).toBe("");
+    expect(u.hash).toBe("");
   });
+
+  it("c16 un punto dentro de un parámetro es normal", async () => {
+    respondeJson(500, { code: "internal" });
+    await intentar("E-12", { params: { spaceId: "a.b" } });
+    expect(llamadas[0]?.url).toBe("/api/v1/spaces/a.b");
+  });
+
+  it.each([[".."], ["."], [""]])(
+    "c16 un parámetro «%s» se rechaza sin llamar a fetch (el navegador lo resolvería como carpeta)",
+    async (malo) => {
+      respondeJson(500, { code: "internal" });
+      await expect(
+        intentar("E-19", { params: { spaceId: ESPACIO, accountId: malo } }),
+      ).rejects.toThrow();
+      await expect(intentar("E-12", { params: { spaceId: malo } })).rejects.toThrow();
+      await expect(pedir("E-12", { params: { spaceId: malo } })).rejects.toThrow();
+      expect(llamadas).toHaveLength(0);
+    },
+  );
 
   it("c16 si falta un parámetro, no compila", () => {
     noSeEjecuta(() => {
@@ -347,6 +369,108 @@ describe("c22 el error trae sus datos", () => {
     const p = await problemaDe(intentar("E-10", {}));
     expect(p).toEqual({ code: "internal", status: 502 });
     expect(textoDeProblema(p)).toBe("Ocurrió un error inesperado.");
+  });
+});
+
+const CUENTA_NUEVA = {
+  name: "Nu",
+  type: "wallet",
+  holder: { kind: "shared" },
+  openedOn: "2026-12-01",
+  openingBalance: "800.00",
+} as const;
+const html = (estado: number, headers: Record<string, string> = {}) =>
+  responde(
+    () =>
+      new Response("<html><body>Gateway Timeout</body></html>", {
+        status: estado,
+        headers: { "content-type": "text/html", ...headers },
+      }),
+  );
+const crearCuenta = () => intentar("E-20", { params: { spaceId: ESPACIO }, body: CUENTA_NUEVA });
+const SIN_RESPUESTA = "No sabemos si se guardó. Revisa antes de repetir.";
+
+describe("K1 un 5xx sin nuestro code en una escritura es «no sabemos si se guardó»", () => {
+  it("K1 502 con HTML en una lectura (E-18): error genérico", async () => {
+    html(502);
+    const p = await problemaDe(intentar("E-18", { params: { spaceId: ESPACIO } }));
+    expect(p).toEqual({ code: "internal", status: 502 });
+    expect(textoDeProblema(p)).toBe("Ocurrió un error inesperado.");
+  });
+
+  it("K1 504 con HTML en una escritura (E-20): sin_respuesta, con status y requestId", async () => {
+    html(504, { "X-Request-Id": "r-504" });
+    const p = await problemaDe(crearCuenta());
+    expect(p).toEqual({ code: "sin_respuesta", status: 504, requestId: "r-504" });
+    expect(textoDeProblema({ code: p.code, status: p.status })).toBe(SIN_RESPUESTA);
+  });
+
+  it("K1 502 con HTML en una escritura también", async () => {
+    html(502);
+    expect((await problemaDe(crearCuenta())).code).toBe("sin_respuesta");
+  });
+
+  it.each([
+    ["sin code", { title: "Gateway Timeout" }],
+    ["code que no es texto", { code: 504 }],
+    ["code nulo", { code: null }],
+  ])("K1 504 con JSON %s en una escritura: sin_respuesta", async (_, cuerpo) => {
+    respondeJson(504, cuerpo);
+    expect(await problemaDe(crearCuenta())).toEqual({
+      code: "sin_respuesta",
+      status: 504,
+      requestId: "r-1",
+    });
+  });
+
+  it("K1 504 con JSON sin code en una lectura: genérico", async () => {
+    respondeJson(504, { title: "Gateway Timeout" });
+    expect((await problemaDe(intentar("E-10", {}))).code).toBe("internal");
+  });
+
+  it("K1 500 con nuestro code internal en una escritura: genérico", async () => {
+    respondeJson(500, { code: "internal" });
+    const p = await problemaDe(crearCuenta());
+    expect(p.code).toBe("internal");
+    expect(textoDeProblema(p)).toBe("Ocurrió un error inesperado.");
+  });
+
+  it("K1 un 4xx sin code no se convierte (solo ≥ 500)", async () => {
+    html(400);
+    expect((await problemaDe(crearCuenta())).code).toBe("internal");
+  });
+
+  it("K1 un 503 busy con nuestro code sigue siendo busy", async () => {
+    respondeJson(503, { code: "busy" });
+    expect((await problemaDe(crearCuenta())).code).toBe("busy");
+  });
+});
+
+describe("K2 busy en una escritura no invita a repetir", () => {
+  it("K2 el problema de una escritura con busy lleva escritura: true", async () => {
+    respondeJson(503, { code: "busy" }, { "Retry-After": "1" });
+    const p = await problemaDe(crearCuenta());
+    expect(p).toMatchObject({ code: "busy", status: 503, escritura: true });
+    expect(textoDeProblema(p)).toBe(
+      "El servidor está ocupado y no sabemos si se guardó. Revisa antes de repetir.",
+    );
+  });
+
+  it("K2 en una lectura y en auth sale el texto de siempre", async () => {
+    respondeJson(503, { code: "busy" });
+    const lectura = await problemaDe(intentar("E-10", {}));
+    expect(lectura.escritura).toBeUndefined();
+    expect(textoDeProblema(lectura)).toBe(
+      "El servidor está ocupado. Intenta de nuevo en un momento.",
+    );
+    const auth = await problemaDe(intentar("E-05", { body: { email: "a@b.co", password: "x" } }));
+    expect(auth.escritura).toBeUndefined();
+    expect(textoDeProblema(auth)).toBe("El servidor está ocupado. Intenta de nuevo en un momento.");
+  });
+
+  it("K2 otros errores de una escritura no llevan escritura", async () => {
+    respondeJson(500, { code: "internal" });
+    expect((await problemaDe(crearCuenta())).escritura).toBeUndefined();
   });
 });
 
