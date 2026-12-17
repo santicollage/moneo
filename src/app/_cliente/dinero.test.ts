@@ -174,6 +174,13 @@ describe("K4 los espacios dentro de un monto lo rechazan", () => {
       monto: "-500.00",
     });
   });
+  it("K4 con signo, un espacio dentro de la cifra también es formato", () => {
+    expect(leerMonto(`${MENOS}1 500`, { signo: true })).toEqual({ ok: false, error: "formato" });
+    expect(leerMonto(`${MENOS}$${NBSP}1${NBSP}500`, { signo: true })).toEqual({
+      ok: false,
+      error: "formato",
+    });
+  });
   it("K4 solo espacios o un signo suelto no es un monto", () => {
     for (const t of ["   ", "$", "$ ", "- $", MENOS]) {
       expect(leerMonto(t, { signo: true })).toEqual({ ok: false, error: "formato" });
