@@ -95,3 +95,66 @@ describe("c34 nada se guarda en el navegador", () => {
     expect(malos.map((m) => m.f)).toEqual([]);
   });
 });
+
+// ───────── F6-01b ─────────
+describe("c39 nada se pinta como HTML", () => {
+  it("c39 sin dangerouslySetInnerHTML en src/app (y la prueba sí leyó archivos)", () => {
+    const todos = leidos();
+    expect(todos.length).toBeGreaterThan(15);
+    expect(todos.some(({ f }) => f.endsWith(".tsx"))).toBe(true);
+    const malos = todos.filter(({ codigo }) => /dangerouslySetInnerHTML/.test(codigo));
+    expect(malos.map((m) => m.f)).toEqual([]);
+  });
+});
+
+describe("c45 al entrar se vacía la caché antes de navegar", () => {
+  const casos = [
+    ["src/app/entrar/formulario.tsx", "E-05"],
+    ["src/app/confirmar/confirmar.tsx", "E-04"],
+  ] as const;
+
+  it.each(casos)(
+    "c45 %s: vaciarAlEntrar va dentro de `if (r.ok)` y antes de router.replace",
+    (f, id) => {
+      const codigo = sinComentarios(readFileSync(f, "utf8"));
+      expect(codigo).toContain(`"${id}"`);
+      expect(codigo.match(/vaciarAlEntrar\(/g)).toHaveLength(1);
+      const ok = codigo.indexOf("if (r.ok)");
+      const vaciar = codigo.indexOf("vaciarAlEntrar(");
+      const navegar = codigo.indexOf("router.replace(", ok);
+      expect(ok).toBeGreaterThan(-1);
+      expect(vaciar).toBeGreaterThan(ok);
+      expect(navegar).toBeGreaterThan(vaciar);
+    },
+  );
+});
+
+describe("c41 la menta es relleno, nunca texto, borde ni trazo (regla 1)", () => {
+  const MENTA_MALA =
+    /(?<![\w-])(?:[\w-]+:)*(?:text|border|ring|stroke|outline|fill|decoration|divide|accent|caret)-highlight(?![\w-])/;
+  it("la regla distingue lo prohibido de lo permitido", () => {
+    for (const mala of [
+      "text-highlight",
+      "hover:text-highlight",
+      "border-highlight",
+      "ring-highlight",
+      "stroke-highlight",
+    ]) {
+      expect(MENTA_MALA.test(mala), mala).toBe(true);
+    }
+    for (const buena of [
+      "text-highlight-foreground",
+      "bg-highlight",
+      "bg-highlight/50",
+      "fill-highlight-foreground",
+    ]) {
+      expect(MENTA_MALA.test(buena), buena).toBe(false);
+    }
+  });
+  it("c41 ningún archivo de src/app la usa mal", () => {
+    const todos = leidos();
+    expect(todos.length).toBeGreaterThan(15);
+    const malos = todos.filter(({ codigo }) => MENTA_MALA.test(codigo));
+    expect(malos.map((m) => m.f)).toEqual([]);
+  });
+});

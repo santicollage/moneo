@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { pedir } from "./api";
-import { crearQueryClient, opcionesEscritura } from "./consultas";
+import { crearQueryClient, opcionesEscritura, vaciarAlEntrar } from "./consultas";
 
 const ESPACIO = "11111111-1111-4111-8111-111111111111";
 const CUENTA = "44444444-4444-4444-8444-444444444444";
@@ -512,5 +512,17 @@ describe("K2 busy final en una mutación recarga las consultas", () => {
     expect(llamadas.filter((l) => l.init.method === "POST")).toHaveLength(3);
     expect(lecturas).toBe(2);
     baja();
+  });
+});
+
+describe("c45 vaciarAlEntrar", () => {
+  it("c45 vacía toda la caché de consultas (lo de la persona anterior no queda)", () => {
+    cliente.setQueryData(["me"], { profile: { displayName: "Ana" } });
+    cliente.setQueryData(["spaces", ESPACIO], { nombre: "Casa de Ana" });
+    expect(cliente.getQueryCache().getAll()).toHaveLength(2);
+    vaciarAlEntrar(cliente);
+    expect(cliente.getQueryCache().getAll()).toHaveLength(0);
+    expect(cliente.getQueryData(["me"])).toBeUndefined();
+    expect(cliente.getQueryData(["spaces", ESPACIO])).toBeUndefined();
   });
 });

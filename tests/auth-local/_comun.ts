@@ -19,7 +19,7 @@ if (!["127.0.0.1", "localhost"].includes(new URL(URL_DUENO).hostname)) {
   throw new Error("Estas pruebas solo corren contra Supabase local.");
 }
 
-export const dueno = new pg.Pool({ connectionString: URL_DUENO, max: 2 });
+export const dueno = new pg.Pool({ connectionString: URL_DUENO, max: 2, allowExitOnIdle: true });
 
 export async function permitir(correo: string): Promise<void> {
   await dueno.query(

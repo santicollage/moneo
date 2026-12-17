@@ -20,7 +20,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Browser } from "@playwright/test";
-import { dueno, permitir, quitarPermiso, usuariosConCorreo } from "../auth-local/_comun";
+import { permitir, quitarPermiso, usuariosConCorreo } from "../auth-local/_comun";
 import {
   abrir,
   BASE,
@@ -59,7 +59,8 @@ test.beforeEach(async () => {
 test.afterAll(async () => {
   await quitarPermiso(correo);
   await quitarPermiso(pendiente);
-  await dueno.end();
+  // El pool `dueno` ya no se cierra aquí: con un solo worker los módulos se comparten entre archivos y el que corre
+  // después (navegacion.spec.ts) fallaría con «Cannot use a pool after calling end». Se cierra al quedar ocioso.
 });
 
 test("1 · un correo fuera de la lista recibe la misma respuesta y no se registra", async ({
