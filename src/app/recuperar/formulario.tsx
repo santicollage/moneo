@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { llamar, textoDeProblema } from "../_cliente/api";
+import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
 
 export function FormularioRecuperar() {
@@ -15,7 +15,7 @@ export function FormularioRecuperar() {
     e.preventDefault();
     setCargando(true);
     setError(null);
-    const r = await llamar("/auth/recover", "POST", { email: correo });
+    const r = await intentar("E-08", { body: { email: correo } });
     setCargando(false);
     if (r.ok) setEnviado(true);
     else setError(textoDeProblema(r.problema));

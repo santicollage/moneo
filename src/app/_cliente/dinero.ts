@@ -1,9 +1,66 @@
+// Montos en la interfaz (RNF-IDI-02, RNF-IDI-03, RN-25, ADR-004). Todo es texto o bigint: nunca Number,
+// parseFloat, toFixed ni Intl, que pierden centavos en montos grandes.
+
+const NBSP = " ";
+const MENOS = "−";
+const CANONICO = /^(-?)(\d+)\.(\d{2})$/;
+
+/** `"1234567.50"` → `$ 1.234.567,50` (el espacio no se parte; los negativos, `−$ 30.000`). */
+export function mostrarMonto(monto: string): string {
+  const m = CANONICO.exec(monto);
+  if (!m) throw new Error("monto no canónico");
+  const [, signo, enteros = "0", centavos = "00"] = m;
+  const miles = BigInt(enteros)
+    .toString()
+    .replace(/\B(?=(\d{3})+$)/g, ".");
+  const negativo = signo === "-" && (BigInt(enteros) !== 0n || centavos !== "00");
+  return `${negativo ? MENOS : ""}$${NBSP}${miles}${centavos === "00" ? "" : `,${centavos}`}`;
+}
+
 export type ErrorMonto = "formato" | "no_positivo" | "muy_grande";
 export type ResultadoMonto = { ok: true; monto: string } | { ok: false; error: ErrorMonto };
 
-const pendiente = (): never => {
-  throw new Error("no implementado");
-};
-export const mostrarMonto: (monto: string) => string = pendiente;
-export const leerMonto: (texto: string, opciones: { signo?: boolean }) => ResultadoMonto =
-  pendiente;
+// Probadas en este orden. Miles con punto y decimales con coma; o punto decimal de 1 o 2 dígitos.
+// «1.500» es mil quinientos (primera forma); «1234.567» y «0.500» no calzan con ninguna: son ambiguos.
+const MILES_Y_COMA = /^(\d+|[1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,2}))?$/;
+const PUNTO_DECIMAL = /^(\d+)\.(\d{1,2})$/;
+const MAX_ENTEROS = 9;
+
+/**
+ * Lo que escribe la persona → el string canónico de la API (`"1234567.50"`).
+ * Sin `signo`, cualquier signo es `formato`; con él se aceptan `-` y `−` antes del `$` (saldos y celdas).
+ */
+export function leerMonto(
+  texto: string,
+  { signo = false }: { signo?: boolean } = {},
+): ResultadoMonto {
+  let t = texto.replace(/\s/gu, "");
+  let negativo = false;
+  if (t.startsWith("-") || t.startsWith(MENOS)) {
+    if (!signo) return { ok: false, error: "formato" };
+    negativo = true;
+    t = t.slice(1);
+  }
+  if (t.startsWith("$")) t = t.slice(1);
+
+  let enteros: string;
+  let decimales: string;
+  const a = MILES_Y_COMA.exec(t);
+  const b = a ? null : PUNTO_DECIMAL.exec(t);
+  if (a) {
+    enteros = (a[1] ?? "").replaceAll(".", "");
+    decimales = a[2] ?? "";
+  } else if (b) {
+    enteros = b[1] ?? "";
+    decimales = b[2] ?? "";
+  } else {
+    return { ok: false, error: "formato" };
+  }
+
+  enteros = enteros.replace(/^0+(?=\d)/, "");
+  if (enteros.length > MAX_ENTEROS) return { ok: false, error: "muy_grande" };
+  const centavos = decimales.padEnd(2, "0");
+  const esCero = enteros === "0" && centavos === "00";
+  if (!signo && esCero) return { ok: false, error: "no_positivo" };
+  return { ok: true, monto: `${negativo && !esCero ? "-" : ""}${enteros}.${centavos}` };
+}

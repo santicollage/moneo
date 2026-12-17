@@ -253,7 +253,9 @@ describe("c20 y c21 un 2xx que no cumple el contrato", () => {
 
   it("c21 una escritura sin cuerpo declarado que responde 200 también", async () => {
     respondeJson(200, {});
-    const p = await problemaDe(intentar("E-07", {}));
+    const p = await problemaDe(
+      intentar("E-15", { params: { spaceId: ESPACIO, invitationId: CUENTA } }),
+    );
     expect(p).toMatchObject({ code: "respuesta_inesperada", guardado: true });
   });
 
@@ -360,7 +362,7 @@ describe("c29 sin respuesta", () => {
     expect(textoDeProblema(p)).toBe("No sabemos si se guardó. Revisa antes de repetir.");
   });
 
-  it.each(["E-02", "E-05", "E-09", "E-16"] as const)(
+  it.each(["E-02", "E-05", "E-06", "E-07", "E-09", "E-16"] as const)(
     "c29 %s (no es escritura) dice «network»",
     async (id) => {
       responde(() => Promise.reject(new TypeError("Failed to fetch")) as never);
@@ -389,7 +391,7 @@ describe("c29 sin respuesta", () => {
   it("c29 una escritura a los 30 s dice sin_respuesta", async () => {
     vi.useFakeTimers();
     seCuelga();
-    const pendiente = intentar("E-07", {});
+    const pendiente = intentar("E-14", { params: { spaceId: ESPACIO } });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await problemaDe(pendiente)).toEqual({ code: "sin_respuesta", status: 0 });
   });
@@ -414,7 +416,7 @@ describe("c29 sin respuesta", () => {
         });
       }),
     );
-    const pendiente = intentar("E-07", {});
+    const pendiente = intentar("E-14", { params: { spaceId: ESPACIO } });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await problemaDe(pendiente)).toEqual({ code: "sin_respuesta", status: 0 });
   });
