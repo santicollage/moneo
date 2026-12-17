@@ -112,6 +112,34 @@ describe("c25 lectura con 503 busy", () => {
   });
 });
 
+describe("c25 solo busy se reintenta", () => {
+  it("c25 un 503 unavailable no se reintenta", async () => {
+    responde(() => problema(503, "unavailable", { "Retry-After": "1" }));
+    const { baja } = observarLectura();
+    await avanzar(60_000);
+    expect(llamadas).toHaveLength(1);
+    baja();
+  });
+  it("c25 sin Retry-After espera 1 s", async () => {
+    responde(() => problema(503, "busy"));
+    const { baja } = observarLectura();
+    await avanzar(999);
+    expect(llamadas).toHaveLength(1);
+    await avanzar(1);
+    expect(llamadas).toHaveLength(2);
+    baja();
+  });
+  it("c25 un Retry-After enorme se acota a 10 s", async () => {
+    responde(() => problema(503, "busy", { "Retry-After": "3600" }));
+    const { baja } = observarLectura();
+    await avanzar(9_999);
+    expect(llamadas).toHaveLength(1);
+    await avanzar(1);
+    expect(llamadas).toHaveLength(2);
+    baja();
+  });
+});
+
 describe("c26 escritura con 503 busy", () => {
   it("c26 no se reenvía sola", async () => {
     responde(() => problema(503, "busy", { "Retry-After": "1" }));
