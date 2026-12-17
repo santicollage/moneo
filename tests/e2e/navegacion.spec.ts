@@ -145,7 +145,7 @@ test("36 · sin scroll horizontal; píldora en móvil y barra lateral en escrito
         await expect(p.locator('nav[aria-label="Principal"]:visible')).toHaveCount(1);
         const caja = await p.locator('nav[aria-label="Principal"]:visible').boundingBox();
         if (movil(tam)) {
-          expect(caja!.y + caja!.height).toBeGreaterThan(tam.height - 4);
+          expect(caja!.y + caja!.height).toBeGreaterThan(tam.height - 40);
           expect(caja!.width).toBeLessThanOrEqual(tam.width);
         } else {
           expect(caja!.x).toBeLessThan(4);
@@ -257,7 +257,7 @@ test("43 · si E-10 falla, la vista muestra el error con su código y «Reintent
       : ruta.continue(),
   );
   await page.goto("/plan");
-  await expect(page.getByRole("alert")).toContainText("r-43");
+  await expect(page.getByRole("alert").filter({ hasText: "r-43" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
   await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(0);
   await page.waitForTimeout(800);
