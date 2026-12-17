@@ -23,6 +23,15 @@ describe("c1 mostrar montos", () => {
   });
 });
 
+describe("mostrarMonto con entrada rara", () => {
+  it("lanza si no es el string canónico", () => {
+    for (const malo of ["10", "1,5", "abc", "", "1.5"]) expect(() => mostrarMonto(malo)).toThrow();
+  });
+  it("-0.00 no lleva signo", () => {
+    expect(mostrarMonto("-0.00")).toBe(`$${NBSP}0`);
+  });
+});
+
 describe("c2 negativos", () => {
   it("c2 el signo menos tipográfico va antes del $", () => {
     expect(mostrarMonto("-30000.00")).toBe(`${MENOS}$${NBSP}30.000`);

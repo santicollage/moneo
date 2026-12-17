@@ -1,6 +1,7 @@
 // F6-01a · casos 16 a 22 y 29 (cliente tipado, ADR-010, D-13, A-3, A-4) y los de F5-07d2 (reglas de un 400).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { intentar, pedir, type Problema } from "./api";
+import { esEscritura, intentar, pedir, type Problema } from "./api";
+import { RUTAS, type IdRuta } from "@/contracts/shared/routes";
 import { textoDeProblema } from "./textos";
 
 const ESPACIO = "11111111-1111-4111-8111-111111111111";
@@ -109,6 +110,8 @@ describe("c16 la ruta sale de RUTAS", () => {
         params: { spaceId: ESPACIO, period: "2026-11" },
         body: { amount: "1.00", version: null },
       });
+      // Control: E-12 con su parámetro compila.
+      void intentar("E-12", { params: { spaceId: ESPACIO } });
       // @ts-expect-error la ruta tiene parámetros y no se pasaron
       void intentar("E-12", {});
     });
@@ -121,6 +124,8 @@ describe("c16 la ruta sale de RUTAS", () => {
         // @ts-expect-error `amount` es un string, no un número
         body: { amount: 600, version: null },
       });
+      // Control: E-11 con cuerpo compila (no tiene parámetros).
+      void intentar("E-11", { body: { name: "Casa", seedCategories: [] } });
       // @ts-expect-error E-11 exige cuerpo
       void intentar("E-11", {});
       // Control: E-14 tiene `bodyOptional`, el cuerpo puede faltar.
@@ -362,7 +367,7 @@ describe("c29 sin respuesta", () => {
     expect(textoDeProblema(p)).toBe("No sabemos si se guardó. Revisa antes de repetir.");
   });
 
-  it.each(["E-02", "E-05", "E-06", "E-07", "E-09", "E-16"] as const)(
+  it.each(["E-02", "E-03", "E-04", "E-05", "E-06", "E-07", "E-08", "E-09", "E-16"] as const)(
     "c29 %s (no es escritura) dice «network»",
     async (id) => {
       responde(() => Promise.reject(new TypeError("Failed to fetch")) as never);
@@ -483,5 +488,25 @@ describe("F5-07d2 · reglas de un 400", () => {
       ok: false,
       problema: { code: "internal", status: 500, requestId: "r-1" },
     });
+  });
+});
+
+describe("tabla · qué es una escritura", () => {
+  const LECTURAS_POST = ["E-02", "E-03", "E-04", "E-05", "E-06", "E-07", "E-08", "E-09", "E-16"];
+  it("todo GET y las rutas de auth/E-16 no son escrituras", () => {
+    for (const id of Object.keys(RUTAS) as IdRuta[]) {
+      if (RUTAS[id].method === "GET" || LECTURAS_POST.includes(id)) {
+        expect(esEscritura(id), id).toBe(false);
+      }
+    }
+  });
+  it("todo lo demás es escritura (una ruta nueva cuenta como escritura)", () => {
+    const escrituras = (Object.keys(RUTAS) as IdRuta[]).filter(
+      (id) => RUTAS[id].method !== "GET" && !LECTURAS_POST.includes(id),
+    );
+    expect(escrituras.length).toBeGreaterThan(20);
+    for (const id of escrituras) expect(esEscritura(id), id).toBe(true);
+    expect(esEscritura("E-29")).toBe(true);
+    expect(esEscritura("E-17")).toBe(true);
   });
 });
