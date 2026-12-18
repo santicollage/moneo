@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { intentar, textoDeProblema } from "../_cliente/api";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
+import { useTokenPendiente } from "../_invitacion/token";
 
 // Solo el correo: el nombre y la contraseña los elige quien abre el enlace que llega a ese correo (/confirmar).
 export function FormularioRegistro() {
+  const { token } = useTokenPendiente();
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviado, setEnviado] = useState(false);
@@ -16,7 +18,9 @@ export function FormularioRegistro() {
     e.preventDefault();
     setError(null);
     setCargando(true);
-    const r = await intentar("E-02", { body: { email: correo } });
+    const r = await intentar("E-02", {
+      body: token === null ? { email: correo } : { email: correo, invitationToken: token },
+    });
     setCargando(false);
     if (r.ok) return setEnviado(true);
     setError(textoDeProblema(r.problema));
@@ -29,8 +33,9 @@ export function FormularioRegistro() {
           Revisa tu correo
         </h1>
         <Aviso tipo="info">
-          Si el correo puede registrarse, te enviamos un enlace para terminar de crear tu cuenta. Si
-          no lo ves en un par de minutos, revisa spam.
+          {token === null
+            ? "Si el correo puede registrarse, te enviamos un enlace para terminar de crear tu cuenta. Si no lo ves en un par de minutos, revisa spam."
+            : "Termina tu cuenta desde el correo y vuelve a abrir el enlace de invitación. Si el correo no llega, puede que el enlace haya vencido: pide uno nuevo."}
         </Aviso>
         <p className="mt-6 text-sm">
           <Link className="underline" href="/entrar">
@@ -45,8 +50,9 @@ export function FormularioRegistro() {
     <section>
       <h1 className="font-display text-2xl tracking-[-0.02em] text-foreground">Crear cuenta</h1>
       <p className="mt-2 text-sm">
-        Moneo está en acceso cerrado: solo pueden registrarse correos autorizados. Te enviamos un
-        enlace para elegir tu nombre y tu contraseña.
+        {token === null
+          ? "Moneo está en acceso cerrado: solo pueden registrarse correos autorizados. Te enviamos un enlace para elegir tu nombre y tu contraseña."
+          : "Tienes una invitación pendiente. Te enviamos un enlace para elegir tu nombre y tu contraseña."}
       </p>
       <form onSubmit={enviar} noValidate>
         <Campo

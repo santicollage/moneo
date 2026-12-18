@@ -54,6 +54,12 @@ export function periodoActual(): string {
 
 /** `2026-12-21T02:30:00Z` → `20/12/2026 a las 9:30 p. m.` (hora de Bogotá, 12 h). Sin `Intl`: sus espacios cambian entre motores. */
 export function mostrarFechaHora(isoUtc: string): string {
-  void isoUtc;
-  return "";
+  const instante = Date.parse(isoUtc);
+  if (Number.isNaN(instante)) throw new Error("fecha y hora no válidas");
+  const d = new Date(instante - DESFASE_BOGOTA_MS);
+  const dos = (n: number) => String(n).padStart(2, "0");
+  const hora = d.getUTCHours();
+  const sufijo = hora < 12 ? "a. m." : "p. m.";
+  const fecha = `${dos(d.getUTCDate())}/${dos(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  return `${fecha} a las ${hora % 12 || 12}:${dos(d.getUTCMinutes())} ${sufijo}`;
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { intentar } from "../_cliente/api";
 import { Aviso } from "../_cliente/campos";
+import { useTokenPendiente } from "../_invitacion/token";
 import { Button } from "../_ui/button";
 import { AVISO_HORA, decidirSalida } from "../empezar/salida";
 
@@ -15,6 +16,7 @@ import { AVISO_HORA, decidirSalida } from "../empezar/salida";
 export function BloqueSalir() {
   const router = useRouter();
   const cliente = useQueryClient();
+  const { limpiar } = useTokenPendiente();
   const [error, setError] = useState<string | null>(null);
 
   const salir = useMutation({
@@ -26,6 +28,7 @@ export function BloqueSalir() {
     onSuccess: (decision) => {
       if (decision.accion === "quedarse") return setError(decision.mensaje);
       cliente.removeQueries();
+      limpiar();
       router.replace(decision.destino);
     },
   });

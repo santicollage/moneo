@@ -4,6 +4,7 @@
 //  - `networkMode: "always"` en lecturas y escrituras: con el valor por defecto una escritura sin conexión se
 //    queda en pausa y SE ENVÍA SOLA al volver la señal. Aquí falla de inmediato y no se reenvía (RNF-DIS-PWA-04).
 //  - 401 `unauthenticated` (por `code`, no por estado: `invalid_credentials` también es 401) vacía la caché y va a /entrar.
+//  - Salvo una consulta con `meta: { irAEntrarSi401: false }` (solo /invitacion): esa no redirige ni vacía.
 //  - Tras `version_conflict`, `balance_changed` o `sin_respuesta` se recargan las consultas; nunca se reenvía.
 import {
   MutationCache,
@@ -42,7 +43,9 @@ export function crearQueryClient({ irA }: { irA: (ruta: "/entrar") => void }): Q
   };
   const cliente: QueryClient = new QueryClient({
     queryCache: new QueryCache({
-      onError: (error) => {
+      onError: (error, consulta) => {
+        // Salida explícita y única (F6-02a): /invitacion pide E-10 sin sesión y no debe ir sola a /entrar.
+        if (consulta.meta?.irAEntrarSi401 === false) return;
         if (problemaDe(error)?.code === "unauthenticated") sesionPerdida();
       },
     }),
