@@ -5,8 +5,8 @@
  * Los fallos raros (7, 8, 9, 12, 17, 26, 27 y 30) se simulan con `page.route`; el resto va contra la API real.
  * El pool `dueno` NO se cierra aquí (se cierra solo al quedar ocioso).
  *
- * Cuentas: A (dueña del espacio «Casa», lo crea por la interfaz) · B (invitada, con un correo FUERA de la lista
- * permitida: entra por el token) · C (sin espacio, para los caminos de /invitacion) · D (con espacio, sin invitada).
+ * Cada prueba es independiente (sin modo serial): prepara su propio estado con E-11 y E-14 por `page.request` y solo
+ * comparte las cuentas SIN y DUENO de `beforeAll`, que las pruebas con la API simulada no modifican.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
@@ -23,17 +23,12 @@ const cuenta = (prefijo: string, nombre: string): Cuenta => ({
   correo: `${prefijo}-${randomUUID()}@moneo.test`,
   nombre,
 });
-const A = cuenta("esp-a", "Ana Dueña");
-const B = cuenta("esp-b", "Beto Invitado");
-const C = cuenta("esp-c", "Carla Sola");
-const D = cuenta("esp-d", "Dani Dueño");
-const PERMITIDAS = [A, C, D];
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";
 const PERFIL = {
   id: "22222222-2222-4222-8222-222222222222",
   displayName: "Carla Sola",
-  email: C.correo,
+  email: "carla@moneo.test",
 };
 const ME_CON_ESPACIO = {
   profile: PERFIL,
@@ -93,218 +88,322 @@ async function crearEspacioPorApi(page: Page, nombre: string) {
 const sinScrollHorizontal = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-let enlace = "";
+const SIN = cuenta("esp-sin", "Carla Sola");
+const DUENO = cuenta("esp-dueno", "Dani Dueño");
+const creadas: Cuenta[] = [SIN, DUENO];
+
+/** Registro por el correo; deja la sesión en `c.estado`. La cuenta se permite y se quita al terminar. */
+async function nueva(browser: Browser, prefijo: string, nombre: string, permitida = true) {
+  const c = cuenta(prefijo, nombre);
+  creadas.push(c);
+  if (permitida) await permitir(c.correo);
+  await registrar(browser, c);
+  return c;
+}
+/** Dueña con espacio (E-11) y un enlace vigente (E-14), los dos por la API. */
+async function duenaConEnlace(browser: Browser, prefijo: string, espacio = "Casa") {
+  const c = await nueva(browser, prefijo, "Ana Dueña");
+  const s = await conSesion(browser, c);
+  await s.page.goto("/plan");
+  const e11 = await s.page.request.post("/api/v1/spaces", {
+    headers: { Origin: BASE },
+    data: { name: espacio, seedCategories: [] },
+  });
+  expect(e11.status()).toBe(201);
+  const { spaceId } = (await e11.json()) as { spaceId: string };
+  const e14 = await s.page.request.post(`/api/v1/spaces/${spaceId}/invitations`, {
+    headers: { Origin: BASE },
+    data: {},
+  });
+  expect(e14.status()).toBe(201);
+  const { token } = (await e14.json()) as { token: string };
+  return { ...s, cuenta: c, spaceId, token, enlace: `${BASE}/invitacion#t=${token}` };
+}
+const dosCuadros = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(240_000);
-  for (const c of PERMITIDAS) await permitir(c.correo);
-  for (const c of PERMITIDAS) await registrar(browser, c);
-  const d = await conSesion(browser, D);
+  for (const c of [SIN, DUENO]) await permitir(c.correo);
+  for (const c of [SIN, DUENO]) await registrar(browser, c);
+  const d = await conSesion(browser, DUENO);
   await d.page.goto("/plan");
   await crearEspacioPorApi(d.page, "Casa de Dani");
-  D.estado = await d.contexto.storageState();
   await d.contexto.close();
 });
 test.beforeEach(async () => {
   await reiniciarContadorIp();
 });
 test.afterAll(async () => {
-  for (const c of PERMITIDAS) await quitarPermiso(c.correo);
+  for (const c of creadas) await quitarPermiso(c.correo);
 });
 
-test.describe.serial("recorrido de A", () => {
-  test("1, 2, 5 y 6 · crear el espacio: aviso primero, 20 categorías, una sola petición y /plan", async ({
-    browser,
-  }) => {
-    const { contexto, page } = await conSesion(browser, A);
-    await abrir(page, "/empezar");
-    const aviso = page.getByText("Si tu pareja ya creó el espacio, abre el enlace que te envió.");
-    await expect(aviso).toContainText("No crees otro: en esta versión no se puede borrar");
-    const nombre = page.getByLabel("Nombre del espacio");
-    expect((await aviso.boundingBox())!.y).toBeLessThan((await nombre.boundingBox())!.y);
-    expect(await sinScrollHorizontal(page)).toBe(true);
-    // c2: 20 casillas marcadas, en sus 4 grupos.
-    const casillas = page.getByRole("checkbox");
-    await expect(casillas).toHaveCount(20);
-    for (const c of await casillas.all()) await expect(c).toBeChecked();
-    for (const [grupo, n] of [
-      ["Necesidades", 8],
-      ["Deseos", 5],
-      ["Ahorro", 3],
-      ["Inversión", 4],
-    ] as const) {
-      await expect(page.getByRole("group", { name: grupo }).getByRole("checkbox")).toHaveCount(n);
+test("1, 2, 5 y 6 · crear el espacio: aviso primero, 20 categorías, una sola petición y /plan", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const c = await nueva(browser, "esp-crea", "Ana Crea");
+  const { contexto, page } = await conSesion(browser, c);
+  await abrir(page, "/empezar");
+  const aviso = page.getByText("Si tu pareja ya creó el espacio, abre el enlace que te envió.");
+  await expect(aviso).toContainText("No crees otro: en esta versión no se puede borrar");
+  const nombre = page.getByLabel("Nombre del espacio");
+  expect((await aviso.boundingBox())!.y).toBeLessThan((await nombre.boundingBox())!.y);
+  expect(await sinScrollHorizontal(page)).toBe(true);
+  const casillas = page.getByRole("checkbox");
+  await expect(casillas).toHaveCount(20);
+  for (const k of await casillas.all()) await expect(k).toBeChecked();
+  for (const [grupo, n] of [
+    ["Necesidades", 8],
+    ["Deseos", 5],
+    ["Ahorro", 3],
+    ["Inversión", 4],
+  ] as const) {
+    await expect(page.getByRole("group", { name: grupo }).getByRole("checkbox")).toHaveCount(n);
+  }
+  await page.getByRole("checkbox", { name: "Alimentación" }).click();
+  await expect(page.getByRole("checkbox", { name: "Alimentación" })).not.toBeChecked();
+  await nombre.fill("  Casa  ");
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/spaces") {
+      posts.push(r.postData() ?? "");
     }
-    await page.getByRole("checkbox", { name: "Alimentación" }).click();
-    await expect(page.getByRole("checkbox", { name: "Alimentación" })).not.toBeChecked();
-    // c5 y c6: doble clic = una sola petición; se llega a /plan con el nombre en la cabecera.
-    await nombre.fill("  Casa  ");
-    const posts: string[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/spaces") {
-        posts.push(r.postData() ?? "");
-      }
-    });
-    await page.getByRole("button", { name: "Crear espacio" }).dblclick();
-    await expect(page).toHaveURL(`${BASE}/plan`);
-    expect(posts).toHaveLength(1);
-    const cuerpo = JSON.parse(posts[0] ?? "{}") as { name: string; seedCategories: string[] };
-    expect(cuerpo.name).toBe("Casa");
-    expect(cuerpo.seedCategories).toHaveLength(19);
-    expect(cuerpo.seedCategories).not.toContain("food");
-    await expect(page.getByText("Casa").first()).toBeVisible();
-    await page.goto("/empezar");
-    await expect(page).toHaveURL(`${BASE}/plan`);
-    A.estado = await contexto.storageState();
-    await contexto.close();
   });
+  await page.getByRole("button", { name: "Crear espacio" }).dblclick();
+  await expect(page).toHaveURL(`${BASE}/plan`);
+  expect(posts).toHaveLength(1);
+  const cuerpo = JSON.parse(posts[0] ?? "{}") as { name: string; seedCategories: string[] };
+  expect(cuerpo.name).toBe("Casa");
+  expect(cuerpo.seedCategories).toHaveLength(19);
+  expect(cuerpo.seedCategories).not.toContain("food");
+  await expect(page.locator("header").getByText("Casa")).toBeVisible();
+  await page.goto("/empezar");
+  await expect(page).toHaveURL(`${BASE}/plan`);
+  await contexto.close();
+});
 
-  test("10 y 13 · /ajustes enlaza al espacio; crear enlace muestra el enlace con su aviso", async ({
-    browser,
-  }) => {
-    const { contexto, page } = await conSesion(browser, A, { width: 1280, height: 800 });
-    await abrir(page, "/ajustes");
-    await page.getByRole("link", { name: "Espacio e invitación" }).click();
-    await expect(page).toHaveURL(`${BASE}/ajustes/espacio`);
-    await expect(page.getByText("Casa", { exact: true })).toBeVisible();
-    await expect(page.getByText("1 de 2 miembros")).toBeVisible();
-    await expect(page.getByText(A.nombre)).toBeVisible();
-    await expect(
-      page.locator('nav[aria-label="Principal"]:visible').getByRole("link", { name: "Ajustes" }),
-    ).toHaveAttribute("aria-current", "page");
-    await page.getByRole("button", { name: "Crear enlace" }).click();
-    const campo = page.getByLabel("Enlace de invitación");
-    await expect(campo).toHaveValue(new RegExp(`^${BASE}/invitacion#t=.+`));
-    enlace = await campo.inputValue();
-    await expect(
-      page.getByText("Guárdalo ahora: al salir de esta pantalla no podrás volver a verlo"),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Copiar" })).toBeVisible();
-    await contexto.close();
+test("10 y 13 · /ajustes enlaza al espacio; crear enlace muestra el enlace con su aviso", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const c = await nueva(browser, "esp-aj", "Ana Ajustes");
+  const prep = await conSesion(browser, c);
+  await prep.page.goto("/plan");
+  await crearEspacioPorApi(prep.page, "Casa");
+  await prep.contexto.close();
+  const { contexto, page } = await conSesion(browser, c, { width: 1280, height: 800 });
+  await abrir(page, "/ajustes");
+  await page.getByRole("link", { name: "Espacio e invitación" }).click();
+  await expect(page).toHaveURL(`${BASE}/ajustes/espacio`);
+  await expect(page.locator("section").getByText("Casa", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 de 2 miembros")).toBeVisible();
+  await expect(page.getByText("Ana Ajustes")).toBeVisible();
+  await expect(page.getByText("Dueño", { exact: true })).toBeVisible();
+  await expect(
+    page.locator('nav[aria-label="Principal"]:visible').getByRole("link", { name: "Ajustes" }),
+  ).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Crear enlace" }).click();
+  await expect(page.getByLabel("Enlace de invitación")).toHaveValue(
+    new RegExp(`^${BASE}/invitacion#t=.+`),
+  );
+  await expect(
+    page.getByText("Guárdalo ahora: al salir de esta pantalla no podrás volver a verlo"),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copiar" })).toBeVisible();
+  await contexto.close();
+});
+
+test("15 y 16 · invitación vigente al volver; anular vuelve a «Crear enlace» y el enlace anulado no sirve", async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const d = await duenaConEnlace(browser, "esp-vig");
+  await abrir(d.page, "/ajustes/espacio");
+  await expect(
+    d.page.getByText(/Hay un enlace activo hasta \d{2}\/\d{2}\/\d{4} a las /),
+  ).toBeVisible();
+  await expect(d.page.getByText("el anterior dejará de servir")).toBeVisible();
+  await expect(d.page.getByRole("button", { name: "Crear otro enlace" })).toBeVisible();
+  await d.page.getByRole("button", { name: "Anular" }).click();
+  await expect(d.page.getByRole("button", { name: "Crear enlace" })).toBeVisible();
+  await expect(d.page.getByRole("alert")).toHaveCount(0);
+  // c25: el enlace anulado ya no sirve, visto por otra persona sin espacio.
+  const otra = await nueva(browser, "esp-anul", "Eva Sola");
+  const e = await conSesion(browser, otra);
+  await e.page.goto(d.enlace);
+  await expect(
+    e.page.getByText("Este enlace ya no sirve. Pide uno nuevo a quien te invitó."),
+  ).toBeVisible();
+  await e.contexto.close();
+  await d.contexto.close();
+});
+
+test("19 y 20 · sin sesión: nada del espacio y ninguna llamada a E-16", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const d = await duenaConEnlace(browser, "esp-nosesion");
+  const contexto = await browser.newContext({ baseURL: BASE });
+  const page = await contexto.newPage();
+  const urls: string[] = [];
+  page.on("request", (r) => urls.push(r.url()));
+  const respuesta = page.waitForResponse((r) => r.url().includes("/api/v1/me"));
+  await page.goto(d.enlace);
+  expect((await respuesta).status()).toBe(401);
+  await dosCuadros(page);
+  await expect(page.getByRole("link", { name: "Crear cuenta" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ya tengo cuenta" })).toBeVisible();
+  await expect(page.getByText("Casa")).toHaveCount(0);
+  expect(await page.evaluate(() => location.hash)).toBe("");
+  await expect(page).toHaveURL(`${BASE}/invitacion`);
+  expect(urls.filter((u) => u.includes(d.token))).toEqual([]);
+  expect(urls.filter((u) => u.includes("/api/v1/invitations"))).toEqual([]);
+  await page.reload();
+  await expect(page.getByText("Abre otra vez el enlace que te enviaron")).toBeVisible();
+  await contexto.close();
+  await d.contexto.close();
+});
+
+test("19 · el token real no aparece en ninguna URL ni Referer, ni en la barra, ni en el almacenamiento", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const d = await duenaConEnlace(browser, "esp-fuga");
+  const c = await nueva(browser, "esp-fuga-b", "Beto Fuga");
+  const { contexto, page } = await conSesion(browser, c);
+  const vistas: string[] = [];
+  const pendientes: Promise<void>[] = [];
+  page.on("request", (r) => {
+    vistas.push(r.url());
+    pendientes.push(r.allHeaders().then((h) => void vistas.push(h["referer"] ?? "")));
   });
-
-  test("15 y 16 · invitación vigente al volver; anular vuelve a «Crear enlace»", async ({
-    browser,
-  }) => {
-    const { contexto, page } = await conSesion(browser, A);
-    await abrir(page, "/ajustes/espacio");
-    await expect(
-      page.getByText(/Hay un enlace activo hasta \d{2}\/\d{2}\/\d{4} a las /),
-    ).toBeVisible();
-    await expect(page.getByText("el anterior dejará de servir")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Crear otro enlace" })).toBeVisible();
-    await page.getByRole("button", { name: "Anular" }).click();
-    await expect(page.getByRole("button", { name: "Crear enlace" })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    // El enlace anulado ya no sirve (c25); se crea uno nuevo para el resto.
-    await page.getByRole("button", { name: "Crear enlace" }).click();
-    const campo = page.getByLabel("Enlace de invitación");
-    await expect(campo).toHaveValue(/#t=.+/);
-    enlace = await campo.inputValue();
-    await contexto.close();
-  });
-
-  test("19, 20 y 25 · sin sesión: nada del espacio, token fuera de las URL; enlace inventado", async ({
-    browser,
-  }) => {
-    const contexto = await browser.newContext({ baseURL: BASE });
-    const page = await contexto.newPage();
-    const urls: string[] = [];
-    page.on("request", (r) => urls.push(r.url()));
-    const token = new URL(enlace).hash.slice(3);
-    await page.goto(enlace);
-    await expect(page.getByRole("link", { name: "Crear cuenta" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Ya tengo cuenta" })).toBeVisible();
-    await expect(page.getByText("Casa")).toHaveCount(0);
+  const limpio = async () => {
     expect(await page.evaluate(() => location.hash)).toBe("");
-    await page.waitForTimeout(500);
-    await expect(page).toHaveURL(`${BASE}/invitacion`);
-    expect(urls.filter((u) => u.includes(token))).toEqual([]);
-    expect(urls.filter((u) => u.includes("/api/v1/invitations"))).toEqual([]);
-    await page.reload();
-    await expect(page.getByText("Abre otra vez el enlace que te enviaron")).toBeVisible();
-    await contexto.close();
-  });
+    expect(await page.evaluate(() => location.href)).not.toContain(d.token);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  };
+  await page.goto(d.enlace);
+  await expect(page.getByText("te invita a «Casa»")).toBeVisible();
+  await limpio();
+  await page.getByRole("button", { name: "Aceptar" }).click();
+  await expect(page).toHaveURL(`${BASE}/plan`);
+  await limpio();
+  await Promise.all(pendientes);
+  expect(vistas.some((u) => u.includes("/api/v1/invitations/accept"))).toBe(true);
+  expect(vistas.filter((u) => u.includes(d.token))).toEqual([]);
+  await contexto.close();
+  await d.contexto.close();
+});
 
-  test("21, 25, 28 y 29 · «Ya tengo cuenta» vuelve a la invitación; enlace inventado; otro enlace en la pestaña", async ({
-    browser,
-  }) => {
-    const contexto = await browser.newContext({ baseURL: BASE });
-    const page = await contexto.newPage();
-    await page.goto(`${BASE}/invitacion#t=inventado`);
-    await page.getByRole("link", { name: "Ya tengo cuenta" }).click();
-    await page.getByLabel("Correo").fill(C.correo);
-    await page.getByLabel("Contraseña", { exact: true }).fill(clave);
-    await page.getByRole("button", { name: "Entrar" }).click();
-    await expect(page).toHaveURL(`${BASE}/invitacion`);
-    await expect(
-      page.getByText("Este enlace ya no sirve. Pide uno nuevo a quien te invitó."),
-    ).toBeVisible();
-    // c28: otro enlace en la misma pestaña (solo cambia el fragmento) usa el token nuevo y también se borra.
-    await page.evaluate((e) => {
-      location.hash = new URL(e).hash;
-    }, enlace);
-    await expect(page.getByText("te invita a «Casa»")).toBeVisible();
-    await expect(page.getByText("Los dos verán y podrán cambiar todo")).toBeVisible();
-    await expect(page.getByText(`Entraste como ${C.correo}`)).toBeVisible();
-    expect(await page.evaluate(() => location.hash)).toBe("");
-    C.estado = await contexto.storageState();
-    await contexto.close();
-  });
+test("21, 25 y 28 · «Ya tengo cuenta» vuelve a la invitación; enlace inventado; otro enlace en la pestaña", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const d = await duenaConEnlace(browser, "esp-vuelta");
+  const c = await nueva(browser, "esp-vuelta-b", "Carla Vuelta");
+  const contexto = await browser.newContext({ baseURL: BASE });
+  const page = await contexto.newPage();
+  await page.goto(`${BASE}/invitacion#t=inventado`);
+  await page.getByRole("link", { name: "Ya tengo cuenta" }).click();
+  await page.getByLabel("Correo").fill(c.correo);
+  await page.getByLabel("Contraseña", { exact: true }).fill(clave);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(`${BASE}/invitacion`);
+  await expect(
+    page.getByText("Este enlace ya no sirve. Pide uno nuevo a quien te invitó."),
+  ).toBeVisible();
+  await page.evaluate((e) => {
+    location.hash = new URL(e).hash;
+  }, d.enlace);
+  await expect(page.getByText("te invita a «Casa»")).toBeVisible();
+  await expect(page.getByText("Los dos verán y podrán cambiar todo")).toBeVisible();
+  await expect(page.getByText(`Entraste como ${c.correo}`)).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toBe("");
+  await contexto.close();
+  await d.contexto.close();
+});
 
-  test("24, 22, 29 y 30 · B (correo fuera de la lista) entra por el token y termina en el mismo espacio", async ({
-    browser,
-  }) => {
-    const contexto = await browser.newContext({ baseURL: BASE });
-    const page = await contexto.newPage();
-    await page.goto(enlace);
-    const cuerpo = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/api/v1/auth/register"),
-    );
-    await page.getByRole("link", { name: "Crear cuenta" }).click();
-    await expect(page).toHaveURL(`${BASE}/registro`);
-    await expect(page.getByText(/solo pueden registrarse correos autorizados/)).toHaveCount(0);
-    await page.getByLabel("Correo").fill(B.correo);
-    await page.getByRole("button", { name: "Enviar enlace" }).click();
-    const datos = JSON.parse((await cuerpo).postData() ?? "{}") as Record<string, unknown>;
-    expect(datos.email).toBe(B.correo);
-    expect(typeof datos.invitationToken).toBe("string");
-    await expect(page.getByText(/vuelve a abrir el enlace de invitación/)).toBeVisible();
-    await expect(page.getByText(/pide uno nuevo/)).toBeVisible();
-    await terminarCuenta(page, B);
-    await page.goto(enlace);
-    await expect(page.getByText("te invita a «Casa»")).toBeVisible();
-    await page.getByRole("button", { name: "Aceptar" }).click();
-    await expect(page).toHaveURL(`${BASE}/plan`);
-    await expect(page.getByText("Casa").first()).toBeVisible();
-    B.estado = await contexto.storageState();
-    await contexto.close();
-  });
+test("24, 22, 29 y 30 · recorrido completo: A crea y comparte; B (correo fuera de la lista) termina en el mismo espacio", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const a = await nueva(browser, "esp-rec-a", "Ana Recorrido");
+  const b = cuenta("esp-rec-b", "Beto Recorrido");
+  creadas.push(b);
+  // A: crea el espacio y el enlace solo con la interfaz.
+  const sa = await conSesion(browser, a);
+  await abrir(sa.page, "/empezar");
+  await sa.page.getByLabel("Nombre del espacio").fill("Casa");
+  await sa.page.getByRole("button", { name: "Crear espacio" }).click();
+  await expect(sa.page).toHaveURL(`${BASE}/plan`);
+  await abrir(sa.page, "/ajustes/espacio");
+  await sa.page.getByRole("button", { name: "Crear enlace" }).click();
+  const enlace = await sa.page.getByLabel("Enlace de invitación").inputValue();
+  expect(enlace).toMatch(new RegExp(`^${BASE}/invitacion#t=.+`));
+  // B: abre el enlace sin cuenta, crea la cuenta, confirma por el correo y vuelve a abrirlo.
+  const contexto = await browser.newContext({ baseURL: BASE });
+  const page = await contexto.newPage();
+  await page.goto(enlace);
+  const cuerpo = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/api/v1/auth/register"),
+  );
+  await page.getByRole("link", { name: "Crear cuenta" }).click();
+  await expect(page).toHaveURL(`${BASE}/registro`);
+  await expect(page.getByText(/solo pueden registrarse correos autorizados/)).toHaveCount(0);
+  await page.getByLabel("Correo").fill(b.correo);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  const datos = JSON.parse((await cuerpo).postData() ?? "{}") as Record<string, unknown>;
+  expect(datos.email).toBe(b.correo);
+  expect(datos.invitationToken).toBe(new URL(enlace).hash.slice(3));
+  await expect(page.getByText(/vuelve a abrir el enlace de invitación/)).toBeVisible();
+  await expect(page.getByText(/pide uno nuevo/)).toBeVisible();
+  await terminarCuenta(page, b);
+  await page.goto(enlace);
+  await expect(page.getByText("te invita a «Casa»")).toBeVisible();
+  await page.getByRole("button", { name: "Aceptar" }).click();
+  await expect(page).toHaveURL(`${BASE}/plan`);
+  await expect(page.locator("header").getByText("Casa")).toBeVisible();
+  // Las dos ven el mismo espacio con 2 miembros.
+  await abrir(page, "/ajustes/espacio");
+  await expect(page.getByText("Espacio completo (2 de 2)")).toBeVisible();
+  await abrir(sa.page, "/ajustes/espacio");
+  await expect(sa.page.getByText("Espacio completo (2 de 2)")).toBeVisible();
+  await expect(sa.page.getByText(b.nombre)).toBeVisible();
+  await contexto.close();
+  await sa.contexto.close();
+});
 
-  test("23, 11 y 12 · con espacio: «Ya estás en…» sin E-16; el colaborador no ve la invitación; espacio completo", async ({
-    browser,
-  }) => {
-    const b = await conSesion(browser, B);
-    const llamadas: string[] = [];
-    b.page.on("request", (r) => llamadas.push(new URL(r.url()).pathname));
-    await b.page.goto(enlace);
-    await expect(b.page.getByText("Ya estás en «Casa».")).toBeVisible();
-    await expect(b.page.getByRole("link", { name: "Ir al Plan" })).toBeVisible();
-    expect(llamadas.filter((p) => p.startsWith("/api/v1/invitations"))).toEqual([]);
-    llamadas.length = 0;
-    await abrir(b.page, "/ajustes/espacio");
-    await expect(b.page.getByText("Espacio completo (2 de 2)")).toBeVisible();
-    await expect(b.page.getByText(B.nombre)).toBeVisible();
-    await expect(b.page.getByRole("button", { name: "Crear enlace" })).toHaveCount(0);
-    expect(llamadas.filter((p) => p.endsWith("/invitation"))).toEqual([]);
-    await b.contexto.close();
-
-    const a = await conSesion(browser, A);
-    await abrir(a.page, "/ajustes/espacio");
-    await expect(a.page.getByText("Espacio completo (2 de 2)")).toBeVisible();
-    await expect(a.page.getByRole("button", { name: "Crear enlace" })).toHaveCount(0);
-    await a.contexto.close();
+test("23, 11 y 12 · con espacio: «Ya estás en…» sin E-16; el colaborador no ve la invitación; espacio completo", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const d = await duenaConEnlace(browser, "esp-lleno");
+  const k = await nueva(browser, "esp-lleno-k", "Kike Colaborador");
+  const sk = await conSesion(browser, k);
+  await sk.page.goto("/plan");
+  const aceptar = await sk.page.request.post("/api/v1/invitations/accept", {
+    headers: { Origin: BASE },
+    data: { token: d.token },
   });
+  expect(aceptar.status()).toBe(200);
+  const llamadas: string[] = [];
+  sk.page.on("request", (r) => llamadas.push(new URL(r.url()).pathname));
+  await sk.page.goto(d.enlace);
+  await expect(sk.page.getByText("Ya estás en «Casa».")).toBeVisible();
+  await expect(sk.page.getByRole("link", { name: "Ir al Plan" })).toBeVisible();
+  expect(llamadas.filter((p) => p.startsWith("/api/v1/invitations"))).toEqual([]);
+  llamadas.length = 0;
+  await abrir(sk.page, "/ajustes/espacio");
+  await expect(sk.page.getByText("Espacio completo (2 de 2)")).toBeVisible();
+  await expect(sk.page.getByText(k.nombre)).toBeVisible();
+  await expect(sk.page.getByRole("button", { name: "Crear enlace" })).toHaveCount(0);
+  expect(llamadas.filter((p) => p.endsWith("/invitation"))).toEqual([]);
+  await sk.contexto.close();
+  await abrir(d.page, "/ajustes/espacio");
+  await expect(d.page.getByText("Espacio completo (2 de 2)")).toBeVisible();
+  await expect(d.page.getByRole("button", { name: "Crear enlace" })).toHaveCount(0);
+  await d.contexto.close();
 });
 
 test("29 · sin invitación el cuerpo de E-02 lleva solo el correo", async ({ page }) => {
@@ -319,7 +418,7 @@ test("29 · sin invitación el cuerpo de E-02 lleva solo el correo", async ({ pa
 
 test.describe("fallos raros con la API simulada", () => {
   async function sinEspacio(browser: Browser) {
-    const s = await conSesion(browser, C);
+    const s = await conSesion(browser, SIN);
     return s;
   }
 
@@ -422,7 +521,7 @@ test.describe("fallos raros con la API simulada", () => {
   test("17, 16 y 12 · enlace sin respuesta; anular un 404; se llenó mientras tanto", async ({
     browser,
   }) => {
-    const { contexto, page } = await conSesion(browser, D);
+    const { contexto, page } = await conSesion(browser, DUENO);
     await abrir(page, "/ajustes/espacio");
     await page.route("**/api/v1/spaces/*/invitations", (r) => r.fulfill({ status: 504, body: "" }));
     await page.getByRole("button", { name: "Crear enlace" }).click();
