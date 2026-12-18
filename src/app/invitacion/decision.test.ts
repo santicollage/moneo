@@ -112,6 +112,11 @@ describe("filas 7 a 9: E-17", () => {
       decidirInvitacion(con({ ...sin, aceptar: fallo("not_found", 404), recarga: "sin_espacio" })),
     ).toEqual({ vista: "no_sirve" });
   });
+  it("c26 fila 8: 404 y la recarga de E-10 falló → texto dudoso, nunca «ya no sirve»", () => {
+    expect(
+      decidirInvitacion(con({ ...sin, aceptar: fallo("not_found", 404), recarga: "fallo" })),
+    ).toEqual({ vista: "texto", mensaje: "No sabemos si se guardó. Revisa antes de repetir." });
+  });
   it("c26 fila 8: sin_respuesta y sin espacio → su texto dudoso, no «ya no sirve»", () => {
     expect(
       decidirInvitacion(

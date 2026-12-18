@@ -428,6 +428,26 @@ test.describe("fallos raros con la API simulada", () => {
     await page.getByRole("button", { name: "Crear enlace" }).click();
     await expect(page.getByText(/No sabemos si se creó\. Si ya habías enviado otro/)).toBeVisible();
     await page.unroute("**/api/v1/spaces/*/invitations");
+    // c16: anular algo que ya no existía (404) recarga el estado sin mostrar error.
+    await page.route("**/api/v1/spaces/*/invitations/*/revoke", (r) =>
+      r.fulfill(problema(404, "not_found")),
+    );
+    await page.route("**/api/v1/spaces/*/invitation", (r) =>
+      r.fulfill(
+        json(200, {
+          invitation: {
+            id: SPACE_ID,
+            createdAt: "2026-12-17T10:00:00Z",
+            expiresAt: "2026-12-21T02:30:00Z",
+          },
+        }),
+      ),
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "Anular" }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.unroute("**/api/v1/spaces/*/invitation");
+    await page.reload();
     // c12: space_full → se recargan los miembros y desaparece el botón.
     await page.route("**/api/v1/spaces/*/invitations", (r) =>
       r.fulfill(problema(409, "space_full")),

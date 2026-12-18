@@ -67,6 +67,16 @@ describe("c14 fecha y hora de Bogotá (F6-02a)", () => {
     const texto = mostrarFechaHora("2026-12-21T02:30:00Z");
     expect([...texto].filter((c) => c.charCodeAt(0) > 126)).toEqual([]);
   });
+  it("c14 da lo mismo con el proceso en UTC", () => {
+    const antes = process.env.TZ;
+    process.env.TZ = "UTC";
+    try {
+      expect(mostrarFechaHora("2026-12-21T02:30:00Z")).toBe("20/12/2026 a las 9:30 p. m.");
+      expect(mostrarFechaHora("2027-01-01T03:00:00Z")).toBe("31/12/2026 a las 10:00 p. m.");
+    } finally {
+      process.env.TZ = antes;
+    }
+  });
   it("c14 un texto que no es fecha lanza", () => {
     expect(() => mostrarFechaHora("ayer")).toThrow();
   });

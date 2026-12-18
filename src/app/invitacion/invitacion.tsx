@@ -28,6 +28,7 @@ export function Invitacion() {
   const [recarga, setRecarga] = useState<ResultadoRecarga | undefined>();
   const [enviando, setEnviando] = useState(false);
   const trabajando = useRef(false);
+  const aceptando = useRef(false);
   const hayToken = token !== null;
 
   // El fragmento se lee al abrir y cada vez que cambia (otro enlace en la misma pestaña, caso 28); siempre se borra.
@@ -94,11 +95,15 @@ export function Invitacion() {
   }, [decision.vista, me, limpiar, router]);
 
   async function aceptarInvitacion() {
-    if (enviando || token === null) return;
+    if (aceptando.current || token === null) return;
+    aceptando.current = true;
     setEnviando(true);
     const r = await intentar("E-17", { body: { token } });
     setAceptar(r.ok ? { ok: true } : { ok: false, problema: r.problema as Problema });
-    if (!r.ok) setEnviando(false);
+    if (!r.ok) {
+      aceptando.current = false;
+      setEnviando(false);
+    }
   }
 
   if (!leido && !hayToken) return <Marco>Cargando…</Marco>;

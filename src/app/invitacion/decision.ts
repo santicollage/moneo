@@ -71,7 +71,10 @@ export function decidirInvitacion(e: EntradaInvitacion): DecisionInvitacion {
           ? { vista: "ir_plan" }
           : { vista: "ya_en_espacio", espacio };
       }
-      if (p.code === "not_found") return { vista: "no_sirve" };
+      if (p.code === "not_found" && e.recarga === "sin_espacio") return { vista: "no_sirve" };
+      // La recarga falló: no se sabe si la persona entró. Texto dudoso, nunca «ya no sirve».
+      if (e.recarga === "fallo")
+        return { vista: "texto", mensaje: textoDeProblema({ code: "sin_respuesta", status: 0 }) };
     }
     return { vista: "texto", mensaje: textoDeProblema(p) };
   }
