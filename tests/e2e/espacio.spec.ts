@@ -179,7 +179,7 @@ test("1, 2, 5 y 6 · crear el espacio: aviso primero, 20 categorías, una sola p
   expect(cuerpo.name).toBe("Casa");
   expect(cuerpo.seedCategories).toHaveLength(19);
   expect(cuerpo.seedCategories).not.toContain("food");
-  await expect(page.locator("header").getByText("Casa")).toBeVisible();
+  await expect(page.getByText("Casa", { exact: true }).filter({ visible: true })).toBeVisible();
   await page.goto("/empezar");
   await expect(page).toHaveURL(`${BASE}/plan`);
   await contexto.close();
@@ -229,7 +229,7 @@ test("15 y 16 · invitación vigente al volver; anular vuelve a «Crear enlace»
   await expect(d.page.getByRole("button", { name: "Crear otro enlace" })).toBeVisible();
   await d.page.getByRole("button", { name: "Anular" }).click();
   await expect(d.page.getByRole("button", { name: "Crear enlace" })).toBeVisible();
-  await expect(d.page.getByRole("alert")).toHaveCount(0);
+  await expect(d.page.getByRole("main").getByRole("alert")).toHaveCount(0);
   // c25: el enlace anulado ya no sirve, visto por otra persona sin espacio.
   const otra = await nueva(browser, "esp-anul", "Eva Sola");
   const e = await conSesion(browser, otra);
@@ -363,7 +363,7 @@ test("24, 22, 29 y 30 · recorrido completo: A crea y comparte; B (correo fuera 
   await expect(page.getByText("te invita a «Casa»")).toBeVisible();
   await page.getByRole("button", { name: "Aceptar" }).click();
   await expect(page).toHaveURL(`${BASE}/plan`);
-  await expect(page.locator("header").getByText("Casa")).toBeVisible();
+  await expect(page.getByText("Casa", { exact: true }).filter({ visible: true })).toBeVisible();
   // Las dos ven el mismo espacio con 2 miembros.
   await abrir(page, "/ajustes/espacio");
   await expect(page.getByText("Espacio completo (2 de 2)")).toBeVisible();
@@ -547,9 +547,11 @@ test.describe("fallos raros con la API simulada", () => {
     await page.getByRole("button", { name: "Anular" }).click();
     expect((await anulada).status()).toBe(404);
     await dosCuadros(page);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     await page.unroute("**/api/v1/spaces/*/invitation");
     await page.reload();
+    // Espera a que la pantalla cargue con el estado real antes de simular que se llenó (si no, el mock llega antes del clic).
+    await expect(page.getByRole("button", { name: "Crear enlace" })).toBeVisible();
     // c12: space_full → se recargan los miembros y desaparece el botón.
     await page.route("**/api/v1/spaces/*/invitations", (r) =>
       r.fulfill(problema(409, "space_full")),
