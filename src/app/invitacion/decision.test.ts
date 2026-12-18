@@ -91,15 +91,20 @@ describe("filas 7 a 9: E-17", () => {
   ])("c26 fila 8: %j → PRIMERO recargar E-10", (aceptar) => {
     expect(decidirInvitacion(con({ ...sin, aceptar }))).toEqual({ vista: "recargar_me" });
   });
-  it.each([fallo("sin_respuesta", 0), fallo("not_found", 404), fallo("already_member", 409)])(
-    "c26 fila 8: %j y E-10 ya con espacio → «Ya estás en…»",
+  it.each([fallo("sin_respuesta", 0), fallo("busy", 503)])(
+    "c26 fila 8: %j y E-10 ya con espacio → fila 7 (entra al Plan: sí se aceptó)",
     (aceptar) => {
       expect(
         decidirInvitacion(con({ me: ME_CON, vista: VISTA, aceptar, recarga: "con_espacio" })),
-      ).toEqual({
-        vista: "ya_en_espacio",
-        espacio: "Casa",
-      });
+      ).toEqual({ vista: "ir_plan" });
+    },
+  );
+  it.each([fallo("not_found", 404), fallo("already_member", 409), fallo("already_in_space", 409)])(
+    "c26 fila 8: %j y E-10 ya con espacio → fila 3 «Ya estás en…»",
+    (aceptar) => {
+      expect(
+        decidirInvitacion(con({ me: ME_CON, vista: VISTA, aceptar, recarga: "con_espacio" })),
+      ).toEqual({ vista: "ya_en_espacio", espacio: "Casa" });
     },
   );
   it("c26 fila 8: 404 y sin espacio tras recargar → «ya no sirve»", () => {

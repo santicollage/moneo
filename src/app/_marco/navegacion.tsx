@@ -4,6 +4,7 @@ import { ChartColumn, Landmark, LayoutGrid, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "../_ui/utils";
+import { rutaActiva } from "./activa";
 
 /** La misma lista para las dos navegaciones (píldora en móvil, barra lateral en escritorio). */
 const PESTANAS = [
@@ -57,7 +58,7 @@ export function Pildora() {
       className="grain sobre-nav fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-[544px] gap-1 rounded-full bg-nav p-1.5 lg:hidden"
     >
       {PESTANAS.map((p) => (
-        <Enlace key={p.href} {...p} activo={ruta === p.href} />
+        <Enlace key={p.href} {...p} activo={rutaActiva(ruta, p.href)} />
       ))}
     </nav>
   );
@@ -75,10 +76,10 @@ export function BarraLateral({ espacio }: { espacio: string }) {
         {espacio}
       </p>
       {PESTANAS.map((p) => (
-        <Enlace key={p.href} {...p} activo={ruta === p.href} lateral />
+        <Enlace key={p.href} {...p} activo={rutaActiva(ruta, p.href)} lateral />
       ))}
       <div className="mt-auto">
-        <Enlace {...AJUSTES} activo={ruta === AJUSTES.href} lateral />
+        <Enlace {...AJUSTES} activo={rutaActiva(ruta, AJUSTES.href)} lateral />
       </div>
     </nav>
   );
@@ -91,7 +92,7 @@ export function EnlaceAjustes() {
     <Link
       href={AJUSTES.href}
       aria-label={AJUSTES.nombre}
-      aria-current={ruta === AJUSTES.href ? "page" : undefined}
+      aria-current={rutaActiva(ruta, AJUSTES.href) ? "page" : undefined}
       className="grid size-11 shrink-0 place-items-center rounded-full text-foreground hover:bg-muted lg:hidden"
     >
       <Settings aria-hidden="true" className="size-6" />

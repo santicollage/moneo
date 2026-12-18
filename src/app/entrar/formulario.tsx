@@ -7,10 +7,13 @@ import { useState } from "react";
 import { intentar, textoDeProblema } from "../_cliente/api";
 import { vaciarAlEntrar } from "../_cliente/consultas";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
+import { useTokenPendiente } from "../_invitacion/token";
 
 export function FormularioEntrar() {
   const router = useRouter();
   const cliente = useQueryClient();
+  const { token } = useTokenPendiente();
+  const hayPendiente = token !== null;
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -28,7 +31,8 @@ export function FormularioEntrar() {
     if (r.ok) {
       vaciarAlEntrar(cliente);
       // Todos entran por /plan: quien no tiene espacio pasa de ahí a /empezar por la guardia (y quien lo tiene no ve «Empezar»).
-      router.replace("/plan");
+      // Con una invitación pendiente se vuelve a ella (caso 21); si no, por /plan (la guardia decide /empezar).
+      router.replace(hayPendiente ? "/invitacion" : "/plan");
       return;
     }
     setCargando(false);
