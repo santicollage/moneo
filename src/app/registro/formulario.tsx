@@ -19,7 +19,7 @@ export function FormularioRegistro() {
     setError(null);
     setCargando(true);
     const r = await intentar("E-02", {
-      body: token === null ? { email: correo } : { email: correo, invitationToken: token },
+      body: { email: correo },
     });
     setCargando(false);
     if (r.ok) return setEnviado(true);

@@ -35,8 +35,6 @@ export function Invitacion() {
   useEffect(() => {
     function leer() {
       const t = leerTokenDelFragmento(window.location.hash);
-      if (window.location.hash !== "")
-        window.history.replaceState(null, "", window.location.pathname);
       if (t !== null) {
         guardar(t);
         setAceptar(undefined);
