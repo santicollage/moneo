@@ -170,7 +170,7 @@ body {
   .cielo {
     position: absolute;
     inset: 0 0 auto;
-    height: 640px;
+    height: 100%;
     z-index: -1;
     isolation: isolate;
     pointer-events: none;
