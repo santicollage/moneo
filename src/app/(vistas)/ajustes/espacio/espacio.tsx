@@ -59,6 +59,8 @@ export function Espacio() {
     setOcupado(true);
     setAviso(null);
     setCopiado(null);
+    // El enlace anterior dejará de servir: no se sigue mostrando como si valiera.
+    setEnlace(null);
     const r = await intentar("E-14", { params: { spaceId }, body: {} });
     if (r.ok) {
       setEnlace({

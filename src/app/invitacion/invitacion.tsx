@@ -87,9 +87,16 @@ export function Invitacion() {
       });
     } else if (decision.vista === "ir_plan") {
       trabajando.current = true;
-      void me.recargar().then(() => {
-        limpiar();
-        router.replace("/plan");
+      void me.recargar().then((r) => {
+        if (r === "con_espacio") {
+          limpiar();
+          router.replace("/plan");
+          return;
+        }
+        // La recarga falló o no trae espacio: nunca se navega a ciegas (la guardia llevaría a /empezar).
+        trabajando.current = false;
+        setAceptar({ ok: false, problema: { code: "sin_respuesta", status: 0 } });
+        setRecarga(r);
       });
     }
   }, [decision.vista, me, limpiar, router]);
