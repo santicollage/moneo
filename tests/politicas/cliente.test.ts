@@ -232,3 +232,15 @@ describe("c32 el token pendiente vive en el estado de React, no en el módulo", 
     expect(layout).toMatch(/TokenPendiente/);
   });
 });
+
+describe("c21 salir borra el token pendiente", () => {
+  it("c21 salir.tsx llama limpiar() antes de navegar, y entrar vuelve a /invitacion con un pendiente", () => {
+    const salir = sinComentarios(readFileSync("src/app/_sesion/salir.tsx", "utf8"));
+    expect(salir).toMatch(/limpiar\(\)/);
+    expect(salir.indexOf("limpiar()")).toBeLessThan(salir.indexOf("router.replace("));
+    const entrar = sinComentarios(readFileSync("src/app/entrar/formulario.tsx", "utf8"));
+    expect(entrar).toMatch(
+      /router\.replace\(\s*hayPendiente\s*\?\s*"\/invitacion"\s*:\s*"\/plan"\s*\)/,
+    );
+  });
+});
