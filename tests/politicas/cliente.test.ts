@@ -167,3 +167,68 @@ describe("c41 la menta es relleno, nunca texto, borde ni trazo (regla 1)", () =>
     expect(sueltos.map((m) => m.f)).toEqual([]);
   });
 });
+
+// ───────── F6-02a ─────────
+describe("c31 solo /invitacion lee el fragmento `t` y el token no va en ninguna URL", () => {
+  const LEE_HASH = /\blocation\s*\.\s*hash\b|\bhash\s*\.\s*slice\b/;
+  const LEE_T = /\.get\(\s*["']t["']\s*\)/;
+  const LEEN_HASH = ["src/app/confirmar/", "src/app/restablecer/", "src/app/invitacion/"];
+  const LEEN_T = ["src/app/invitacion/", "src/app/_invitacion/fragmento.ts"];
+  const empieza = (f: string, lista: string[]) => lista.some((p) => f.startsWith(p));
+
+  it("c31 la prueba leyó archivos y la regla distingue lo prohibido", () => {
+    expect(leidos().length).toBeGreaterThan(15);
+    expect(LEE_HASH.test("const a = window.location.hash.slice(1)")).toBe(true);
+    expect(LEE_HASH.test("const a = ubicacion")).toBe(false);
+    expect(LEE_T.test('params.get("t")')).toBe(true);
+    expect(LEE_T.test('params.get("type")')).toBe(false);
+    const confirmar = leidos().find((l) => l.f === "src/app/confirmar/confirmar.tsx");
+    expect(confirmar?.codigo).toMatch(LEE_HASH);
+  });
+
+  it("c31 solo confirmar, restablecer e invitacion leen location.hash", () => {
+    const malos = leidos().filter(
+      ({ f, codigo }) => LEE_HASH.test(codigo) && !empieza(f, LEEN_HASH),
+    );
+    expect(malos.map((m) => m.f)).toEqual([]);
+  });
+
+  it("c31 el parámetro `t` lo lee solo invitacion", () => {
+    const quienes = leidos().filter(({ codigo }) => LEE_T.test(codigo));
+    expect(quienes.length).toBeGreaterThan(0);
+    expect(quienes.filter(({ f }) => !empieza(f, LEEN_T)).map((m) => m.f)).toEqual([]);
+  });
+
+  it("c31 ningún href, push ni replace lleva el token", () => {
+    const LLEVA = /(\bhref\s*=|\.push\s*\(|\.replace\s*\()[^\n]*\b(token|invitationToken)\b/i;
+    expect(LLEVA.test("router.push(`/x?t=${token}`)")).toBe(true);
+    expect(LLEVA.test('router.replace("/plan")')).toBe(false);
+    const navegan = leidos().filter(({ codigo }) => /router\.replace\s*\(/.test(codigo));
+    expect(navegan.length).toBeGreaterThan(3);
+    const malos = leidos().filter(({ codigo }) => LLEVA.test(codigo));
+    expect(malos.map((m) => m.f)).toEqual([]);
+  });
+});
+
+describe("c32 el token pendiente vive en el estado de React, no en el módulo", () => {
+  const ARCHIVO = "src/app/_invitacion/token.tsx";
+  const MUTABLE =
+    /^(?:export\s+)?(?:let|var)\b|^(?:export\s+)?const\s+\w+\s*(?::[^=\n]+)?=\s*(?:\[|\{|new\s|Object\.|Array\.|createContext\([^)]*\{)/m;
+  it("la regla distingue lo prohibido y el archivo existe con su useState", () => {
+    expect(MUTABLE.test("let pendiente = null;")).toBe(true);
+    expect(MUTABLE.test("const memoria = {};")).toBe(true);
+    expect(MUTABLE.test("const cola = new Map();")).toBe(true);
+    expect(MUTABLE.test("const MAXIMO = 128;")).toBe(false);
+    const modulo = leidos().find((l) => l.f === ARCHIVO);
+    expect(modulo?.codigo).toMatch(/\buseState\b/);
+  });
+  it("c32 sin let, var ni objetos mutables a nivel de módulo", () => {
+    const modulo = leidos().find((l) => l.f === ARCHIVO);
+    expect(modulo).toBeDefined();
+    expect(MUTABLE.test(modulo?.codigo ?? "")).toBe(false);
+  });
+  it("c32 el layout monta el provider junto a Proveedor", () => {
+    const layout = readFileSync("src/app/layout.tsx", "utf8");
+    expect(layout).toMatch(/TokenPendiente/);
+  });
+});

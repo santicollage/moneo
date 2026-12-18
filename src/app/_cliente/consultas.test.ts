@@ -390,6 +390,22 @@ describe("c31 sesión perdida", () => {
     expect(irA).toHaveBeenCalledWith("/entrar");
   });
 
+  it("c20 [F6-02a] una lectura con meta irAEntrarSi401: false no vacía ni va a /entrar; las demás sí", async () => {
+    cliente.setQueryData(["otra"], { dato: 1 });
+    responde(() => problema(401, "unauthenticated"));
+    const obs = new QueryObserver(cliente, {
+      queryKey: ["me"],
+      queryFn: () => pedir("E-10", {}).then((r) => r.datos),
+      meta: { irAEntrarSi401: false },
+    });
+    const baja = obs.subscribe(() => {});
+    await avanzar(60_000);
+    baja();
+    expect(obs.getCurrentResult().error).toBeTruthy();
+    expect(cliente.getQueryData(["otra"])).toEqual({ dato: 1 });
+    expect(irA).not.toHaveBeenCalled();
+  });
+
   it("c31 401 invalid_credentials no vacía ni redirige", async () => {
     cliente.setQueryData(["otra"], { dato: 1 });
     responde(() => problema(401, "invalid_credentials"));

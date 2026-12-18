@@ -51,3 +51,9 @@ const DESFASE_BOGOTA_MS = 5 * 60 * 60 * 1000;
 export function periodoActual(): string {
   return new Date(Date.now() - DESFASE_BOGOTA_MS).toISOString().slice(0, 7);
 }
+
+/** `2026-12-21T02:30:00Z` → `20/12/2026 a las 9:30 p. m.` (hora de Bogotá, 12 h). Sin `Intl`: sus espacios cambian entre motores. */
+export function mostrarFechaHora(isoUtc: string): string {
+  void isoUtc;
+  return "";
+}

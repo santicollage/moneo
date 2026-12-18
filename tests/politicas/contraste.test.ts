@@ -86,6 +86,7 @@ const PARES_COMPONENTE: [string, string][] = [
   ["ring", "sky-1"],
   ["nav-ring", "nav"],
   ["ring", "field"],
+  ["primary", "field"],
   ["primary", "bar-track"],
   ["warning", "bar-track"],
   ["destructive", "bar-track"],

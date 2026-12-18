@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mostrarFecha,
+  mostrarFechaHora,
   mostrarPeriodo,
   periodoActual,
   periodoAnterior,
@@ -48,5 +49,25 @@ describe("c15 periodo actual", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-01T05:00:00Z"));
     expect(periodoActual()).toBe("2026-11");
+  });
+});
+
+describe("c14 fecha y hora de Bogotá (F6-02a)", () => {
+  it.each([
+    ["2026-12-21T02:30:00Z", "20/12/2026 a las 9:30 p. m."],
+    ["2026-12-21T05:15:00Z", "21/12/2026 a las 12:15 a. m."],
+    ["2026-12-20T17:00:00Z", "20/12/2026 a las 12:00 p. m."],
+    ["2027-01-01T03:00:00Z", "31/12/2026 a las 10:00 p. m."],
+    ["2026-12-21T17:05:00Z", "21/12/2026 a las 12:05 p. m."],
+    ["2026-12-21T06:00:00Z", "21/12/2026 a las 1:00 a. m."],
+  ])("c14 %s → %s", (iso, esperado) => {
+    expect(mostrarFechaHora(iso)).toBe(esperado);
+  });
+  it("c14 no usa la zona del proceso (Bogotá aquí) ni Intl: los espacios son normales", () => {
+    const texto = mostrarFechaHora("2026-12-21T02:30:00Z");
+    expect([...texto].filter((c) => c.charCodeAt(0) > 126)).toEqual([]);
+  });
+  it("c14 un texto que no es fecha lanza", () => {
+    expect(() => mostrarFechaHora("ayer")).toThrow();
   });
 });
