@@ -543,7 +543,10 @@ test.describe("fallos raros con la API simulada", () => {
       ),
     );
     await page.reload();
+    const anulada = page.waitForResponse((r) => r.url().includes("/revoke"));
     await page.getByRole("button", { name: "Anular" }).click();
+    expect((await anulada).status()).toBe(404);
+    await dosCuadros(page);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.unroute("**/api/v1/spaces/*/invitation");
     await page.reload();

@@ -76,6 +76,7 @@ export function Empezar() {
     const r = await recargar();
     setRecargando(false);
     if (r === "con_espacio") router.replace("/plan");
+    else setMensaje("Todavía no pudimos cargar tu espacio. Intenta de nuevo.");
   }
 
   function alternar(clave: string, marcada: boolean) {
@@ -107,6 +108,7 @@ export function Empezar() {
             {creado ? (
               <>
                 <Aviso tipo="info">Tu espacio se creó. Falta cargarlo.</Aviso>
+                {mensaje ? <Aviso tipo="error">{mensaje}</Aviso> : null}
                 <Button
                   className="mt-4 w-full"
                   disabled={recargando}
