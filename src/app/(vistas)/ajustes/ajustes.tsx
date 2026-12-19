@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { BloqueSalir } from "../../_sesion/salir";
 import { useMe } from "../../_sesion/use-me";
@@ -13,8 +14,12 @@ export function Ajustes() {
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
         <p className="text-sm text-muted-foreground">Tu correo</p>
         <p className="break-all text-base">{datos?.profile.email}</p>
-        <Link href="/ajustes/espacio" className="mt-4 flex min-h-11 items-center underline">
-          Espacio e invitación
+        <Link
+          href="/ajustes/espacio"
+          className="mt-4 flex min-h-12 items-center justify-between gap-3 rounded-[var(--radius-control)] border border-input bg-field px-4 text-base font-medium text-foreground outline-none hover:bg-muted focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <span>Espacio e invitación</span>
+          <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
         </Link>
         <BloqueSalir />
       </div>

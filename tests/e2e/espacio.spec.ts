@@ -196,12 +196,22 @@ test("10 y 13 · /ajustes enlaza al espacio; crear enlace muestra el enlace con 
   await prep.contexto.close();
   const { contexto, page } = await conSesion(browser, c, { width: 1280, height: 800 });
   await abrir(page, "/ajustes");
-  await page.getByRole("link", { name: "Espacio e invitación" }).click();
+  // F6-02b c3: «Espacio e invitación» es una fila tocable (borde y fondo de campo, chevron, ≥ 44 px), no texto suelto.
+  const fila = page.getByRole("link", { name: "Espacio e invitación" });
+  expect((await fila.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(await fila.evaluate((e) => getComputedStyle(e).borderTopWidth)).not.toBe("0px");
+  expect(await fila.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(
+    "rgba(0, 0, 0, 0)",
+  );
+  await expect(fila.locator("svg")).toHaveCount(1);
+  await fila.click();
   await expect(page).toHaveURL(`${BASE}/ajustes/espacio`);
   await expect(page.locator("section").getByText("Casa", { exact: true })).toBeVisible();
   await expect(page.getByText("1 de 2 miembros")).toBeVisible();
   await expect(page.getByText("Ana Ajustes")).toBeVisible();
-  await expect(page.getByText("Dueño", { exact: true })).toBeVisible();
+  // F6-02b c2: el rol `owner` es «Propietario» (glosario).
+  await expect(page.getByText("Propietario", { exact: true })).toBeVisible();
+  await expect(page.getByText("Dueño", { exact: true })).toHaveCount(0);
   await expect(
     page.locator('nav[aria-label="Principal"]:visible').getByRole("link", { name: "Ajustes" }),
   ).toHaveAttribute("aria-current", "page");

@@ -15,9 +15,9 @@ import { useMe } from "../../../_sesion/use-me";
 import { Button } from "../../../_ui/button";
 import { Input } from "../../../_ui/input";
 import { copiarEnlace, compartirEnlace } from "./compartir";
+import { AVISO_ENLACE_NO_GUARDADO, ETIQUETA_ROL, textoEnlaceActivo } from "./textos";
 
 const MIEMBROS_MAXIMOS = 2;
-const ROLES = { owner: "Dueño", collaborator: "Colaborador" } as const;
 const TEXTO_SIN_RESPUESTA =
   "No sabemos si se creó. Si ya habías enviado otro, puede haber dejado de servir. Crea uno nuevo.";
 
@@ -137,7 +137,7 @@ export function Espacio() {
             {espacio.data.members.map((m) => (
               <li key={m.profileId} className="flex justify-between gap-3 py-1 text-base">
                 <span className="break-words">{m.displayName}</span>
-                <span className="text-muted-foreground">{ROLES[m.role]}</span>
+                <span className="text-muted-foreground">{ETIQUETA_ROL[m.role]}</span>
               </li>
             ))}
           </ul>
@@ -183,9 +183,12 @@ export function Espacio() {
             </>
           ) : null}
           {!enlace && hayVigente && vigente.data?.invitation ? (
-            <p className="mt-3 text-base">
-              Hay un enlace activo hasta {mostrarFechaHora(vigente.data.invitation.expiresAt)}.
-            </p>
+            <>
+              <p className="mt-3 text-base">
+                {textoEnlaceActivo(vigente.data.invitation.expiresAt)}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">{AVISO_ENLACE_NO_GUARDADO}</p>
+            </>
           ) : null}
           {!enlace && !hayVigente ? (
             <Button className="mt-4 w-full" disabled={ocupado} onClick={() => void crearEnlace()}>
