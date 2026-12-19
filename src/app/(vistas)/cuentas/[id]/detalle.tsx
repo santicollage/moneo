@@ -8,6 +8,7 @@ import { Aviso } from "../../../_cliente/campos";
 import { mostrarMonto } from "../../../_cliente/dinero";
 import { mostrarFecha } from "../../../_cliente/fechas";
 import { Button, variantesBoton } from "../../../_ui/button";
+import { Correo } from "../../../_ui/correo";
 import { cn } from "../../../_ui/utils";
 import { problemaDe, useContextoEspacio, useCuenta } from "../_cuentas/consultas";
 import { ETIQUETA_TIPO, etiquetaTitular } from "../_cuentas/etiquetas";
@@ -85,11 +86,12 @@ export function Detalle() {
       ) : null}
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
         <p data-testid="subtitulo" className="text-sm text-muted-foreground">
-          {etiquetaTitular(c.holder)} · {ETIQUETA_TIPO[c.type]} · desde {mostrarFecha(c.openedOn)}
+          <Correo valor={etiquetaTitular(c.holder)} /> · {ETIQUETA_TIPO[c.type]} · desde{" "}
+          {mostrarFecha(c.openedOn)}
         </p>
         <p
           data-testid="saldo-cuenta"
-          className="mt-2 break-words font-display text-4xl text-foreground"
+          className="mt-2 whitespace-nowrap font-display text-2xl text-foreground sm:text-4xl"
         >
           {mostrarMonto(c.balance)}
         </p>

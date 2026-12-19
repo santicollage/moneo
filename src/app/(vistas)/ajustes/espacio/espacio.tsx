@@ -13,6 +13,7 @@ import { Aviso } from "../../../_cliente/campos";
 import { mostrarFechaHora } from "../../../_cliente/fechas";
 import { useMe } from "../../../_sesion/use-me";
 import { Button } from "../../../_ui/button";
+import { Correo } from "../../../_ui/correo";
 import { Input } from "../../../_ui/input";
 import { copiarEnlace, compartirEnlace } from "./compartir";
 import { AVISO_ENLACE_NO_GUARDADO, ETIQUETA_ROL, textoEnlaceActivo } from "./textos";
@@ -126,18 +127,22 @@ export function Espacio() {
       {!espacio.data && !espacio.isError ? <Aviso tipo="info">Cargando…</Aviso> : null}
       {espacio.data ? (
         <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
-          <p className="text-sm text-muted-foreground">Nombre del espacio</p>
-          <p className="break-words text-base font-semibold">{espacio.data.name}</p>
-          <p className="mt-4 text-sm text-muted-foreground">
+          <h2>{espacio.data.name}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
             {completo
               ? `Espacio completo (${espacio.data.members.length} de ${MIEMBROS_MAXIMOS})`
               : `${espacio.data.members.length} de ${MIEMBROS_MAXIMOS} miembros`}
           </p>
-          <ul className="mt-2">
+          <h3 className="mt-4">Miembros</h3>
+          <ul className="mt-1 divide-y divide-border">
             {espacio.data.members.map((m) => (
-              <li key={m.profileId} className="flex justify-between gap-3 py-1 text-base">
-                <span className="break-words">{m.displayName}</span>
-                <span className="text-muted-foreground">{ETIQUETA_ROL[m.role]}</span>
+              <li key={m.profileId} data-testid="miembro" className="py-2">
+                <p data-testid="miembro-nombre" className="min-w-0 break-words text-base">
+                  <Correo valor={m.displayName} />
+                </p>
+                <p data-testid="miembro-rol" className="text-sm text-muted-foreground">
+                  {ETIQUETA_ROL[m.role]}
+                </p>
               </li>
             ))}
           </ul>

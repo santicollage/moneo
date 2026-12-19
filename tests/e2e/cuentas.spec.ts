@@ -1146,7 +1146,7 @@ test("28 (R) · un 404 en la recarga gana a los datos viejos; un fallo transitor
 });
 
 // ───────── Transversal ─────────
-test("46 · sin scroll horizontal en 360, 390 y 1280 px en /cuentas, /cuentas/nueva y /cuentas/[id] con la hoja abierta", async ({
+test("46 · sin scroll horizontal en 390 y 1280 px en /cuentas, /cuentas/nueva y /cuentas/[id] con la hoja abierta", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -1157,7 +1157,8 @@ test("46 · sin scroll horizontal en 360, 390 y 1280 px en /cuentas, /cuentas/nu
     openingBalance: "999999999.99",
   });
   await prep.contexto.close();
-  for (const ancho of [360, 390, 1280]) {
+  // 360 px lo cubre el caso 50 de `textos-largos.spec.ts` (con datos largos).
+  for (const ancho of [390, 1280]) {
     const { contexto, page } = await comoAna(browser, { width: ancho, height: 800 });
     for (const ruta of ["/cuentas", "/cuentas/nueva", `/cuentas/${c.id}`]) {
       await abrir(page, ruta);

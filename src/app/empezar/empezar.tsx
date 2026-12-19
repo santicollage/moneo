@@ -9,6 +9,7 @@ import { decidirAcceso } from "../_sesion/acceso";
 import { BloqueSalir } from "../_sesion/salir";
 import { useMe } from "../_sesion/use-me";
 import { Button } from "../_ui/button";
+import { Correo } from "../_ui/correo";
 import { Checkbox } from "../_ui/checkbox";
 import { CLAVES_DE_LA_SEMILLA, clavesAEnviar, gruposDeLaSemilla, validarNombre } from "./datos";
 import { decidirCreacion, type DecisionCreacion, type RespuestaCrear } from "./decision";
@@ -158,8 +159,9 @@ export function Empezar() {
                 </form>
               </>
             )}
-            <p className="mt-6 text-sm" data-testid="identidad">
-              Hola, {datos.profile.displayName} ({datos.profile.email})
+            <p className="mt-6 break-words text-sm" data-testid="identidad">
+              Hola, <Correo valor={datos.profile.displayName} /> (
+              <Correo valor={datos.profile.email} />)
             </p>
             <BloqueSalir />
           </>

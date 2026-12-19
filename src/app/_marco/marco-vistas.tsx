@@ -12,7 +12,7 @@ export function MarcoVistas({ espacio, children }: { espacio: string; children: 
       <BarraLateral espacio={espacio} />
       <div className="mx-auto w-full max-w-[560px] px-4 pt-4 pb-28 lg:pt-10 lg:pb-10">
         <header className="mb-4 flex items-center gap-3 lg:hidden">
-          <p className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-base font-semibold text-foreground">
+          <p className="min-w-0 flex-1 break-words text-base font-semibold text-foreground">
             {espacio}
           </p>
           <EnlaceAjustes />
