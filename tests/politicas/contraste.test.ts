@@ -128,3 +128,21 @@ describe("c41 solo tema claro (DS-1)", () => {
     expect(CSS).toMatch(/color-scheme:\s*light\s*;/);
   });
 });
+
+describe("c54 / EN-38 escala de encabezados (en @layer base)", () => {
+  const base = /@layer base\s*\{([\s\S]*?)\n\}/.exec(CSS)?.[1] ?? "";
+  const regla = (sel: string) =>
+    new RegExp(String.raw`(?:^|
+)s*${sel}s*{([^}]*)}`).exec(base)?.[1] ?? "";
+  it("c54 h1: display de 30 px; h2: display de 20 px; h3: 16 px de peso medio; todos en foreground", () => {
+    expect(regla("h1")).toMatch(/font-size:\s*1\.875rem/);
+    expect(regla("h2")).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(regla("h2")).toMatch(/font-size:\s*1\.25rem/);
+    expect(regla("h3")).toMatch(/font-size:\s*1rem/);
+    expect(regla("h3")).toMatch(/font-weight:\s*500/);
+    for (const h of ["h1", "h2", "h3"]) expect(regla(h), h).toMatch(/color:\s*var\(--foreground\)/);
+  });
+  it("c54 los encabezados van en foreground sobre card: el par ya está en la prueba de contraste", () => {
+    expect(contraste("foreground", "card")).toBeGreaterThanOrEqual(TEXTO);
+  });
+});
