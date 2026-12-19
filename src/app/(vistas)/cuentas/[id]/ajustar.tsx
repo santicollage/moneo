@@ -39,8 +39,10 @@ type Props = {
 
 /** C4 · la hoja «Ajustar al banco» sobre el detalle (E-25). El contenido solo existe mientras está abierta. */
 export function HojaAjuste({ abierta, alCerrar, ...resto }: Props) {
+  // Con la petición en vuelo la hoja no se cierra: el resultado (o la duda) se tiene que ver aquí.
+  const [enVuelo, setEnVuelo] = useState(false);
   return (
-    <Drawer open={abierta} onOpenChange={(abre) => !abre && alCerrar()}>
+    <Drawer open={abierta} onOpenChange={(abre) => !abre && !enVuelo && alCerrar()}>
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>Ajustar al banco</DrawerTitle>
@@ -48,13 +50,19 @@ export function HojaAjuste({ abierta, alCerrar, ...resto }: Props) {
             Escribe el saldo que ves en tu banco. Moneo registra la diferencia como un ajuste.
           </DrawerDescription>
         </DrawerHeader>
-        <Cuerpo alCerrar={alCerrar} {...resto} />
+        <Cuerpo alCerrar={alCerrar} alOcupar={setEnVuelo} {...resto} />
       </DrawerContent>
     </Drawer>
   );
 }
 
-function Cuerpo({ cuenta, spaceId, alCerrar, alAjustar }: Omit<Props, "abierta">) {
+function Cuerpo({
+  cuenta,
+  spaceId,
+  alCerrar,
+  alAjustar,
+  alOcupar,
+}: Omit<Props, "abierta"> & { alOcupar: (enVuelo: boolean) => void }) {
   const escribir = useEscribir();
   const recargar = useRecargas(spaceId);
   const [texto, setTexto] = useState("");
@@ -73,6 +81,7 @@ function Cuerpo({ cuenta, spaceId, alCerrar, alAjustar }: Omit<Props, "abierta">
     if (enCurso.current || !objetivo.ok) return;
     enCurso.current = true;
     setOcupado(true);
+    alOcupar(true);
     setErrorCampo(null);
     setAviso(null);
     // `expectedBalance` es el saldo que esta hoja mostró, nunca el que la persona quiere.
@@ -103,6 +112,7 @@ function Cuerpo({ cuenta, spaceId, alCerrar, alAjustar }: Omit<Props, "abierta">
     }
     enCurso.current = false;
     setOcupado(false);
+    alOcupar(false);
   }
 
   return (
@@ -143,7 +153,9 @@ function Cuerpo({ cuenta, spaceId, alCerrar, alAjustar }: Omit<Props, "abierta">
         <Button type="submit" disabled={!sePuede}>
           Ajustar
         </Button>
-        <DrawerClose render={<Button variant="ghost" type="button" />}>Cancelar</DrawerClose>
+        <DrawerClose render={<Button variant="ghost" type="button" disabled={ocupado} />}>
+          Cancelar
+        </DrawerClose>
       </DrawerFooter>
     </form>
   );
