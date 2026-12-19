@@ -280,3 +280,32 @@ describe("c45 las claves de consulta de Cuentas empiezan por el spaceId", () => 
     expect(usos.filter((u) => !u.valor?.startsWith("claves.")).map((u) => u.f)).toEqual([]);
   });
 });
+
+// ───────── F6-02b · correcciones de textos largos ─────────
+describe("c49 ningún correo ni nombre de persona se muestra sin pasar por <Correo>", () => {
+  // Una expresión de JSX con un correo o un nombre de persona (`displayName`, titular) debe ser el `valor` de <Correo>.
+  const SENSIBLE = /\.email\b|\bdecision\.correo\b|\.displayName\b|\betiquetaTitular\(/;
+  const EXPRESION = /(<Correo valor=)?\{([^{}\n]*)\}/g;
+  const violaciones = (codigo: string) =>
+    codigo
+      .split("\n")
+      .filter((l) => !/^\s*(import\s|\w+:\s)/.test(l))
+      .flatMap((l) => [...l.matchAll(EXPRESION)])
+      .filter((m) => SENSIBLE.test(m[2] ?? "") && m[1] === undefined)
+      .map((m) => m[2]);
+
+  it("la regla distingue lo prohibido de lo permitido", () => {
+    expect(violaciones("<p>{datos?.profile.email}</p>")).toHaveLength(1);
+    expect(violaciones("<p>Hola {m.displayName}</p>")).toHaveLength(1);
+    expect(violaciones("<Correo valor={datos?.profile.email} />")).toHaveLength(0);
+    expect(violaciones("  nombre: m.displayName,")).toHaveLength(0);
+  });
+
+  it("c49 en src/app (tsx) no queda ninguno, y la prueba sí vio <Correo> en varios archivos", () => {
+    const tsx = leidos().filter(({ f }) => f.endsWith(".tsx"));
+    const conCorreo = tsx.filter(({ codigo }) => /<Correo valor=/.test(codigo));
+    expect(conCorreo.length).toBeGreaterThanOrEqual(5);
+    const malos = tsx.filter(({ codigo }) => violaciones(codigo).length > 0);
+    expect(malos.map((m) => m.f)).toEqual([]);
+  });
+});
