@@ -406,6 +406,7 @@ test("12 a 15 · errores junto al campo y sin petición; la tarjeta cambia el se
     if (r.method() === "POST") escrituras.push(r.url());
   });
   await abrir(page, "/cuentas/nueva");
+  await expect(page.getByLabel("Fecha de apertura")).toHaveValue(hoyBogota());
   await page.getByRole("button", { name: "Crear cuenta" }).click();
   await expect(page.getByText("Escribe un nombre para la cuenta.")).toBeVisible();
   // c14 en pantalla: un signo escrito es error y no se envía
@@ -597,6 +598,21 @@ test("24 y 26 · con saldo 0 se archiva (solo lectura, «Archivada», «Desarchi
   await page.getByTestId("fila-cuenta").filter({ hasText: n }).click();
   await expect(page.getByRole("button", { name: "Archivar" })).toBeEnabled();
   await expect(page.getByText("Archivada", { exact: true })).toHaveCount(0);
+  await contexto.close();
+});
+
+test("24 · una archivada no se edita ni se ajusta por la URL: /editar y ?ajustar=1 dejan en el detalle, solo lectura", async ({
+  browser,
+}) => {
+  const { contexto, page } = await comoAna(browser);
+  const c = await cuentaPorApi(page, COMUN.spaceId, COMUN.anaId, { name: nombre("Archivada URL") });
+  await archivarPorApi(page, COMUN.spaceId, c);
+  await abrir(page, `/cuentas/${c.id}/editar`);
+  await expect(page).toHaveURL(`${BASE}/cuentas/${c.id}`);
+  await expect(page.getByLabel("Nombre")).toHaveCount(0);
+  await abrir(page, `/cuentas/${c.id}?ajustar=1`);
+  await expect(page.getByText("Archivada", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await contexto.close();
 });
 
@@ -998,10 +1014,9 @@ test("40 (R) · balance_changed: recarga E-19, la hoja sigue abierta con el sald
         }
       : undefined;
   await hoja.getByRole("button", { name: "Ajustar", exact: true }).click();
-  expect(s.peticiones.filter((p) => p.accion === "balance-adjustments")[1]?.cuerpo).toEqual({
-    targetBalance: "90000.00",
-    expectedBalance: "70000.00",
-  });
+  await expect
+    .poll(() => s.peticiones.filter((p) => p.accion === "balance-adjustments")[1]?.cuerpo)
+    .toEqual({ targetBalance: "90000.00", expectedBalance: "70000.00" });
   await contexto.close();
 });
 
@@ -1086,6 +1101,8 @@ test("46 · sin scroll horizontal en 360, 390 y 1280 px en /cuentas, /cuentas/nu
     for (const ruta of ["/cuentas", "/cuentas/nueva", `/cuentas/${c.id}`]) {
       await abrir(page, ruta);
       await expect(page.getByRole("main")).toBeVisible();
+      await expect(page.getByTestId("esqueleto-cuentas")).toHaveCount(0);
+      await expect(page.getByRole("main").getByText(/Cargando…/)).toHaveCount(0);
       expect(await sinScrollHorizontal(page), `${ruta} a ${ancho}`).toBe(true);
     }
     await abrir(page, `/cuentas/${c.id}`);

@@ -233,7 +233,13 @@ test("15 y 16 · invitación vigente al volver; anular vuelve a «Crear enlace»
   const d = await duenaConEnlace(browser, "esp-vig");
   await abrir(d.page, "/ajustes/espacio");
   await expect(
-    d.page.getByText(/Hay un enlace activo hasta \d{2}\/\d{2}\/\d{4} a las /),
+    d.page.getByText(
+      /Hay un enlace activo hasta \d{2}\/\d{2}\/\d{4} a las \d{1,2}:\d{2} [ap]\. m\.$/,
+    ),
+  ).toBeVisible();
+  // F6-02b c4: el enlace no se guarda; se avisa junto al vencimiento.
+  await expect(
+    d.page.getByText("Por seguridad no guardamos el enlace. Si no lo enviaste, crea uno nuevo."),
   ).toBeVisible();
   await expect(d.page.getByText("el anterior dejará de servir")).toBeVisible();
   await expect(d.page.getByRole("button", { name: "Crear otro enlace" })).toBeVisible();

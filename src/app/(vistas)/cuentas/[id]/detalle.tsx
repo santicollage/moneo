@@ -48,7 +48,7 @@ export function Detalle() {
   }
 
   const problema = problemaDe(cuenta.error);
-  if (cambio.noExiste || (!cuenta.data && problema?.code === "not_found")) return <NoExiste />;
+  if (cambio.noExiste || problema?.code === "not_found") return <NoExiste />;
 
   const c = cuenta.data;
   if (!c) {
@@ -97,7 +97,7 @@ export function Detalle() {
 
       {mensaje ? <Aviso tipo="info">{mensaje}</Aviso> : null}
       {/* El motivo de «has_balance» ya sale debajo de «Archivar» en cuanto llega el saldo nuevo: no se repite. */}
-      {cambio.aviso && cambio.aviso !== TEXTO_SOLO_SALDO_CERO ? (
+      {cambio.aviso && (cambio.aviso !== TEXTO_SOLO_SALDO_CERO || c.balance === "0.00") ? (
         <Aviso tipo="error">{cambio.aviso}</Aviso>
       ) : null}
 

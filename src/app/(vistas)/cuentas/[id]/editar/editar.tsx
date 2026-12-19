@@ -55,7 +55,7 @@ export function Editar() {
     if (archivada) router.replace(`/cuentas/${id}`);
   }, [archivada, id, router]);
 
-  if (!cuenta.data && problema?.code === "not_found") return <NoExiste />;
+  if (problema?.code === "not_found") return <NoExiste />;
   if (!cuenta.data || spaceId === undefined || archivada) {
     return (
       <Marco id={id}>
