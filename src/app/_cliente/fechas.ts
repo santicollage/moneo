@@ -64,7 +64,7 @@ export function mostrarFechaHora(isoUtc: string): string {
   return `${fecha} a las ${hora % 12 || 12}:${dos(d.getUTCMinutes())} ${sufijo}`;
 }
 
-/** La fecha de hoy (`AAAA-MM-DD`) en hora de Bogotá, según el reloj del teléfono. STUB (commit de pruebas en rojo) */
+/** La fecha de hoy (`AAAA-MM-DD`) en hora de Bogotá, según el reloj del teléfono. */
 export function fechaDeHoy(): string {
-  return "";
+  return new Date(Date.now() - DESFASE_BOGOTA_MS).toISOString().slice(0, 10);
 }
