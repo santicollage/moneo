@@ -26,6 +26,7 @@ describe("c48 Correo", () => {
 
   it("c48 el HTML lleva un <wbr> entre parte y parte y el texto visible es idéntico", () => {
     const html = renderToStaticMarkup(createElement(Correo, { valor: CORREO }));
+    expect(html).toBe("santiagourregolaya+<wbr/>p1219a@<wbr/>gmail.<wbr/>com");
     expect(html.match(/<wbr\/?>/g)).toHaveLength(3);
     expect(sinEtiquetas(html)).toBe(CORREO);
     expect(html).not.toMatch(/\s<wbr|<wbr\/?>\s/);

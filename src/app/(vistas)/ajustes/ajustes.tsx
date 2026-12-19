@@ -15,7 +15,7 @@ export function Ajustes() {
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
         <h2>Tu cuenta</h2>
         <p className="mt-2 text-sm text-muted-foreground">Correo</p>
-        <p className="text-base">
+        <p className="break-words text-base">
           <Correo valor={datos?.profile.email ?? ""} />
         </p>
         <Link

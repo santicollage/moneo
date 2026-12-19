@@ -284,7 +284,8 @@ describe("c45 las claves de consulta de Cuentas empiezan por el spaceId", () => 
 // ───────── F6-02b · correcciones de textos largos ─────────
 describe("c49 ningún correo ni nombre de persona se muestra sin pasar por <Correo>", () => {
   // Una expresión de JSX con un correo o un nombre de persona (`displayName`, titular) debe ser el `valor` de <Correo>.
-  const SENSIBLE = /\.email\b|\bdecision\.correo\b|\.displayName\b|\betiquetaTitular\(/;
+  const SENSIBLE =
+    /\.email\b|\bdecision\.correo\b|\bdecision\.invitadoPor\b|\.displayName\b|\betiquetaTitular\(/;
   const EXPRESION = /(<Correo valor=)?\{([^{}\n]*)\}/g;
   const violaciones = (codigo: string) =>
     codigo
@@ -307,5 +308,22 @@ describe("c49 ningún correo ni nombre de persona se muestra sin pasar por <Corr
     expect(conCorreo.length).toBeGreaterThanOrEqual(5);
     const malos = tsx.filter(({ codigo }) => violaciones(codigo).length > 0);
     expect(malos.map((m) => m.f)).toEqual([]);
+  });
+});
+
+describe("EN-38 nada se corta con «…»", () => {
+  const CORTA = /\b(truncate|text-ellipsis|line-clamp-\d+)\b|overflow-ellipsis/;
+  it("la regla distingue lo prohibido", () => {
+    expect(CORTA.test("min-w-0 truncate")).toBe(true);
+    expect(CORTA.test("text-ellipsis")).toBe(true);
+    expect(CORTA.test("break-words")).toBe(false);
+  });
+  it("ningún archivo de src/app corta texto con puntos suspensivos", () => {
+    expect(leidos().length).toBeGreaterThan(15);
+    expect(
+      leidos()
+        .filter(({ codigo }) => CORTA.test(codigo))
+        .map((l) => l.f),
+    ).toEqual([]);
   });
 });

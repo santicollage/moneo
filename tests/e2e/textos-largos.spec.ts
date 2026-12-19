@@ -22,7 +22,8 @@ import {
 
 const ESPACIO_LARGO = `Hogar ${"x".repeat(30)} de la familia con nombre larguísimo`.slice(0, 60);
 const CUENTA_LARGA = "Abcdefghij".repeat(6);
-const NOMBRE_ANA = `ana.persona.larga+p1219a@correo-largo-de-prueba.test`; // > 35 caracteres
+// Un segmento de 40 letras sin separadores: solo `break-words` lo parte.
+const NOMBRE_ANA = `${"a".repeat(40)}@correo-largo-de-prueba.test`;
 const NOMBRE_BETO = `beto.persona.larga+p1219b@correo-largo-de-prueba.test`;
 const ANCHO = { width: 360, height: 800 };
 
@@ -156,6 +157,8 @@ test("51 · en /cuentas la caja del monto no se cruza con la del nombre ni con l
   await expect(filas).toHaveCount(2);
   for (let i = 0; i < 2; i++) {
     const monto = await cuadro(page, "cuenta-monto", i);
+    // y queda dentro de la pantalla (360 px), no empujado hacia afuera por un nombre largo
+    expect(monto.x + monto.width, `dentro ${i}`).toBeLessThanOrEqual(360);
     // el monto no se parte: ocupa una sola línea
     expect(monto.height, `una línea ${i}`).toBeLessThan(28);
     expect(seCruzan(monto, await cuadro(page, "cuenta-nombre", i)), `nombre ${i}`).toBe(false);
@@ -165,6 +168,7 @@ test("51 · en /cuentas la caja del monto no se cruza con la del nombre ni con l
   await expect(page.getByTestId("cuenta-monto").nth(1)).toHaveText("−$ 987.654.321,25");
   // la fila de titular también
   const resumen = page.getByTestId("fila-titular");
+  await expect(resumen).toHaveCount(3);
   for (let i = 0; i < 3; i++) {
     const nombre = await resumen.nth(i).locator("span").first().boundingBox();
     const monto = await resumen.nth(i).locator("span").last().boundingBox();
