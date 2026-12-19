@@ -181,3 +181,108 @@ export async function gastoPorApi(page: Page, spaceId: string, cuentaId: string,
 
 export const sinScrollHorizontal = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+// ───────── Categorías (F6-02c) ─────────
+export type SubcategoriaApi = { id: string; name: string; archived: boolean; version: number };
+export type CategoriaApi = {
+  id: string;
+  name: string;
+  group: "needs" | "wants" | "savings" | "investment";
+  archived: boolean;
+  version: number;
+  subcategories: SubcategoriaApi[];
+};
+
+/** Crea el espacio (E-11) con algunas claves de la semilla (`[]` si no se pasa ninguna) y devuelve su id. */
+export async function espacioConSemilla(
+  page: Page,
+  semilla: string[],
+  nombre = "Casa",
+): Promise<string> {
+  const r = await page.request.post("/api/v1/spaces", {
+    headers: ORIGEN,
+    data: { name: nombre, seedCategories: semilla },
+  });
+  expect(r.status()).toBe(201);
+  return ((await r.json()) as { spaceId: string }).spaceId;
+}
+
+/** Crea una categoría (E-33). Por defecto, del grupo «needs». */
+export async function categoriaPorApi(
+  page: Page,
+  spaceId: string,
+  name: string,
+  group: CategoriaApi["group"] = "needs",
+): Promise<CategoriaApi> {
+  const r = await page.request.post(`/api/v1/spaces/${spaceId}/categories`, {
+    headers: ORIGEN,
+    data: { name, group },
+  });
+  expect(r.status()).toBe(201);
+  return (await r.json()) as CategoriaApi;
+}
+
+/** Crea una subcategoría (E-37). */
+export async function subcategoriaPorApi(
+  page: Page,
+  spaceId: string,
+  categoriaId: string,
+  name: string,
+): Promise<SubcategoriaApi> {
+  const r = await page.request.post(
+    `/api/v1/spaces/${spaceId}/categories/${categoriaId}/subcategories`,
+    { headers: ORIGEN, data: { name } },
+  );
+  expect(r.status()).toBe(201);
+  return (await r.json()) as SubcategoriaApi;
+}
+
+/** Archiva una categoría por la API (E-35) con la versión que se le pasa. */
+export async function archivarCategoriaPorApi(
+  page: Page,
+  spaceId: string,
+  categoria: { id: string; version: number },
+): Promise<CategoriaApi> {
+  const r = await page.request.post(
+    `/api/v1/spaces/${spaceId}/categories/${categoria.id}/archive`,
+    { headers: ORIGEN, data: { version: categoria.version } },
+  );
+  expect(r.status()).toBe(200);
+  return (await r.json()) as CategoriaApi;
+}
+
+/** Archiva una subcategoría por la API (E-39). */
+export async function archivarSubcategoriaPorApi(
+  page: Page,
+  spaceId: string,
+  sub: { id: string; version: number },
+): Promise<SubcategoriaApi> {
+  const r = await page.request.post(`/api/v1/spaces/${spaceId}/subcategories/${sub.id}/archive`, {
+    headers: ORIGEN,
+    data: { version: sub.version },
+  });
+  expect(r.status()).toBe(200);
+  return (await r.json()) as SubcategoriaApi;
+}
+
+/** Renombra una categoría por la API (E-34): otra persona la cambió mientras esta pantalla estaba abierta. */
+export async function renombrarCategoriaPorApi(
+  page: Page,
+  spaceId: string,
+  categoria: { id: string; version: number },
+  name: string,
+): Promise<CategoriaApi> {
+  const r = await page.request.patch(`/api/v1/spaces/${spaceId}/categories/${categoria.id}`, {
+    headers: ORIGEN,
+    data: { name, version: categoria.version },
+  });
+  expect(r.status()).toBe(200);
+  return (await r.json()) as CategoriaApi;
+}
+
+/** La lista de E-32 tal como la ve el servidor. */
+export async function categoriasPorApi(page: Page, spaceId: string): Promise<CategoriaApi[]> {
+  const r = await page.request.get(`/api/v1/spaces/${spaceId}/categories`);
+  expect(r.status()).toBe(200);
+  return ((await r.json()) as { categories: CategoriaApi[] }).categories;
+}
