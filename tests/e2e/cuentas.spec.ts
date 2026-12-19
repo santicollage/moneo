@@ -426,7 +426,8 @@ test("12 a 15 · errores junto al campo y sin petición; la tarjeta cambia el se
   await expect(page.getByRole("radio", { name: "Debo" })).toBeChecked();
   await page.getByLabel("Tipo").selectOption("savings");
   await expect(page.getByRole("radio", { name: "Tengo" })).toBeChecked();
-  await page.getByRole("radio", { name: "Tengo" }).check(); // la persona lo tocó
+  await page.getByRole("radio", { name: "Debo" }).check(); // la persona lo tocó…
+  await page.getByRole("radio", { name: "Tengo" }).check(); // …y lo dejó en «Tengo»
   await page.getByLabel("Tipo").selectOption("credit_card");
   await expect(page.getByRole("radio", { name: "Tengo" })).toBeChecked();
   await contexto.close();

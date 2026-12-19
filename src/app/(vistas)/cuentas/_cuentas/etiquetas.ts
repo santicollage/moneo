@@ -1,14 +1,18 @@
 import type { SalidaCuenta } from "@/contracts/accounts";
 
-// STUB (commit de pruebas en rojo)
+/** Etiqueta de cada tipo (c6). Un `Record` completo: una clave nueva de `TipoCuenta` sin etiqueta no compila. */
 export const ETIQUETA_TIPO: Record<SalidaCuenta["type"], string> = {
-  savings: "",
-  checking: "",
-  wallet: "",
-  cash: "",
-  credit_card: "",
+  savings: "Ahorros",
+  checking: "Corriente",
+  wallet: "Billetera",
+  cash: "Efectivo",
+  credit_card: "Tarjeta de crédito",
 };
-export function etiquetaTitular(h: SalidaCuenta["holder"]): string {
-  void h;
-  return "";
+
+/** El orden en que se ofrecen los tipos al crear o editar. */
+export const TIPOS_EN_ORDEN = ["savings", "checking", "wallet", "cash", "credit_card"] as const;
+
+/** Quién tiene la cuenta: su nombre, o «Compartida» (c7). */
+export function etiquetaTitular(titular: SalidaCuenta["holder"]): string {
+  return titular.kind === "member" ? titular.displayName : "Compartida";
 }
