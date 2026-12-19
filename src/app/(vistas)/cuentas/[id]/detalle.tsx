@@ -85,7 +85,7 @@ export function Detalle() {
         <p className="mt-1 text-base font-semibold text-foreground">Archivada</p>
       ) : null}
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
-        <p data-testid="subtitulo" className="text-sm text-muted-foreground">
+        <p data-testid="subtitulo" className="break-words text-sm text-muted-foreground">
           <Correo valor={etiquetaTitular(c.holder)} /> · {ETIQUETA_TIPO[c.type]} · desde{" "}
           {mostrarFecha(c.openedOn)}
         </p>

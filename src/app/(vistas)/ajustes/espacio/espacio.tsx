@@ -137,7 +137,7 @@ export function Espacio() {
           <ul className="mt-1 divide-y divide-border">
             {espacio.data.members.map((m) => (
               <li key={m.profileId} data-testid="miembro" className="py-2">
-                <p data-testid="miembro-nombre" className="min-w-0 break-words text-base">
+                <p data-testid="miembro-nombre" className="break-words text-base">
                   <Correo valor={m.displayName} />
                 </p>
                 <p data-testid="miembro-rol" className="text-sm text-muted-foreground">
