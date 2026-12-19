@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SalidaCuenta } from "@/contracts/accounts";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarMonto } from "../../../_cliente/dinero";
@@ -72,6 +72,9 @@ function Cuerpo({
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
 
+  // Si la hoja se desmonta con la petición en vuelo, el bloqueo de cierre no se queda puesto.
+  useEffect(() => () => alOcupar(false), [alOcupar]);
+
   const objetivo = saldoConSigno(texto, modo);
   const dif = objetivo.ok ? diferencia(objetivo.monto, cuenta.balance) : null;
   const errorDeFormato = texto.trim() !== "" && !objetivo.ok ? mensajeSaldo(objetivo.error) : null;
@@ -84,35 +87,38 @@ function Cuerpo({
     alOcupar(true);
     setErrorCampo(null);
     setAviso(null);
-    // `expectedBalance` es el saldo que esta hoja mostró, nunca el que la persona quiere.
-    const r = await escribir("E-25", {
-      params: { spaceId, accountId: cuenta.id },
-      body: { targetBalance: objetivo.monto, expectedBalance: cuenta.balance },
-    });
-    const d = decidirAjuste(r.ok ? { ok: true, status: r.status, datos: r.datos } : r);
-    if (d.tipo === "ajustado") {
-      void recargar.cuenta(cuenta.id);
-      void recargar.lista();
-      alAjustar(d.texto);
-    } else if (d.tipo === "campo") {
-      setErrorCampo(d.texto);
-    } else if (d.tipo === "saldo_cambio") {
-      // El saldo nuevo llega al recargar E-19; la hoja sigue abierta con lo escrito y no se reenvía.
-      setAviso({ tipo: "error", texto: d.texto });
-      void recargar.cuenta(cuenta.id);
-    } else if (d.tipo === "archivada" || d.tipo === "no_existe") {
-      void recargar.cuenta(cuenta.id);
-      void recargar.lista();
-      alCerrar();
-    } else if (d.tipo === "dudosa") {
-      setAviso({ tipo: "error", texto: d.texto });
-      void recargar.cuenta(cuenta.id);
-    } else {
-      setAviso({ tipo: "error", texto: d.texto });
+    try {
+      // `expectedBalance` es el saldo que esta hoja mostró, nunca el que la persona quiere.
+      const r = await escribir("E-25", {
+        params: { spaceId, accountId: cuenta.id },
+        body: { targetBalance: objetivo.monto, expectedBalance: cuenta.balance },
+      });
+      const d = decidirAjuste(r.ok ? { ok: true, status: r.status, datos: r.datos } : r);
+      if (d.tipo === "ajustado") {
+        void recargar.cuenta(cuenta.id);
+        void recargar.lista();
+        alAjustar(d.texto);
+      } else if (d.tipo === "campo") {
+        setErrorCampo(d.texto);
+      } else if (d.tipo === "saldo_cambio") {
+        // El saldo nuevo llega al recargar E-19; la hoja sigue abierta con lo escrito y no se reenvía.
+        setAviso({ tipo: "error", texto: d.texto });
+        void recargar.cuenta(cuenta.id);
+      } else if (d.tipo === "archivada" || d.tipo === "no_existe") {
+        void recargar.cuenta(cuenta.id);
+        void recargar.lista();
+        alCerrar();
+      } else if (d.tipo === "dudosa") {
+        setAviso({ tipo: "error", texto: d.texto });
+        void recargar.cuenta(cuenta.id);
+      } else {
+        setAviso({ tipo: "error", texto: d.texto });
+      }
+    } finally {
+      enCurso.current = false;
+      setOcupado(false);
+      alOcupar(false);
     }
-    enCurso.current = false;
-    setOcupado(false);
-    alOcupar(false);
   }
 
   return (
