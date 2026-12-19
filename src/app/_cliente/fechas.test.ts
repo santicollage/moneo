@@ -1,6 +1,7 @@
 // F6-01a · casos 13 a 15 (RNF-IDI-04, RN-15)
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  fechaDeHoy,
   mostrarFecha,
   mostrarFechaHora,
   mostrarPeriodo,
@@ -79,5 +80,19 @@ describe("c14 fecha y hora de Bogotá (F6-02a)", () => {
   });
   it("c14 un texto que no es fecha lanza", () => {
     expect(() => mostrarFechaHora("ayer")).toThrow();
+  });
+});
+
+describe("c13 (F6-02b) la fecha de hoy en Bogotá", () => {
+  afterEach(() => vi.useRealTimers());
+  it("c13 a las 9:00 p. m. de Bogotá (02:00 UTC del día siguiente) todavía es el día de Bogotá", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T02:00:00Z"));
+    expect(fechaDeHoy()).toBe("2026-12-19");
+  });
+  it("c13 a las 5:00 a. m. de Bogotá ya es el día nuevo", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T10:00:00Z"));
+    expect(fechaDeHoy()).toBe("2026-12-20");
   });
 });
