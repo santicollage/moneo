@@ -1084,6 +1084,67 @@ for (const [titulo, respuesta] of [
   });
 }
 
+test("38 (R) · con la petición en vuelo la hoja no se cierra (Esc, fuera ni «Cancelar»); al llegar la respuesta se cierra", async ({
+  browser,
+}) => {
+  const { contexto, page } = await comoAna(browser);
+  const c = cuentaFalsa();
+  let soltar: () => void = () => undefined;
+  const compuerta = new Promise<void>((r) => (soltar = r));
+  await simular(page, {
+    cuentas: [c],
+    responder: (p) =>
+      p.accion === "balance-adjustments"
+        ? { status: 200, cuerpo: { difference: "0.00", movement: null } }
+        : undefined,
+  });
+  await page.route(
+    `**/api/v1/spaces/${COMUN.spaceId}/accounts/${c.id}/balance-adjustments`,
+    async (route) => {
+      await compuerta;
+      await route.fallback();
+    },
+  );
+  await abrir(page, `/cuentas/${c.id}`);
+  await page.getByRole("button", { name: "Ajustar al banco" }).click();
+  const hoja = page.getByRole("dialog");
+  await hoja.getByLabel("Saldo en el banco").fill("60.000");
+  await hoja.getByRole("button", { name: "Ajustar", exact: true }).click();
+  await expect(hoja.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await expect(hoja).toBeVisible();
+  soltar();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Ya coincidía. No se creó ningún ajuste.")).toBeVisible();
+  await contexto.close();
+});
+
+test("28 (R) · un 404 en la recarga gana a los datos viejos; un fallo transitorio no tapa la cuenta", async ({
+  browser,
+}) => {
+  const { contexto, page } = await comoAna(browser);
+  const c = cuentaFalsa({ name: "Se va", balance: "0.00", openingBalance: "0.00" });
+  const s = await simular(page, {
+    cuentas: [c],
+    responder: (p) => (p.accion === "archive" ? problema(409, "version_conflict") : undefined),
+    leer: (p, sim) => {
+      if (p.accion !== undefined) return undefined;
+      const n = sim.contar("GET", undefined);
+      if (n === 2) return problema(503, "busy");
+      if (n >= 3) return problema(404, "not_found");
+      return undefined;
+    },
+  });
+  await abrir(page, `/cuentas/${c.id}`);
+  await page.getByRole("button", { name: "Archivar" }).click(); // dispara la recarga n.º 2: 503
+  await expect.poll(() => s.contar("GET", undefined)).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("heading", { name: "Se va" })).toBeVisible();
+  await page.reload(); // n.º 3: 404
+  await expect(page.getByText("Esta cuenta no existe.")).toBeVisible();
+  await contexto.close();
+});
+
 // ───────── Transversal ─────────
 test("46 · sin scroll horizontal en 360, 390 y 1280 px en /cuentas, /cuentas/nueva y /cuentas/[id] con la hoja abierta", async ({
   browser,
