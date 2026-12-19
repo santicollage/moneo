@@ -327,3 +327,54 @@ describe("EN-38 nada se corta con «…»", () => {
     ).toEqual([]);
   });
 });
+
+// ───────── F6-02c ─────────
+describe("c37 las claves de consulta de Categorías empiezan por el spaceId y lista y detalle comparten E-32", () => {
+  const CARPETA = "src/app/(vistas)/plan/categorias/";
+  const CLAVES = `${CARPETA}_categorias/claves.ts`;
+  const LISTA = `${CARPETA}categorias.tsx`;
+  const DETALLE = `${CARPETA}[id]/detalle.tsx`;
+  // `nombre: (spaceId: string, …) => [spaceId, "categorias", …] as const`
+  const FILAS = /^\s*(\w+):\s*\(([^)]*)\)\s*=>\s*\[([^\]]*)\]/gm;
+  const primerElemento = (lista: string) => lista.split(",")[0]?.trim();
+  const delModulo = () => leidos().filter(({ f }) => f.startsWith(CARPETA) && f !== CLAVES);
+
+  it("la regla distingue una clave buena de una mala", () => {
+    const buena = 'lista: (spaceId: string) => [spaceId, "categorias"] as const,';
+    const mala = 'lista: () => ["categorias"] as const,';
+    expect([...buena.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual(["spaceId"]);
+    expect([...mala.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual([
+      '"categorias"',
+    ]);
+  });
+
+  it("c37 cada clave de claves.ts arranca con spaceId y la prueba sí leyó claves", () => {
+    const codigo = sinComentarios(readFileSync(CLAVES, "utf8"));
+    const filas = [...codigo.matchAll(FILAS)];
+    expect(filas.length).toBeGreaterThanOrEqual(1);
+    expect(filas.filter((m) => primerElemento(m[3] ?? "") !== "spaceId").map((m) => m[1])).toEqual(
+      [],
+    );
+    expect(filas.filter((m) => !/^\s*spaceId\b/.test(m[2] ?? "")).map((m) => m[1])).toEqual([]);
+  });
+
+  it("c37 ninguna pantalla escribe una clave a mano: todas salen de `claves.` (y la prueba sí vio usos)", () => {
+    const usos = delModulo().flatMap(({ f, codigo }) =>
+      [...codigo.matchAll(/queryKey\s*:\s*([^\n,}]*)/g)].map((m) => ({ f, valor: m[1]?.trim() })),
+    );
+    expect(usos.length).toBeGreaterThanOrEqual(2);
+    expect(usos.filter((u) => !u.valor?.startsWith("claves.")).map((u) => u.f)).toEqual([]);
+  });
+
+  it("c37 lista y detalle leen E-32 por el mismo `useCategorias` y ninguno arma su propia consulta", () => {
+    const lista = leidos().find((l) => l.f === LISTA);
+    const detalle = leidos().find((l) => l.f === DETALLE);
+    expect(lista?.codigo).toMatch(/\buseCategorias\(/);
+    expect(detalle?.codigo).toMatch(/\buseCategorias\(/);
+    expect(lista?.codigo).not.toMatch(/\buseQuery\(/);
+    expect(detalle?.codigo).not.toMatch(/\buseQuery\(/);
+    // y `useCategorias` es la única consulta de E-32: una sola llamada a `pedir("E-32"`
+    const llamadas = delModulo().flatMap(({ codigo }) => [...codigo.matchAll(/pedir\(\s*"E-32"/g)]);
+    expect(llamadas).toHaveLength(1);
+  });
+});

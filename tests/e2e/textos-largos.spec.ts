@@ -9,13 +9,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { abrir, BASE, reiniciarContadorIp } from "./_ayudantes";
 import {
   archivarPorApi,
+  categoriaPorApi,
   conSesion,
   cuentaPorApi,
   perfilId,
   persona,
   quitarPersonas,
   sinScrollHorizontal,
+  subcategoriaPorApi,
   sumarColaborador,
+  type CategoriaApi,
   type CuentaApi,
   type Persona,
 } from "./_personas";
@@ -25,6 +28,8 @@ const CUENTA_LARGA = "Abcdefghij".repeat(6);
 // Un segmento de 40 letras sin separadores: solo `break-words` lo parte.
 const NOMBRE_ANA = `${"a".repeat(40)}@correo-largo-de-prueba.test`;
 const NOMBRE_BETO = `beto.persona.larga+p1219b@correo-largo-de-prueba.test`;
+const CATEGORIA_LARGA = "C".repeat(40);
+const SUBCATEGORIAS_LARGAS = ["S".repeat(40), "T".repeat(40)];
 const ANCHO = { width: 360, height: 800 };
 
 const M: {
@@ -35,6 +40,7 @@ const M: {
   anaId: string;
   betoId: string;
   cuenta?: CuentaApi;
+  categoria?: CategoriaApi;
 } = { spaceId: "", anaId: "", betoId: "" };
 
 test.beforeAll(async ({ browser }) => {
@@ -66,6 +72,11 @@ test.beforeAll(async ({ browser }) => {
   });
   const vieja = await cuentaPorApi(a.page, M.spaceId, M.anaId, { name: "Vieja" });
   await archivarPorApi(a.page, M.spaceId, vieja);
+  // c38: una categoría de 40 caracteres sin espacios y dos subcategorías de 40
+  M.categoria = await categoriaPorApi(a.page, M.spaceId, CATEGORIA_LARGA, "needs");
+  for (const nombreSub of SUBCATEGORIAS_LARGAS) {
+    await subcategoriaPorApi(a.page, M.spaceId, M.categoria.id, nombreSub);
+  }
   M.sola = await persona(browser, "tl-sola", "Persona sola con nombre propio");
   await a.contexto.close();
 });
@@ -97,7 +108,8 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   test.setTimeout(150_000);
   const { contexto, page } = await ana(browser);
   const cuenta = M.cuenta;
-  if (!cuenta) throw new Error("falta la cuenta");
+  const categoria = M.categoria;
+  if (!cuenta || !categoria) throw new Error("falta la cuenta o la categoría");
   for (const ruta of [
     "/plan",
     "/cuentas",
@@ -107,11 +119,14 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
     "/estadisticas",
     "/ajustes",
     "/ajustes/espacio",
+    "/plan/categorias",
+    `/plan/categorias/${categoria.id}`,
   ]) {
     await abrir(page, ruta);
     await expect(page.getByRole("main")).toBeVisible();
     await expect(page.getByRole("main").getByText("Cargando…")).toHaveCount(0);
     await expect(page.getByTestId("esqueleto-cuentas")).toHaveCount(0);
+    await expect(page.getByTestId("esqueleto-categorias")).toHaveCount(0);
     expect(await sinScrollHorizontal(page), ruta).toBe(true);
   }
   await abrir(page, `/cuentas/${cuenta.id}`);
