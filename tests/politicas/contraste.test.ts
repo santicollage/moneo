@@ -131,9 +131,10 @@ describe("c41 solo tema claro (DS-1)", () => {
 
 describe("c54 / EN-38 escala de encabezados (en @layer base)", () => {
   const base = /@layer base\s*\{([\s\S]*?)\n\}/.exec(CSS)?.[1] ?? "";
-  const regla = (sel: string) =>
-    new RegExp(String.raw`(?:^|
-)s*${sel}s*{([^}]*)}`).exec(base)?.[1] ?? "";
+  const regla = (sel: string) => {
+    const inicio = base.search(new RegExp(`(^|\\n)\\s*${sel}\\s*\\{`));
+    return inicio < 0 ? "" : (base.slice(inicio).split("}")[0] ?? "");
+  };
   it("c54 h1: display de 30 px; h2: display de 20 px; h3: 16 px de peso medio; todos en foreground", () => {
     expect(regla("h1")).toMatch(/font-size:\s*1\.875rem/);
     expect(regla("h2")).toMatch(/font-family:\s*var\(--font-display\)/);

@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "../../../../_ui/alert-dialog";
 import { Button } from "../../../../_ui/button";
+import { Correo } from "../../../../_ui/correo";
 import { CampoCuenta, ListaCuenta } from "../../_cuentas/controles";
 import {
   problemaDe,
@@ -98,11 +99,11 @@ function Marco({ id, children }: { id: string; children: React.ReactNode }) {
   );
 }
 
-function Fijo({ nombre, valor }: { nombre: string; valor: string }) {
+function Fijo({ nombre, children }: { nombre: string; children: React.ReactNode }) {
   return (
     <div className="mt-4">
       <dt className="text-base font-medium text-foreground">{nombre}</dt>
-      <dd className="break-words text-base text-foreground">{valor}</dd>
+      <dd className="break-words text-base text-foreground">{children}</dd>
       <dd className="text-sm text-muted-foreground">{TEXTO_NO_SE_PUEDE_CAMBIAR}</dd>
     </div>
   );
@@ -214,9 +215,11 @@ function Formulario({ cuenta, spaceId }: { cuenta: SalidaCuenta; spaceId: string
           ))}
         </ListaCuenta>
         <dl>
-          <Fijo nombre="Titular" valor={etiquetaTitular(cuenta.holder)} />
-          <Fijo nombre="Fecha de apertura" valor={mostrarFecha(cuenta.openedOn)} />
-          <Fijo nombre="Saldo inicial" valor={mostrarMonto(cuenta.openingBalance)} />
+          <Fijo nombre="Titular">
+            <Correo valor={etiquetaTitular(cuenta.holder)} />
+          </Fijo>
+          <Fijo nombre="Fecha de apertura">{mostrarFecha(cuenta.openedOn)}</Fijo>
+          <Fijo nombre="Saldo inicial">{mostrarMonto(cuenta.openingBalance)}</Fijo>
         </dl>
         {aviso ? <Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso> : null}
         <Button type="submit" className="mt-6 w-full" disabled={ocupado || borrando}>

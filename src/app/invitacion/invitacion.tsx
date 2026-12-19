@@ -11,6 +11,7 @@ import { useTokenPendiente } from "../_invitacion/token";
 import { MarcoAcceso } from "../_marco/marco-acceso";
 import { useMe, type ResultadoRecarga } from "../_sesion/use-me";
 import { Button, variantesBoton } from "../_ui/button";
+import { Correo } from "../_ui/correo";
 import { decidirInvitacion, type EntradaInvitacion } from "./decision";
 
 type Aceptacion = NonNullable<EntradaInvitacion["aceptar"]>;
@@ -156,12 +157,12 @@ export function Invitacion() {
     case "invitacion":
       return (
         <Marco>
-          <p className="mt-2 text-base">
-            {decision.invitadoPor} te invita a «{decision.espacio}»
+          <p className="mt-2 break-words text-base">
+            <Correo valor={decision.invitadoPor} /> te invita a «{decision.espacio}»
           </p>
           <p className="mt-2 text-sm text-muted-foreground">Los dos verán y podrán cambiar todo.</p>
-          <p className="mt-2 break-all text-sm text-muted-foreground">
-            Entraste como {decision.correo}
+          <p className="mt-2 break-words text-sm text-muted-foreground">
+            Entraste como <Correo valor={decision.correo} />
           </p>
           <Button
             className="mt-6 w-full"

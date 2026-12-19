@@ -72,7 +72,7 @@ export function BarraLateral({ espacio }: { espacio: string }) {
       aria-label="Principal"
       className="grain sobre-nav fixed inset-y-0 left-0 z-20 hidden w-64 flex-col gap-2 bg-nav p-4 lg:flex"
     >
-      <p className="mb-4 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap px-4 pt-2 text-base font-semibold text-primary-foreground">
+      <p className="mb-4 min-w-0 break-words px-4 pt-2 text-base font-semibold text-primary-foreground">
         {espacio}
       </p>
       {PESTANAS.map((p) => (

@@ -119,15 +119,23 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   expect(await sinScrollHorizontal(page), "hoja de ajustar").toBe(true);
   await contexto.close();
 
-  // /empezar e /invitacion, con sesión pero sin espacio, con el espacio largo de la invitación.
-  const dueña = await ana(browser);
-  const e14 = await dueña.page.request.post(`/api/v1/spaces/${M.spaceId}/invitations`, {
+  // /empezar e /invitacion, con sesión pero sin espacio; la invitación es de otra dueña con espacio de 60 caracteres.
+  const otra = await persona(browser, "tl-otra", NOMBRE_BETO);
+  const o = await conSesion(browser, otra, ANCHO);
+  await o.page.goto("/plan");
+  const r = await o.page.request.post("/api/v1/spaces", {
+    headers: { Origin: BASE },
+    data: { name: ESPACIO_LARGO, seedCategories: [] },
+  });
+  expect(r.status()).toBe(201);
+  const { spaceId } = (await r.json()) as { spaceId: string };
+  const e14 = await o.page.request.post(`/api/v1/spaces/${spaceId}/invitations`, {
     headers: { Origin: BASE },
     data: {},
   });
   expect(e14.status()).toBe(201);
   const { token } = (await e14.json()) as { token: string };
-  await dueña.contexto.close();
+  await o.contexto.close();
   if (!M.sola) throw new Error("falta la persona sola");
   const s = await conSesion(browser, M.sola, ANCHO);
   await abrir(s.page, "/empezar");
@@ -148,6 +156,8 @@ test("51 · en /cuentas la caja del monto no se cruza con la del nombre ni con l
   await expect(filas).toHaveCount(2);
   for (let i = 0; i < 2; i++) {
     const monto = await cuadro(page, "cuenta-monto", i);
+    // el monto no se parte: ocupa una sola línea
+    expect(monto.height, `una línea ${i}`).toBeLessThan(28);
     expect(seCruzan(monto, await cuadro(page, "cuenta-nombre", i)), `nombre ${i}`).toBe(false);
     expect(seCruzan(monto, await cuadro(page, "cuenta-titular", i)), `titular ${i}`).toBe(false);
   }

@@ -8,6 +8,7 @@ import { textoDeProblema } from "../../_cliente/api";
 import { Aviso } from "../../_cliente/campos";
 import { mostrarMonto } from "../../_cliente/dinero";
 import { Button, variantesBoton } from "../../_ui/button";
+import { Correo } from "../../_ui/correo";
 import { cn } from "../../_ui/utils";
 import { problemaDe, useContextoEspacio, useLista } from "./_cuentas/consultas";
 import { ETIQUETA_TIPO, etiquetaTitular } from "./_cuentas/etiquetas";
@@ -40,13 +41,23 @@ function Esqueleto() {
 function DatosDeCuenta({ cuenta }: { cuenta: SalidaCuenta }) {
   return (
     <>
-      <span className="min-w-0">
-        <span className="block break-words text-base font-semibold">{cuenta.name}</span>
-        <span className="block text-sm text-muted-foreground">
-          {etiquetaTitular(cuenta.holder)} · {ETIQUETA_TIPO[cuenta.type]}
+      <span className="min-w-0 flex-1">
+        <span data-testid="cuenta-nombre" className="block break-words text-base font-semibold">
+          {cuenta.name}
+        </span>
+        <span
+          data-testid="cuenta-titular"
+          className="block break-words text-sm text-muted-foreground"
+        >
+          <Correo valor={etiquetaTitular(cuenta.holder)} /> · {ETIQUETA_TIPO[cuenta.type]}
         </span>
       </span>
-      <span className="shrink-0 text-base font-semibold">{mostrarMonto(cuenta.balance)}</span>
+      <span
+        data-testid="cuenta-monto"
+        className="shrink-0 whitespace-nowrap text-base font-semibold"
+      >
+        {mostrarMonto(cuenta.balance)}
+      </span>
     </>
   );
 }
@@ -110,7 +121,7 @@ function Contenido({
   return (
     <>
       <div className={cn(TARJETA, "mt-4")}>
-        <p className="text-sm text-muted-foreground">Saldo total</p>
+        <h2>Saldo total</h2>
         <p data-testid="saldo-total" className="font-display text-3xl text-foreground">
           {mostrarMonto(datos.totals.total)}
         </p>
@@ -121,8 +132,10 @@ function Contenido({
               data-testid="fila-titular"
               className="flex items-center justify-between gap-3 py-2 text-base"
             >
-              <span className="min-w-0 break-words">{etiquetaTitular(t.holder)}</span>
-              <span className="shrink-0">{mostrarMonto(t.balance)}</span>
+              <span className="min-w-0 flex-1 break-words">
+                <Correo valor={etiquetaTitular(t.holder)} />
+              </span>
+              <span className="shrink-0 whitespace-nowrap">{mostrarMonto(t.balance)}</span>
             </li>
           ))}
         </ul>
@@ -141,41 +154,43 @@ function Contenido({
       ) : (
         <>
           {activas.length > 0 ? (
-            <ul
-              aria-label="Cuentas activas"
-              className={cn(TARJETA, "mt-4 divide-y divide-border py-2")}
-            >
-              {activas.map((c) => (
-                <li key={c.id}>
-                  <Link href={`/cuentas/${c.id}`} data-testid="fila-cuenta" className={FILA}>
-                    <DatosDeCuenta cuenta={c} />
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-5 shrink-0 text-muted-foreground"
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className={cn(TARJETA, "mt-4")}>
+              <h2>Cuentas</h2>
+              <ul className="mt-2 divide-y divide-border">
+                {activas.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/cuentas/${c.id}`} data-testid="fila-cuenta" className={FILA}>
+                      <DatosDeCuenta cuenta={c} />
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-5 shrink-0 text-muted-foreground"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           {crear}
           {archivadas.length > 0 ? (
             <div className="mt-6">
-              <Button
-                variant="ghost"
-                className="w-full justify-between"
-                aria-expanded={verArchivadas}
-                onClick={alAlternar}
-              >
-                Archivadas ({archivadas.length})
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(
-                    "size-5 shrink-0 transition-transform",
-                    verArchivadas && "rotate-90",
-                  )}
-                />
-              </Button>
+              <h3>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between"
+                  aria-expanded={verArchivadas}
+                  onClick={alAlternar}
+                >
+                  Archivadas ({archivadas.length})
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                      "size-5 shrink-0 transition-transform",
+                      verArchivadas && "rotate-90",
+                    )}
+                  />
+                </Button>
+              </h3>
               {verArchivadas ? (
                 <ul
                   aria-label="Cuentas archivadas"
