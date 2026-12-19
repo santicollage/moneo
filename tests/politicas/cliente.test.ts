@@ -244,3 +244,39 @@ describe("c21 salir borra el token pendiente", () => {
     );
   });
 });
+
+// ───────── F6-02b ─────────
+describe("c45 las claves de consulta de Cuentas empiezan por el spaceId", () => {
+  const CLAVES = "src/app/(vistas)/cuentas/_cuentas/claves.ts";
+  const CARPETA = "src/app/(vistas)/cuentas/";
+  // `nombre: (spaceId: string, …) => [spaceId, "cuentas", …] as const`
+  const FILAS = /^\s*(\w+):\s*\(([^)]*)\)\s*=>\s*\[([^\]]*)\]/gm;
+  const primerElemento = (lista: string) => lista.split(",")[0]?.trim();
+
+  it("la regla distingue una clave buena de una mala", () => {
+    const buena = 'lista: (spaceId: string) => [spaceId, "cuentas", "lista"] as const,';
+    const mala = 'lista: (spaceId: string) => ["cuentas", "lista"] as const,';
+    expect([...buena.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual(["spaceId"]);
+    expect([...mala.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual(['"cuentas"']);
+  });
+
+  it("c45 cada clave de claves.ts arranca con spaceId (y la prueba sí leyó claves)", () => {
+    const codigo = sinComentarios(readFileSync(CLAVES, "utf8"));
+    const filas = [...codigo.matchAll(FILAS)];
+    expect(filas.length).toBeGreaterThanOrEqual(3);
+    const malas = filas.filter((m) => primerElemento(m[3] ?? "") !== "spaceId").map((m) => m[1]);
+    expect(malas).toEqual([]);
+    // el spaceId es además el primer parámetro de la función
+    const sinParametro = filas.filter((m) => !/^\s*spaceId\b/.test(m[2] ?? "")).map((m) => m[1]);
+    expect(sinParametro).toEqual([]);
+  });
+
+  it("c45 ninguna pantalla de Cuentas escribe una clave a mano: todas salen de `claves.`", () => {
+    const delModulo = leidos().filter(({ f }) => f.startsWith(CARPETA) && f !== CLAVES);
+    const usos = delModulo.flatMap(({ f, codigo }) =>
+      [...codigo.matchAll(/queryKey\s*:\s*([^\n,}]*)/g)].map((m) => ({ f, valor: m[1]?.trim() })),
+    );
+    expect(usos.length).toBeGreaterThanOrEqual(4);
+    expect(usos.filter((u) => !u.valor?.startsWith("claves.")).map((u) => u.f)).toEqual([]);
+  });
+});
