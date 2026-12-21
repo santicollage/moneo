@@ -25,6 +25,13 @@ export function Ajustes() {
           <span>Espacio e invitación</span>
           <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
         </Link>
+        <Link
+          href="/plan/categorias"
+          className="mt-3 flex min-h-12 items-center justify-between gap-3 rounded-[var(--radius-control)] border border-input bg-field px-4 text-base font-medium text-foreground outline-none hover:bg-muted focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <span>Categorías</span>
+          <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+        </Link>
         <BloqueSalir />
       </div>
     </section>

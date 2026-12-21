@@ -664,7 +664,7 @@ test("24 (R) · sin respuesta o busy al editar → no se reenvía; se recarga E-
     await page.getByLabel("Nombre").fill(nombre("Dudo"));
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await expect(
-      page.getByRole("alert").filter({ hasText: /No sabemos si se guardó/ }),
+      page.getByRole("alert").filter({ hasText: /no sabemos si se guardó/i }),
       modo,
     ).toBeVisible();
     await expect.poll(() => s.estado.lecturas, modo).toBeGreaterThan(lecturas);
@@ -790,7 +790,7 @@ test("29 (R) · version_conflict al archivar → recarga y el texto del c22; sin
   for (const [modo, respuesta, texto] of [
     ["version_conflict", problema(409, "version_conflict"), TEXTO_CAMBIO_AJENO],
     ["sin respuesta", SIN_RESPUESTA, TEXTO_DUDOSO],
-    ["busy", OCUPADO, /No sabemos si se guardó/],
+    ["busy", OCUPADO, /no sabemos si se guardó/i],
   ] as const) {
     const { contexto, page, c } = await conCategoria(browser);
     const s = await simular(page, COMUN.spaceId, (e) =>
@@ -857,6 +857,15 @@ test("30 (R) · desarchivar con version_conflict → recarga y el texto del c22;
   await expect.poll(() => s.estado.lecturas).toBeGreaterThan(lecturas);
   await expect(page.getByText("Archivada", { exact: true })).toBeVisible();
   // un 200 «sin cambio» (la categoría ya estaba activa en el servidor) es éxito
+  // otra persona la desarchivó: el servidor responde 200 sin escribir y E-32 ya la trae activa
+  const u = await page.request.post(
+    `/api/v1/spaces/${COMUN.spaceId}/categories/${c.id}/unarchive`,
+    {
+      headers: { Origin: BASE },
+      data: { version: archivada.version },
+    },
+  );
+  expect(u.status()).toBe(200);
   respuesta = { status: 200, cuerpo: { ...archivada, archived: false } };
   await page.getByRole("button", { name: "Desarchivar", exact: true }).click();
   await expect(page.getByRole("button", { name: "Archivar categoría" })).toBeVisible();
