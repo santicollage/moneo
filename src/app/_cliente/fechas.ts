@@ -68,3 +68,5 @@ export function mostrarFechaHora(isoUtc: string): string {
 export function fechaDeHoy(): string {
   return new Date(Date.now() - DESFASE_BOGOTA_MS).toISOString().slice(0, 10);
 }
+
+export const diaAnterior = (iso: string): string => iso;

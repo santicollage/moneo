@@ -87,6 +87,7 @@ const PARES_COMPONENTE: [string, string][] = [
   ["ring", "highlight"],
   ["ring", "sky-1"],
   ["nav-ring", "nav"],
+  ["nav-active", "nav"], // F6-03a c53: el signo «+»
   ["ring", "field"],
   ["ring", "popover"],
   ["input", "popover"],

@@ -140,6 +140,45 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   await page.getByRole("button", { name: "Ajustar al banco" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await sinScrollHorizontal(page), "hoja de ajustar").toBe(true);
+
+  // F6-03a c52: /movimiento/nuevo con todo elegido, en Gasto y en Transferir.
+  const principal = page.getByRole("main");
+  await abrir(page, `/movimiento/nuevo?cuenta=${cuenta.id}`);
+  await expect(principal.getByText(CUENTA_LARGA).first()).toBeVisible();
+  await page.getByLabel("Monto").fill("999.999.999,99");
+  await page.getByLabel("Nota").fill("n".repeat(140));
+  await page.getByRole("button", { name: "Buscar o ver todas" }).click();
+  expect(await sinScrollHorizontal(page), "movimiento: lista de categorías").toBe(true);
+  await page.getByRole("button", { name: CATEGORIA_LARGA, exact: true }).click();
+  await page.getByRole("button", { name: SUBCATEGORIAS_LARGAS[0], exact: true }).click();
+  await expect(page.getByTestId("resumen")).toContainText(
+    `${CATEGORIA_LARGA} › ${SUBCATEGORIAS_LARGAS[0]} · ${CUENTA_LARGA} (${NOMBRE_ANA})`,
+  );
+  await expect(page.getByRole("button", { name: "Guardar" })).toBeEnabled();
+  expect(await sinScrollHorizontal(page), "movimiento: gasto").toBe(true);
+  // Los cuatro tipos caben en una línea y ninguno se corta.
+  const tipos = await page.getByTestId("tipo").evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect();
+      const texto = document.createRange();
+      texto.selectNodeContents(e);
+      const t = texto.getBoundingClientRect();
+      return { arriba: r.top, dentro: r.left >= 0 && r.right <= 360, cabe: t.right <= r.right };
+    }),
+  );
+  expect(tipos).toHaveLength(4);
+  expect(new Set(tipos.map((t) => t.arriba)).size, "una línea").toBe(1);
+  expect(
+    tipos.every((t) => t.dentro && t.cabe),
+    JSON.stringify(tipos),
+  ).toBe(true);
+  await page.getByRole("radio", { name: "Transferir" }).check();
+  await page
+    .getByRole("group", { name: "Hacia" })
+    .getByRole("radio", { name: /De Beto/ })
+    .check();
+  await expect(page.getByTestId("resumen")).toContainText(`→ De Beto (${NOMBRE_BETO})`);
+  expect(await sinScrollHorizontal(page), "movimiento: transferir").toBe(true);
   await contexto.close();
 
   // /empezar e /invitacion, con sesión pero sin espacio; la invitación es de otra dueña con espacio de 60 caracteres.
