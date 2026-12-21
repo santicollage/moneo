@@ -160,6 +160,11 @@ async function conCategoria(browser: Browser, grupo: CategoriaApi["group"] = "ne
   return { ...s, c };
 }
 const hoja = (page: Page) => page.getByRole("dialog");
+/** Abre el detalle y espera a tener los datos de E-32: lo que se cambie después ya no llega en la primera carga. */
+async function abrirDetalle(page: Page, c: CategoriaApi) {
+  await abrir(page, detalle(c.id));
+  await expect(page.getByRole("heading", { level: 1, name: c.name })).toBeVisible();
+}
 const detalle = (id: string) => `/plan/categorias/${id}`;
 
 // ───────── 0 · acceso ─────────
@@ -196,7 +201,7 @@ test("2 · /plan sigue diciendo «Próximamente» con un enlace «Categorías»;
     .getByRole("navigation", { name: "Principal" })
     .getByRole("link", { name: "Plan" });
   await expect(plan.first()).toHaveAttribute("aria-current", "page");
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await expect(page.getByRole("heading", { level: 1, name: c.name })).toBeVisible();
   await expect(plan.first()).toHaveAttribute("aria-current", "page");
   await contexto.close();
@@ -211,6 +216,10 @@ test("3, 5, 6 y 39 · cuatro tarjetas en orden (h2), subcategorías separadas po
   const { contexto, page } = await conSesion(browser, B.persona);
   const vieja = await categoriaPorApi(page, B.spaceId, "Vieja", "wants");
   await archivarCategoriaPorApi(page, B.spaceId, vieja);
+  const sembrada = (await categoriasPorApi(page, B.spaceId)).find((c) => c.name === "Alimentación");
+  const primera = sembrada?.subcategories[0];
+  if (!primera) throw new Error("falta la subcategoría");
+  await archivarSubcategoriaPorApi(page, B.spaceId, primera);
   const delServidor = await categoriasPorApi(page, B.spaceId);
 
   await abrir(page, "/plan/categorias");
@@ -235,7 +244,10 @@ test("3, 5, 6 y 39 · cuatro tarjetas en orden (h2), subcategorías separadas po
   const fila = page.getByTestId("fila-categoria").filter({ hasText: "Alimentación" });
   await expect(fila.getByTestId("categoria-nombre")).toHaveText("Alimentación");
   await expect(fila.getByTestId("categoria-subs")).toHaveText(
-    alimentacion.subcategories.map((s) => s.name).join(" · "),
+    alimentacion.subcategories
+      .filter((s) => !s.archived)
+      .map((s) => s.name)
+      .join(" · "),
   );
   await fila.click();
   await expect(page).toHaveURL(`${BASE}/plan/categorias/${alimentacion.id}`);
@@ -315,6 +327,28 @@ test("9 · el colaborador crea una categoría y la ve en la lista", async ({ bro
   await hoja(page).getByRole("button", { name: "Crear" }).click();
   await expect(hoja(page)).toHaveCount(0);
   await expect(page.getByTestId("grupo-wants").getByText(n)).toBeVisible();
+  await contexto.close();
+});
+
+test("6 · «Desarchivar» en la lista la devuelve a su grupo, con la versión vigente", async ({
+  browser,
+}) => {
+  const { contexto, page, c } = await conCategoria(browser, "savings");
+  const archivada = await archivarCategoriaPorApi(page, COMUN.spaceId, c);
+  await abrir(page, "/plan/categorias");
+  await page
+    .getByRole("heading", { level: 3, name: /^Archivadas/ })
+    .getByRole("button")
+    .click();
+  const peticion = page.waitForRequest((r) => r.url().endsWith(`/categories/${c.id}/unarchive`));
+  await page
+    .getByTestId("fila-archivada")
+    .filter({ hasText: c.name })
+    .getByRole("button", { name: "Desarchivar" })
+    .click();
+  expect((await peticion).postDataJSON()).toEqual({ version: archivada.version });
+  await expect(page.getByText("Categoría desarchivada.")).toBeVisible();
+  await expect(page.getByTestId("grupo-savings").getByText(c.name, { exact: true })).toBeVisible();
   await contexto.close();
 });
 
@@ -399,8 +433,6 @@ test("14 · name_taken con archivedId → «Ya existe «X», archivada.» y «De
   const c = await categoriaPorApi(page, COMUN.spaceId, n, "needs");
   const renombrada = await renombrarCategoriaPorApi(page, COMUN.spaceId, c, `${n} b`);
   const vuelta = await renombrarCategoriaPorApi(page, COMUN.spaceId, renombrada, n);
-  const archivada = await archivarCategoriaPorApi(page, COMUN.spaceId, vuelta);
-  expect(archivada.version).toBeGreaterThan(c.version + 1);
   const peticiones: { ruta: string; cuerpo: unknown }[] = [];
   page.on("request", (r) => {
     if (r.method() === "POST") {
@@ -408,6 +440,10 @@ test("14 · name_taken con archivedId → «Ya existe «X», archivada.» y «De
     }
   });
   await abrir(page, "/plan/categorias");
+  await expect(page.getByTestId("grupo-needs").getByText(n, { exact: true })).toBeVisible();
+  // se archiva en otro lado con la pantalla ya abierta: en memoria sigue activa
+  const archivada = await archivarCategoriaPorApi(page, COMUN.spaceId, vuelta);
+  expect(archivada.version).toBeGreaterThan(c.version + 1);
   // Se intenta crear en OTRO grupo: la archivada vuelve al suyo, no al de la hoja.
   await page.getByTestId("grupo-wants").getByRole("button", { name: "+ Categoría" }).click();
   await hoja(page).getByLabel("Nombre").fill(n);
@@ -448,6 +484,7 @@ test("15 (R) · sin respuesta o busy en E-33 → no se reenvía; se recarga E-32
       esCrearCategoria(e) ? respuesta : undefined,
     );
     await abrir(page, "/plan/categorias");
+    await expect(page.getByTestId("grupo-needs")).toBeVisible();
     const lecturas = s.estado.lecturas;
     await page.getByTestId("grupo-needs").getByRole("button", { name: "+ Categoría" }).click();
     const n = nombre("Dudosa");
@@ -489,7 +526,7 @@ test("17 y 39 · el detalle: h1 con el nombre, campo, grupos como radios, aviso,
   browser,
 }) => {
   const { contexto, page, c } = await conCategoria(browser, "savings");
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await expect(page.getByRole("heading", { level: 1, name: c.name })).toBeVisible();
   await expect(page.getByLabel("Nombre")).toHaveValue(c.name);
   const radios = page.getByRole("radio");
@@ -556,7 +593,7 @@ test("19 y 20 · sin cambios «Guardar» no envía y dice «No hay cambios para 
   page.on("request", (r) => {
     if (r.method() !== "GET") escrituras.push(`${r.method()} ${r.url()}`);
   });
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByText("No hay cambios para guardar.")).toBeVisible();
   expect(escrituras).toEqual([]);
@@ -589,7 +626,7 @@ test("21 (R) · name_taken al editar: junto al campo; con archivedId nombra a la
   await archivarCategoriaPorApi(page, COMUN.spaceId, otra);
   let respuesta: Respuesta = problema(409, "name_taken");
   await simular(page, COMUN.spaceId, (e) => (esEditarCategoria(e) ? respuesta : undefined));
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByLabel("Nombre").fill(nombre("Otro"));
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(
@@ -614,7 +651,7 @@ test("22 (R) · version_conflict → se recarga E-32, el formulario toma los dat
   const s = await simular(page, COMUN.spaceId, (e) =>
     esEditarCategoria(e) ? problema(409, "version_conflict") : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   // otra persona la renombra mientras esta pantalla está abierta
   const ajeno = nombre("Cambio ajeno");
   await renombrarCategoriaPorApi(page, COMUN.spaceId, c, ajeno);
@@ -636,7 +673,7 @@ test("23 (R) · resource_archived al editar → se recarga E-32 y la página pas
   await simular(page, COMUN.spaceId, (e) =>
     esEditarCategoria(e) ? problema(409, "resource_archived") : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await archivarCategoriaPorApi(page, COMUN.spaceId, c); // se archivó en otro lado
   await page.getByLabel("Nombre").fill(nombre("Tarde"));
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
@@ -659,7 +696,7 @@ test("24 (R) · sin respuesta o busy al editar → no se reenvía; se recarga E-
     const s = await simular(page, COMUN.spaceId, (e) =>
       esEditarCategoria(e) ? respuesta : undefined,
     );
-    await abrir(page, detalle(c.id));
+    await abrirDetalle(page, c);
     const lecturas = s.estado.lecturas;
     await page.getByLabel("Nombre").fill(nombre("Dudo"));
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
@@ -683,7 +720,7 @@ test("25 · «Archivar categoría» abre el diálogo con el texto del c25; «Can
   page.on("request", (r) => {
     if (r.method() !== "GET") escrituras.push(r.url());
   });
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Archivar categoría" }).click();
   const dialogo = page.getByRole("alertdialog");
   await expect(dialogo.getByRole("heading", { name: `¿Archivar «${c.name}»?` })).toBeVisible();
@@ -703,7 +740,7 @@ test("26 · archivar con disponible 0 → /plan/categorias, entre las archivadas
   browser,
 }) => {
   const { contexto, page, c } = await conCategoria(browser, "wants");
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Archivar categoría" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
   await expect(page).toHaveURL(`${BASE}/plan/categorias`);
@@ -734,7 +771,7 @@ test("26 (R) · con returnedToUnassigned «70000.00» → «$ 70.000 volvieron a
         }
       : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Archivar categoría" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
   await expect(page).toHaveURL(`${BASE}/plan/categorias`);
@@ -750,7 +787,7 @@ test("27 (R) · negative_available → el diálogo se cierra, el texto del c27 y
   await simular(page, COMUN.spaceId, (e) =>
     esArchivarCategoria(e) ? problema(409, "negative_available") : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Archivar categoría" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -770,7 +807,7 @@ test("28 (R) · 422 amount_out_of_range al archivar → el texto del c28", async
   await simular(page, COMUN.spaceId, (e) =>
     esArchivarCategoria(e) ? problema(422, "amount_out_of_range") : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "Archivar categoría" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -796,7 +833,7 @@ test("29 (R) · version_conflict al archivar → recarga y el texto del c22; sin
     const s = await simular(page, COMUN.spaceId, (e) =>
       esArchivarCategoria(e) ? respuesta : undefined,
     );
-    await abrir(page, detalle(c.id));
+    await abrirDetalle(page, c);
     const lecturas = s.estado.lecturas;
     await page.getByRole("button", { name: "Archivar categoría" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
@@ -819,7 +856,7 @@ test("30 · una archivada se ve en solo lectura con «Desarchivar»; al desarchi
     COMUN.spaceId,
     (await categoriasPorApi(page, COMUN.spaceId)).find((x) => x.id === c.id) ?? c,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await expect(page.getByRole("heading", { level: 1, name: c.name })).toBeVisible();
   await expect(page.getByText("Archivada", { exact: true })).toBeVisible();
   await expect(page.getByTestId("grupo-actual")).toHaveText("Deseos");
@@ -850,7 +887,7 @@ test("30 (R) · desarchivar con version_conflict → recarga y el texto del c22;
   const s = await simular(page, COMUN.spaceId, (e) =>
     esDesarchivarCategoria(e) ? respuesta : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   const lecturas = s.estado.lecturas;
   await page.getByRole("button", { name: "Desarchivar", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: TEXTO_CAMBIO_AJENO })).toBeVisible();
@@ -868,6 +905,7 @@ test("30 (R) · desarchivar con version_conflict → recarga y el texto del c22;
   expect(u.status()).toBe(200);
   respuesta = { status: 200, cuerpo: { ...archivada, archived: false } };
   await page.getByRole("button", { name: "Desarchivar", exact: true }).click();
+  await expect(page.getByText("Categoría desarchivada.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Archivar categoría" })).toBeVisible();
   await contexto.close();
 });
@@ -882,7 +920,7 @@ test("31, 32 y 34 · crear, tocar para renombrar y archivar una subcategoría; a
   page.on("request", (r) => {
     if (r.method() !== "GET") escrituras.push(`${r.method()} ${new URL(r.url()).pathname}`);
   });
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   // c32: crear (con validación del nombre del c10)
   await page.getByRole("button", { name: "+ Subcategoría" }).click();
   await expect(hoja(page).getByText("Nueva subcategoría")).toBeVisible();
@@ -946,7 +984,7 @@ test("33 · name_taken en subcategoría: sin archivedId el texto del c33; con ar
   const vieja = nombre("Vieja");
   const archivada = await subcategoriaPorApi(page, COMUN.spaceId, c.id, vieja);
   await archivarSubcategoriaPorApi(page, COMUN.spaceId, archivada);
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await page.getByRole("button", { name: "+ Subcategoría" }).click();
   await hoja(page).getByLabel("Nombre").fill(viva);
   await hoja(page).getByRole("button", { name: "Crear" }).click();
@@ -976,7 +1014,7 @@ test("34 (R) · version_conflict al renombrar una subcategoría → recarga y el
   const s = await simular(page, COMUN.spaceId, (e) =>
     esEditarSub(e) ? problema(409, "version_conflict") : undefined,
   );
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   const lecturas = s.estado.lecturas;
   await page.getByTestId("fila-subcategoria").filter({ hasText: sub.name }).click();
   await hoja(page).getByLabel("Nombre").fill(nombre("Otro"));
@@ -984,6 +1022,42 @@ test("34 (R) · version_conflict al renombrar una subcategoría → recarga y el
   await expect(page.getByRole("alert").filter({ hasText: TEXTO_CAMBIO_AJENO })).toBeVisible();
   await expect.poll(() => s.estado.lecturas).toBeGreaterThan(lecturas);
   expect(s.escrituras).toHaveLength(1);
+  await contexto.close();
+});
+
+test("36 (R) · E-39 confirmado sin respuesta: la hoja se cierra y la página dice la duda", async ({
+  browser,
+}) => {
+  const { contexto, page, c } = await conCategoria(browser);
+  const sub = await subcategoriaPorApi(page, COMUN.spaceId, c.id, nombre("Sub"));
+  await simular(page, COMUN.spaceId, (e) => (esArchivarSub(e) ? SIN_RESPUESTA : undefined));
+  await abrirDetalle(page, c);
+  await page.getByTestId("fila-subcategoria").filter({ hasText: sub.name }).click();
+  await archivarSubcategoriaPorApi(page, COMUN.spaceId, sub); // sí se guardó, pero la respuesta no llega
+  await hoja(page).getByRole("button", { name: "Archivar", exact: true }).click();
+  await expect(hoja(page)).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: TEXTO_DUDOSO })).toBeVisible();
+  await expect(page).toHaveURL(`${BASE}${detalle(c.id)}`);
+  await contexto.close();
+});
+
+test("34 (R) · tras version_conflict la hoja toma el nombre nuevo: «Guardar» no pisa el cambio ajeno", async ({
+  browser,
+}) => {
+  const { contexto, page, c } = await conCategoria(browser);
+  const sub = await subcategoriaPorApi(page, COMUN.spaceId, c.id, nombre("Sub"));
+  await abrirDetalle(page, c);
+  await page.getByTestId("fila-subcategoria").filter({ hasText: sub.name }).click();
+  const ajeno = nombre("Ajeno");
+  const r = await page.request.patch(`/api/v1/spaces/${COMUN.spaceId}/subcategories/${sub.id}`, {
+    headers: { Origin: BASE },
+    data: { name: ajeno, version: sub.version },
+  });
+  expect(r.status()).toBe(200);
+  await hoja(page).getByLabel("Nombre").fill(nombre("Mío"));
+  await hoja(page).getByRole("button", { name: "Guardar" }).click();
+  await expect(hoja(page).getByRole("alert").filter({ hasText: TEXTO_CAMBIO_AJENO })).toBeVisible();
+  await expect(hoja(page).getByLabel("Nombre")).toHaveValue(ajeno);
   await contexto.close();
 });
 
@@ -1005,7 +1079,7 @@ test("35 (R) · resource_archived en E-37, E-38, E-39 o E-40 → la hoja se cier
       if (v === "E-40" && esDesarchivarSub(e)) return conflicto;
       return undefined;
     });
-    await abrir(page, detalle(c.id));
+    await abrirDetalle(page, c);
     await archivarCategoriaPorApi(page, COMUN.spaceId, c); // se archivó en otro lado
     const lecturas = s.estado.lecturas;
     if (v === "E-37") {
@@ -1054,7 +1128,7 @@ test("36 (R) · sin respuesta en E-37 → no se reenvía y «No sabemos si se cr
       if (v === "E-40" && esDesarchivarSub(e)) return SIN_RESPUESTA;
       return undefined;
     });
-    await abrir(page, detalle(c.id));
+    await abrirDetalle(page, c);
     const lecturas = s.estado.lecturas;
     if (v === "E-37") {
       await page.getByRole("button", { name: "+ Subcategoría" }).click();
@@ -1095,7 +1169,7 @@ test("39 · encabezados del detalle: nombre h1; «Subcategorías» y «Archivada
   const { contexto, page, c } = await conCategoria(browser);
   const sub = await subcategoriaPorApi(page, COMUN.spaceId, c.id, nombre("Sub"));
   await archivarSubcategoriaPorApi(page, COMUN.spaceId, sub);
-  await abrir(page, detalle(c.id));
+  await abrirDetalle(page, c);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(c.name);
   await expect(
     page.getByRole("heading", { level: 3, name: "Subcategorías", exact: true }),

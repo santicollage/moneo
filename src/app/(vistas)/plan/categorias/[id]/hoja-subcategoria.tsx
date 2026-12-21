@@ -26,14 +26,15 @@ import {
 } from "../_categorias/textos";
 import { cuerpoRenombrar, validarNombre } from "../_categorias/validacion";
 
+type Mensaje = { tipo: "error" | "info"; texto: string };
 type Props = {
   abierta: boolean;
   subcategoria: SalidaSubcategoria;
   categoriaId: string;
   spaceId: string;
   alCerrar: () => void;
-  /** Sale bien (o la categoría se archivó): cierra la hoja y, si hay texto, lo dice en la página. */
-  alTerminar: (texto?: string) => void;
+  /** Cierra la hoja y, si hay aviso, lo dice en la página. */
+  alTerminar: (aviso?: Mensaje) => void;
 };
 
 export function HojaSubcategoria({ abierta, alCerrar, ...resto }: Props) {
@@ -61,12 +62,38 @@ function Cuerpo({
   const escribir = useEscribir();
   const recargar = useRecargas(spaceId);
   const [nombre, setNombre] = useState(subcategoria.name);
+  // Si la subcategoría cambió en el servidor (recarga), el campo toma el nombre nuevo: nunca se pisa lo ajeno a ciegas.
+  const [version, setVersion] = useState(subcategoria.version);
+  if (version !== subcategoria.version) {
+    setVersion(subcategoria.version);
+    setNombre(subcategoria.name);
+  }
   const [errorCampo, setErrorCampo] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<{ tipo: "error" | "info"; texto: string } | null>(null);
+  const [aviso, setAviso] = useState<Mensaje | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
 
-  useEffect(() => () => alOcupar(false), [alOcupar]);
+  const montada = useRef(true);
+  useEffect(() => {
+    montada.current = true;
+    return () => {
+      montada.current = false;
+      alOcupar(false);
+    };
+  }, [alOcupar]);
+
+  /**
+   * Conflicto o duda: se recarga E-32 y se dice; nunca se reenvía. Si la hoja ya no puede estar (la subcategoría llegó
+   * archivada, o la persona salió con el atrás), el aviso lo dice la página.
+   */
+  async function recargarYDecir(texto: string) {
+    const mensaje: Mensaje = { tipo: "error", texto };
+    setAviso(mensaje);
+    const lista = await recargar.recargarYa();
+    const categoria = lista?.categories.find((c) => c.id === categoriaId);
+    const sigue = categoria?.subcategories.some((s) => s.id === subcategoria.id && !s.archived);
+    if (!montada.current || (lista && !sigue)) alTerminar(mensaje);
+  }
 
   async function ejecutar(accion: () => Promise<void>) {
     if (enCurso.current) return;
@@ -103,25 +130,27 @@ function Cuerpo({
       const d = decidirEditar(r.ok ? { ok: true } : r, "subcategoria");
       if (d.tipo === "guardada") {
         await recargar.recargarYa();
-        alTerminar(TEXTO_GUARDADO);
+        alTerminar({ tipo: "info", texto: TEXTO_GUARDADO });
       } else if (d.tipo === "nombre_tomado") {
         setErrorCampo(d.texto);
       } else if (d.tipo === "existe_archivada") {
-        const a = buscarArchivada(
-          recargar.enMemoria()?.categories ?? [],
-          d.archivedId,
-          categoriaId,
-        );
+        const a =
+          buscarArchivada(recargar.enMemoria()?.categories ?? [], d.archivedId, categoriaId) ??
+          buscarArchivada(
+            (await recargar.recargarYa())?.categories ?? [],
+            d.archivedId,
+            categoriaId,
+          );
         setErrorCampo(
           a ? textoYaExisteArchivadaAlEditar(a.name) : "Ya existe una subcategoría con ese nombre.",
         );
       } else if (d.tipo === "solo_lectura" || d.tipo === "no_existe") {
         void recargar.recargarYa();
         alTerminar();
+      } else if (d.tipo === "conflicto" || d.tipo === "dudosa") {
+        await recargarYDecir(d.texto);
       } else {
-        // conflicto, duda u otro error: se recarga y la hoja sigue abierta; nunca se reenvía.
         setAviso({ tipo: "error", texto: d.texto });
-        if (d.tipo === "conflicto" || d.tipo === "dudosa") void recargar.recargarYa();
       }
     });
   }
@@ -139,9 +168,10 @@ function Cuerpo({
       } else if (d.tipo === "solo_lectura" || d.tipo === "no_existe") {
         void recargar.recargarYa();
         alTerminar();
+      } else if (d.tipo === "recargar") {
+        await recargarYDecir(d.texto);
       } else {
         setAviso({ tipo: "error", texto: d.texto });
-        if (d.tipo === "recargar") void recargar.recargarYa();
       }
     });
   }

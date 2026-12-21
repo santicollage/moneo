@@ -147,7 +147,10 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
       } else if (d.tipo === "nombre_tomado") {
         form.setError("name", { type: "server", message: d.texto });
       } else if (d.tipo === "existe_archivada") {
-        const a = buscarArchivada(recargar.enMemoria()?.categories ?? [], d.archivedId);
+        // Si la archivada aún no está en memoria, primero se recarga E-32.
+        const a =
+          buscarArchivada(recargar.enMemoria()?.categories ?? [], d.archivedId) ??
+          buscarArchivada((await recargar.recargarYa())?.categories ?? [], d.archivedId);
         form.setError("name", {
           type: "server",
           message: a
@@ -404,6 +407,7 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
               hoja.cerrar();
             }}
             alSoloLectura={hoja.cerrar}
+            alPerder={(texto) => setAviso({ tipo: "error", texto })}
           />
           {subAbierta ? (
             <HojaSubcategoria
@@ -412,8 +416,8 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
               categoriaId={categoria.id}
               spaceId={spaceId}
               alCerrar={hoja.cerrar}
-              alTerminar={(texto) => {
-                if (texto !== undefined) setAviso({ tipo: "info", texto });
+              alTerminar={(nuevo) => {
+                if (nuevo !== undefined) setAviso(nuevo);
                 hoja.cerrar();
               }}
             />

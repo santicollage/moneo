@@ -24,6 +24,9 @@ export function useHojaEnUrl(param: string) {
       router.push(`${ruta}?${param}=${encodeURIComponent(nuevo)}`, { scroll: false });
     },
     cerrar() {
+      // Si la persona ya salió con el atrás (petición en vuelo), no hay nada que cerrar.
+      const aqui = window.location;
+      if (aqui.pathname !== ruta || !new URLSearchParams(aqui.search).has(param)) return;
       if (abiertaPorNosotros.current) {
         abiertaPorNosotros.current = false;
         router.back();

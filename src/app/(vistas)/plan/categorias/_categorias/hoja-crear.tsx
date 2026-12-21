@@ -42,6 +42,8 @@ export type PropsHojaCrear = {
   alTerminar: (texto: string) => void;
   /** La categoría está archivada: cierra la hoja y la página pasa a solo lectura. */
   alSoloLectura: () => void;
+  /** La duda llegó cuando la hoja ya no estaba (atrás con la petición en vuelo): la dice la página. */
+  alPerder: (texto: string) => void;
 };
 
 export function HojaCrear({ abierta, alCerrar, titulo, ...resto }: PropsHojaCrear) {
@@ -68,6 +70,7 @@ function Cuerpo({
   desarchivar,
   alTerminar,
   alSoloLectura,
+  alPerder,
   alOcupar,
 }: Omit<PropsHojaCrear, "abierta" | "titulo" | "alCerrar"> & {
   alOcupar: (enVuelo: boolean) => void;
@@ -81,7 +84,14 @@ function Cuerpo({
   const enCurso = useRef(false);
 
   // Si la hoja se desmonta con la petición en vuelo, el bloqueo de cierre no se queda puesto.
-  useEffect(() => () => alOcupar(false), [alOcupar]);
+  const montada = useRef(true);
+  useEffect(() => {
+    montada.current = true;
+    return () => {
+      montada.current = false;
+      alOcupar(false);
+    };
+  }, [alOcupar]);
 
   async function ejecutar(accion: () => Promise<void>) {
     if (enCurso.current) return;
@@ -129,9 +139,11 @@ function Cuerpo({
       } else if (d.tipo === "dudosa") {
         // No se reenvía: se recarga y la hoja conserva lo escrito.
         setAviso(d.texto);
-        void recargar.recargarYa();
+        await recargar.recargarYa();
+        if (!montada.current) alPerder(d.texto);
       } else {
         setAviso(d.texto);
+        if (d.tipo === "no_existe") void recargar.recargarYa();
       }
     });
   }
