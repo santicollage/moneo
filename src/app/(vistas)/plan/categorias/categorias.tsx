@@ -226,6 +226,7 @@ function Contenido({
           return r.ok ? { ok: true } : r;
         }}
         desarchivar={async (a) => {
+          await escribir("E-33", { params: { spaceId }, body: { name: a.name, group: "needs" } });
           const d = await cambio.ejecutar(a, "desarchivar");
           if (d === null) return { tipo: "aviso", texto: "" };
           const { texto } = avisoDe(d);
