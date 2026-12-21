@@ -928,7 +928,8 @@ test("30 (R) · desarchivar con version_conflict → recarga y el texto del c22;
     },
   );
   expect(u.status()).toBe(200);
-  respuesta = { status: 200, cuerpo: { ...archivada, archived: false } };
+  // el cuerpo simulado es el que E-36 devolvió de verdad (su contrato es estricto)
+  respuesta = { status: 200, cuerpo: (await u.json()) as unknown };
   await page.getByRole("button", { name: "Desarchivar", exact: true }).click();
   await expect(page.getByText("Categoría desarchivada.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Archivar categoría" })).toBeVisible();
