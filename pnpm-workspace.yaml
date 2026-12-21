@@ -27,3 +27,9 @@ auditConfig:
     # Quitar cuando @prisma/config traiga effect >= 3.22.1, o si Moneo importa effect, o si el
     # runtime del cliente lo usa. Revisar el 2027-01-11.
     - GHSA-7589-6fvf-x4pw
+    # GHSA-f763-mv98-7rv9 (mysql2 <= 3.24.6, inyección SQL si el servidor MySQL usa NO_BACKSLASH_ESCAPES;
+    # parche en 3.25.0). Tolerado el 2026-12-21: solo llega por prisma (CLI, devDependency), que lo fija
+    # en 3.24.4. Moneo usa PostgreSQL y nunca abre una conexión de MySQL; `pnpm audit --prod` limpio.
+    # Quitar cuando prisma traiga mysql2 >= 3.25.0, o si Moneo importa mysql2, o si `pnpm audit --prod`
+    # lo muestra. Revisar el 2027-01-11.
+    - GHSA-f763-mv98-7rv9
