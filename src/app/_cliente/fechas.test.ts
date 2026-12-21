@@ -1,6 +1,7 @@
 // F6-01a · casos 13 a 15 (RNF-IDI-04, RN-15)
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  diaAnterior,
   fechaDeHoy,
   mostrarFecha,
   mostrarFechaHora,
@@ -94,5 +95,21 @@ describe("c13 (F6-02b) la fecha de hoy en Bogotá", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-20T10:00:00Z"));
     expect(fechaDeHoy()).toBe("2026-12-20");
+  });
+});
+
+// ───────── F6-03a ─────────
+describe("c20 diaAnterior", () => {
+  it.each([
+    ["2026-12-01", "2026-11-30"],
+    ["2027-01-01", "2026-12-31"],
+    ["2028-03-01", "2028-02-29"],
+    ["2027-03-01", "2027-02-28"],
+    ["2026-12-21", "2026-12-20"],
+  ])("c20 el día antes de %s es %s", (iso, esperado) => {
+    expect(diaAnterior(iso)).toBe(esperado);
+  });
+  it("c20 una fecha mal formada no pasa en silencio", () => {
+    expect(() => diaAnterior("01/12/2026")).toThrow();
   });
 });

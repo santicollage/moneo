@@ -1,0 +1,167 @@
+// F6-03a · casos 35, 36, 43 y 47 a 50 (U): quién ve qué aviso y qué dice /entrar.
+import { describe, expect, it } from "vitest";
+import {
+  avisosVisibles,
+  ESTADO_INICIAL,
+  reducirAvisos,
+  type AccionAvisos,
+  type Aviso,
+} from "./estado";
+
+const ANA = "ana";
+const BETO = "beto";
+const aviso = (clave: string, parcial: Partial<Aviso> = {}): Aviso => ({
+  clave,
+  perfilId: ANA,
+  texto: `texto ${clave}`,
+  estado: "normal",
+  fijo: false,
+  ...parcial,
+});
+const DUDA = aviso("k1", { texto: "duda", estado: "duda", fijo: true });
+const correr = (...acciones: AccionAvisos[]) => acciones.reduce(reducirAvisos, ESTADO_INICIAL);
+
+describe("c36 el aviso es de quien lo generó", () => {
+  it("c36 otra persona en la misma pestaña no lo ve; sin persona, nadie", () => {
+    const e = correr({ tipo: "resuelto", clave: "k1", aviso: aviso("k1") });
+    expect(avisosVisibles(e, ANA)).toHaveLength(1);
+    expect(avisosVisibles(e, BETO)).toEqual([]);
+    expect(avisosVisibles(e, undefined)).toEqual([]);
+  });
+  it("c36 salir lo borra todo", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k2", pendiente: "duda" },
+      { tipo: "resuelto", clave: "k1", aviso: aviso("k1") },
+      { tipo: "salio" },
+    );
+    expect(e).toEqual(ESTADO_INICIAL);
+  });
+  it("c35 «Cerrar aviso» quita ese y deja los demás", () => {
+    const e = correr(
+      { tipo: "resuelto", clave: "k1", aviso: DUDA },
+      { tipo: "resuelto", clave: "k2", aviso: aviso("k2") },
+      { tipo: "cerrar", clave: "k2" },
+    );
+    expect(e.avisos).toEqual([DUDA]);
+  });
+});
+
+describe("c43 salir con el envío en vuelo o en duda", () => {
+  it("c43 deja el aviso de duda", () => {
+    for (const enVuelo of [true, false]) {
+      const e = correr(
+        { tipo: "declarar", clave: "k1", pendiente: "duda" },
+        { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo },
+      );
+      expect(e.avisos).toEqual([DUDA]);
+    }
+  });
+  it("c43 si el envío termina bien después, queda solo el de guardado", () => {
+    const guardado = aviso("k1");
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+      { tipo: "resuelto", clave: "k1", aviso: guardado },
+    );
+    expect(e.avisos).toEqual([guardado]);
+    expect(e.pendientes).toEqual({});
+  });
+  it("c43 guardar otro movimiento no calla la duda del anterior", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: false },
+      { tipo: "resuelto", clave: "k2", aviso: aviso("k2") },
+    );
+    expect(e.avisos.map((a) => a.clave)).toEqual(["k1", "k2"]);
+  });
+  it("salir sin haber enviado no deja aviso ni pendiente", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "sin_enviar" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: false },
+    );
+    expect(e).toEqual(ESTADO_INICIAL);
+  });
+});
+
+describe("c47 a c50 lo que dice /entrar", () => {
+  const PERDIDA: AccionAvisos = { tipo: "sesion_perdida" };
+  it("c49 un 401 ajeno con algo sin enviar: no se guardó; con el formulario vacío, nada", () => {
+    expect(correr({ tipo: "declarar", clave: "k1", pendiente: "sin_enviar" }, PERDIDA).entrar).toBe(
+      "no_guardado",
+    );
+    expect(correr(PERDIDA).entrar).toBeNull();
+    expect(
+      correr(
+        { tipo: "declarar", clave: "k1", pendiente: "sin_enviar" },
+        { tipo: "declarar", clave: "k1", pendiente: "nada" },
+        PERDIDA,
+      ).entrar,
+    ).toBeNull();
+  });
+  it("un 401 ajeno con un envío en vuelo o en duda: no se sabe; un segundo 401 no lo cambia", () => {
+    const e = correr({ tipo: "declarar", clave: "k1", pendiente: "duda" }, PERDIDA, PERDIDA);
+    expect(e.entrar).toBe("duda");
+  });
+  it("c50 perder la sesión desmonta el formulario y eso no deja un aviso con montos", () => {
+    const e = correr({ tipo: "declarar", clave: "k1", pendiente: "duda" }, PERDIDA, {
+      tipo: "abandonar",
+      clave: "k1",
+      aviso: DUDA,
+      enVuelo: true,
+    });
+    expect(e.avisos).toEqual([]);
+    expect(e.entrar).toBe("duda");
+  });
+  it("c47 y c48 el 401 propio de E-29 manda sobre lo que se dedujo", () => {
+    const antes: AccionAvisos[] = [{ tipo: "declarar", clave: "k1", pendiente: "duda" }, PERDIDA];
+    expect(correr(...antes, { tipo: "sesion_propia", clave: "k1", duda: false }).entrar).toBe(
+      "no_guardado",
+    );
+    expect(correr(...antes, { tipo: "sesion_propia", clave: "k1", duda: true }).entrar).toBe(
+      "duda",
+    );
+  });
+  it("c47 si ya había salido del formulario, el 401 propio reemplaza su aviso de duda", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+      PERDIDA,
+      { tipo: "sesion_propia", clave: "k1", duda: false },
+    );
+    expect(e.avisos).toEqual([]);
+    expect(e.entrar).toBe("no_guardado");
+  });
+  it("si E-29 termina bien después de perder la sesión, /entrar deja de decir que no se sabe", () => {
+    const e = correr({ tipo: "declarar", clave: "k1", pendiente: "duda" }, PERDIDA, {
+      tipo: "resuelto",
+      clave: "k1",
+      aviso: aviso("k1"),
+    });
+    expect(e.entrar).toBeNull();
+    expect(e.avisos).toHaveLength(1);
+  });
+  it("si E-29 termina en duda después de perder la sesión, /entrar lo sigue diciendo y no hay montos", () => {
+    const e = correr({ tipo: "declarar", clave: "k1", pendiente: "duda" }, PERDIDA, {
+      tipo: "quedo_en_duda",
+      clave: "k1",
+      aviso: DUDA,
+    });
+    expect(e.entrar).toBe("duda");
+    expect(e.avisos).toEqual([]);
+  });
+  it("si salió y luego quedó en duda, su aviso sigue y ya no hay nada pendiente", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+      { tipo: "quedo_en_duda", clave: "k1", aviso: DUDA },
+    );
+    expect(e.avisos).toEqual([DUDA]);
+    expect(e.pendientes).toEqual({});
+  });
+  it("c50 entrar borra el aviso de /entrar", () => {
+    const e = correr({ tipo: "declarar", clave: "k1", pendiente: "sin_enviar" }, PERDIDA, {
+      tipo: "entro",
+    });
+    expect(e.entrar).toBeNull();
+  });
+});

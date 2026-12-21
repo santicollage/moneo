@@ -389,3 +389,52 @@ describe("c37 las claves de consulta de Categorías empiezan por el spaceId y li
     expect(llamadas).toHaveLength(1);
   });
 });
+
+// ───────── F6-03a ─────────
+describe("c51 las claves de consulta de Movimientos empiezan por el spaceId", () => {
+  const CARPETA = "src/app/(vistas)/movimiento/";
+  const CLAVES = `${CARPETA}_movimiento/claves.ts`;
+  // `nombre: (spaceId: string, …) => [spaceId, …] as const`
+  const FILAS = /^\s*(\w+):\s*\(([^)]*)\)\s*=>\s*\[([^\]]*)\]/gm;
+  const primerElemento = (lista: string) => lista.split(",")[0]?.trim();
+  const delModulo = () => leidos().filter(({ f }) => f.startsWith(CARPETA) && f !== CLAVES);
+
+  it("la regla distingue una clave buena de una mala", () => {
+    const buena = 'contexto: (spaceId: string) => [spaceId, "movimientos", "registro"] as const,';
+    const mala = 'contexto: (spaceId: string) => ["movimientos", "registro"] as const,';
+    expect([...buena.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual(["spaceId"]);
+    expect([...mala.matchAll(FILAS)].map((m) => primerElemento(m[3] ?? ""))).toEqual([
+      '"movimientos"',
+    ]);
+  });
+
+  it("c51 cada clave de claves.ts arranca con spaceId, y la prueba leyó TODAS las claves", () => {
+    const codigo = sinComentarios(readFileSync(CLAVES, "utf8"));
+    const filas = [...codigo.matchAll(FILAS)];
+    expect(filas.length).toBeGreaterThanOrEqual(3);
+    expect(filas).toHaveLength([...codigo.matchAll(/=>/g)].length);
+    expect(filas.filter((m) => primerElemento(m[3] ?? "") !== "spaceId").map((m) => m[1])).toEqual(
+      [],
+    );
+    expect(filas.filter((m) => !/^\s*spaceId\b/.test(m[2] ?? "")).map((m) => m[1])).toEqual([]);
+  });
+
+  it("c51 ninguna pantalla escribe una clave a mano: todas salen de `claves.`", () => {
+    const usos = delModulo().flatMap(({ f, codigo }) =>
+      [...codigo.matchAll(/queryKey\s*:\s*([^\n,}]*)/g)].map((m) => ({ f, valor: m[1]?.trim() })),
+    );
+    expect(usos.length).toBeGreaterThanOrEqual(3);
+    expect(usos.filter((u) => !u.valor?.startsWith("claves.")).map((u) => u.f)).toEqual([]);
+  });
+});
+
+describe("c36 y c50 salir y entrar limpian los avisos antes de navegar", () => {
+  it.each([
+    ["src/app/_sesion/salir.tsx", 'tipo: "salio"'],
+    ["src/app/entrar/formulario.tsx", 'tipo: "entro"'],
+  ])("%s", (f, accion) => {
+    const codigo = sinComentarios(readFileSync(f, "utf8"));
+    expect(codigo).toContain(accion);
+    expect(codigo.indexOf(accion)).toBeLessThan(codigo.indexOf("router.replace("));
+  });
+});

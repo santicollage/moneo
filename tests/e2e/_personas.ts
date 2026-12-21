@@ -132,6 +132,8 @@ export async function cuentaPorApi(
     type?: string;
     holder?: { kind: "member"; profileId: string } | { kind: "shared" };
     openingBalance?: string;
+    /** Por defecto, hoy: con «Ayer» E-29 daría 422 `date_out_of_range`. */
+    openedOn?: string;
   } = {},
 ): Promise<CuentaApi> {
   const r = await page.request.post(`/api/v1/spaces/${spaceId}/accounts`, {
@@ -140,7 +142,7 @@ export async function cuentaPorApi(
       name: parcial.name ?? `Cuenta ${randomBytes(3).toString("hex")}`,
       type: parcial.type ?? "savings",
       holder: parcial.holder ?? { kind: "member", profileId },
-      openedOn: hoyBogota(),
+      openedOn: parcial.openedOn ?? hoyBogota(),
       openingBalance: parcial.openingBalance ?? "0.00",
     },
   });
@@ -285,4 +287,32 @@ export async function categoriasPorApi(page: Page, spaceId: string): Promise<Cat
   const r = await page.request.get(`/api/v1/spaces/${spaceId}/categories`);
   expect(r.status()).toBe(200);
   return ((await r.json()) as { categories: CategoriaApi[] }).categories;
+}
+
+// ───────── Movimientos (F6-03a) ─────────
+/** Entra por la pantalla con la clave con la que se registró. No espera a dónde llega. */
+export async function entrarPorPantalla(page: Page, p: Persona): Promise<void> {
+  await page.getByLabel("Correo").fill(p.correo);
+  await page.getByLabel("Contraseña", { exact: true }).fill(clave);
+  await page.getByRole("button", { name: "Entrar" }).click();
+}
+
+/** Registra un movimiento (E-29) con una clave nueva. */
+export async function movimientoPorApi(
+  page: Page,
+  spaceId: string,
+  cuerpo: Record<string, unknown>,
+): Promise<void> {
+  const r = await page.request.post(`/api/v1/spaces/${spaceId}/movements`, {
+    headers: { ...ORIGEN, "Idempotency-Key": randomUUID() },
+    data: { occurredOn: hoyBogota(), ...cuerpo },
+  });
+  expect(r.status()).toBe(201);
+}
+
+/** El saldo de una cuenta (E-19), como lo da el servidor. */
+export async function saldoPorApi(page: Page, spaceId: string, cuentaId: string): Promise<string> {
+  const r = await page.request.get(`/api/v1/spaces/${spaceId}/accounts/${cuentaId}`);
+  expect(r.status()).toBe(200);
+  return ((await r.json()) as CuentaApi).balance;
 }

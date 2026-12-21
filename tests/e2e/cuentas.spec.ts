@@ -535,7 +535,7 @@ for (const [titulo, respuesta] of [
 }
 
 // ───────── C2 · detalle ─────────
-test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; con saldo, «Archivar» inactivo y el motivo; sin movimientos ni «Transferir»", async ({
+test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; con saldo, «Archivar» inactivo y el motivo; sin «Movimientos»", async ({
   browser,
 }) => {
   const { contexto, page } = await comoAna(browser);
@@ -558,8 +558,8 @@ test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; 
   await expect(
     page.getByText("Solo se archiva con saldo $ 0. Ajústala o transfiere primero."),
   ).toBeVisible();
-  // D6: sin movimientos ni atajos de F6-03
-  for (const prohibido of ["Transferir", "+ Gasto", "Movimientos"]) {
+  // D6: la lista de movimientos llega en F6-03b (los atajos de F6-03a tienen su prueba en movimiento.spec.ts)
+  for (const prohibido of ["Movimientos"]) {
     await expect(page.getByRole("main").getByText(prohibido)).toHaveCount(0);
   }
   await contexto.close();
