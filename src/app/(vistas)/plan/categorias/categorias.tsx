@@ -237,6 +237,7 @@ function Contenido({
           hoja.cerrar();
         }}
         alSoloLectura={hoja.cerrar}
+        alPerder={(texto) => alAvisar({ tipo: "error", texto })}
       />
     </>
   );

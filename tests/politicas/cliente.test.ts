@@ -366,6 +366,17 @@ describe("c37 las claves de consulta de Categorías empiezan por el spaceId y li
     expect(usos.filter((u) => !u.valor?.startsWith("claves.")).map((u) => u.f)).toEqual([]);
   });
 
+  it("c37 tampoco se lee ni se escribe la caché con una clave escrita a mano", () => {
+    const usos = delModulo().flatMap(({ f, codigo }) =>
+      [
+        ...codigo.matchAll(/(?:setQueryData|getQueryData|removeQueries)(?:<[^>]*>)?\(\s*([^\n]*)/g),
+      ].map((m) => ({ f, valor: m[1] ?? "" })),
+    );
+    expect(usos.length).toBeGreaterThanOrEqual(3);
+    const malos = usos.filter((u) => !/^(\{\s*queryKey:\s*)?claves\./.test(u.valor));
+    expect(malos).toEqual([]);
+  });
+
   it("c37 lista y detalle leen E-32 por el mismo `useCategorias` y ninguno arma su propia consulta", () => {
     const lista = leidos().find((l) => l.f === LISTA);
     const detalle = leidos().find((l) => l.f === DETALLE);

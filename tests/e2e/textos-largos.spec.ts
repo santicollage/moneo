@@ -127,6 +127,13 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
     await expect(page.getByRole("main").getByText("Cargando…")).toHaveCount(0);
     await expect(page.getByTestId("esqueleto-cuentas")).toHaveCount(0);
     await expect(page.getByTestId("esqueleto-categorias")).toHaveCount(0);
+    // c38: se mide con los datos largos ya pintados, no con la página vacía
+    if (ruta.startsWith("/plan/categorias")) {
+      await expect(page.getByRole("main")).toContainText(CATEGORIA_LARGA);
+      for (const sub of SUBCATEGORIAS_LARGAS) {
+        await expect(page.getByRole("main")).toContainText(sub);
+      }
+    }
     expect(await sinScrollHorizontal(page), ruta).toBe(true);
   }
   await abrir(page, `/cuentas/${cuenta.id}`);
