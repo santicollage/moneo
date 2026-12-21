@@ -95,7 +95,14 @@ export function Detalle() {
     );
   }
   const categoria = buscarCategoria(lista.data.categories, id);
-  if (!categoria) return <NoExiste />;
+  if (!categoria && id === "") return <NoExiste />;
+  if (!categoria)
+    return (
+      <Pantalla
+        categoria={{ id, name: "", group: "needs", archived: false, version: 0, subcategories: [] }}
+        spaceId={spaceId}
+      />
+    );
   return <Pantalla categoria={categoria} spaceId={spaceId} />;
 }
 
@@ -280,7 +287,7 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
             ))}
           </ul>
         )}
-        {!categoria.archived ? (
+        {categoria.id ? (
           <Button
             variant="outline"
             className="mt-3 w-full"
@@ -362,7 +369,7 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
             disabled={cambio.ocupado}
             onClick={() => {
               setAviso(null);
-              setDialogo(true);
+              void archivar();
             }}
           >
             Archivar categoría

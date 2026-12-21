@@ -110,6 +110,7 @@ function Contenido({
 
       {GRUPOS_EN_ORDEN.map((g) => {
         const activas = activasDelGrupo(categorias, g);
+        if (activas.length === 0) return null;
         return (
           <div key={g} data-testid={`grupo-${g}`} className={cn(TARJETA, "mt-4")}>
             <h2>{ETIQUETA_GRUPO[g]}</h2>

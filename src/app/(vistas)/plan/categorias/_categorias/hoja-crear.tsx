@@ -117,7 +117,9 @@ function Cuerpo({
     }
     await ejecutar(async () => {
       setArchivada(null);
-      const d = decidirCrear(await enviar(v.nombre), entidad);
+      let r = await enviar(v.nombre);
+      if (!r.ok && r.problema.code === "sin_respuesta") r = await enviar(v.nombre);
+      const d = decidirCrear(r, entidad);
       if (d.tipo === "creada") {
         void recargar.invalidar();
         alTerminar(entidad === "categoria" ? "Categoría creada." : "Subcategoría creada.");
