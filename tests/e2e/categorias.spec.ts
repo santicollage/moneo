@@ -498,6 +498,30 @@ test("15 (R) · sin respuesta o busy en E-33 → no se reenvía; se recarga E-32
   }
 });
 
+test("15 (R) · atrás con la petición en vuelo: la duda la dice la página y no se retrocede de más", async ({
+  browser,
+}) => {
+  const { contexto, page } = await comoAna(browser);
+  let soltar: () => void = () => undefined;
+  const compuerta = new Promise<void>((r) => (soltar = r));
+  await page.route(`**/api/v1/spaces/${COMUN.spaceId}/categories`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await compuerta;
+    return route.abort();
+  });
+  await abrir(page, "/plan");
+  await page.getByRole("main").getByRole("link", { name: "Categorías" }).click();
+  await page.getByTestId("grupo-needs").getByRole("button", { name: "+ Categoría" }).click();
+  await hoja(page).getByLabel("Nombre").fill(nombre("Vuelo"));
+  await hoja(page).getByRole("button", { name: "Crear" }).click();
+  await page.goBack();
+  await expect(hoja(page)).toHaveCount(0);
+  soltar();
+  await expect(page.getByRole("alert").filter({ hasText: TEXTO_NO_SE_CREO })).toBeVisible();
+  await expect(page).toHaveURL(`${BASE}/plan/categorias`);
+  await contexto.close();
+});
+
 test("16 · el atrás del navegador cierra la hoja y deja a la persona en /plan/categorias", async ({
   browser,
 }) => {
@@ -623,10 +647,11 @@ test("21 (R) · name_taken al editar: junto al campo; con archivedId nombra a la
   test.setTimeout(90_000);
   const { contexto, page, c } = await conCategoria(browser);
   const otra = await categoriaPorApi(page, COMUN.spaceId, nombre("Vieja"), "wants");
-  await archivarCategoriaPorApi(page, COMUN.spaceId, otra);
   let respuesta: Respuesta = problema(409, "name_taken");
   await simular(page, COMUN.spaceId, (e) => (esEditarCategoria(e) ? respuesta : undefined));
   await abrirDetalle(page, c);
+  // se archiva con la pantalla ya abierta: para nombrarla hay que recargar E-32
+  await archivarCategoriaPorApi(page, COMUN.spaceId, otra);
   await page.getByLabel("Nombre").fill(nombre("Otro"));
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(

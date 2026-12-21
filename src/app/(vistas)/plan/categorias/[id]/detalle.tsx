@@ -407,7 +407,10 @@ function Pantalla({ categoria, spaceId }: { categoria: SalidaCategoria; spaceId:
               hoja.cerrar();
             }}
             alSoloLectura={hoja.cerrar}
-            alPerder={(texto) => setAviso({ tipo: "error", texto })}
+            alPerder={(texto) => {
+              setAviso({ tipo: "error", texto });
+              hoja.cerrar();
+            }}
           />
           {subAbierta ? (
             <HojaSubcategoria
