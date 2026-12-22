@@ -1,12 +1,14 @@
 "use client";
 
 // Lo que reemplaza al formulario cuando no se puede seguir editando (F6-03a, c39, c44 y c45).
+import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarMonto } from "../../../_cliente/dinero";
 import { Alert } from "../../../_ui/alert";
 import { Button } from "../../../_ui/button";
 import { Correo } from "../../../_ui/correo";
+import { RUTA_LISTA } from "../../cuentas/movimientos/_movimientos/filtros";
 import { useMovimiento } from "./consultas";
 import type { Sobre } from "./envio";
 import { TEXTO_ANULADO, TEXTO_DUDA, TEXTO_REUSADA, textoReusadaCon } from "./textos";
@@ -89,13 +91,23 @@ export function PantallaReusada({
   movementId: string | undefined;
   alVolver: () => void;
 }) {
+  const router = useRouter();
   const movimiento = useMovimiento(spaceId, movementId);
   return (
     <>
       <Aviso tipo="info">
         {movimiento.data ? textoReusadaCon(mostrarMonto(movimiento.data.amount)) : TEXTO_REUSADA}
       </Aviso>
-      <Button variant="outline" className="mt-6 w-full" onClick={alVolver}>
+      {movementId !== undefined ? (
+        // Reemplaza al formulario, que ya no sirve: «Volver» desde el detalle no cae en uno vacío (F6-03b, c13).
+        <Button
+          className="mt-6 w-full"
+          onClick={() => router.replace(`${RUTA_LISTA}/${encodeURIComponent(movementId)}`)}
+        >
+          Ver el movimiento
+        </Button>
+      ) : null}
+      <Button variant="outline" className="mt-3 w-full" onClick={alVolver}>
         Volver
       </Button>
     </>

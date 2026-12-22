@@ -4,7 +4,7 @@ import { z } from "zod";
 import { NuevoMovimiento, Nota, type SalidaEntryContext } from "@/contracts/movements";
 import { leerMonto } from "../../../_cliente/dinero";
 import { diaAnterior, mostrarFecha, mostrarPeriodo } from "../../../_cliente/fechas";
-import { etiquetaTitular } from "../../cuentas/_cuentas/etiquetas";
+import { cuentaConTitular } from "../../cuentas/_cuentas/etiquetas";
 import { etiquetaCategoria } from "./buscar";
 import {
   TEXTO_FECHA_FUTURA,
@@ -142,7 +142,7 @@ export function textoOtroMes(fecha: string, today: string): string | null {
 export function resumen(e: Estado, ctx: Contexto): string {
   const cuenta = (id: string | null) => {
     const c = ctx.accounts.find((x) => x.id === id);
-    return c ? `${c.name} (${etiquetaTitular(c.holder)})` : "";
+    return c ? cuentaConTitular(c.name, c.holder) : "";
   };
   const fecha = e.fecha ?? ctx.today;
   const dia = { hoy: "Hoy, ", ayer: "Ayer, ", otra: "" }[opcionFecha(fecha, ctx.today)];

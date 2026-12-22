@@ -11,6 +11,7 @@ import { Grupo, type SalidaCategoria, type SalidaSubcategoria } from "@/contract
 import { textoDeProblema } from "../../../../_cliente/api";
 import { Aviso } from "../../../../_cliente/campos";
 import { Button } from "../../../../_ui/button";
+import { useHojaEnUrl } from "../../../../_ui/use-hoja";
 import { cn } from "../../../../_ui/utils";
 import { CampoCuenta } from "../../../cuentas/_cuentas/controles";
 import {
@@ -35,7 +36,6 @@ import {
   textoYaExisteArchivadaAlEditar,
 } from "../_categorias/textos";
 import { avisoDe, useCambioArchivo } from "../_categorias/use-cambio-archivo";
-import { useHojaEnUrl } from "../_categorias/use-hoja";
 import { cuerpoEditarCategoria, validarNombre } from "../_categorias/validacion";
 import { DialogoArchivar } from "./archivar";
 import { HojaSubcategoria } from "./hoja-subcategoria";

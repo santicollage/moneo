@@ -26,6 +26,6 @@ export const TEXTO_MONTO = {
 
 export const textoReusadaCon = (monto: string) => `El primer intento sí se guardó con ${monto}.`; // c44
 export const textoAvisoDuda = (monto: string) =>
-  `No sabemos si se guardó el movimiento de ${monto}. Revisa el saldo de la cuenta antes de repetirlo.`; // c43
+  `No sabemos si se guardó el movimiento de ${monto}. Búscalo en Movimientos antes de repetirlo.`; // c43 y F6-03b c12
 /** Salió del formulario y el servidor rechazó el envío: se sabe que no quedó. */
 export const textoNoSeGuardo = (monto: string) => `El movimiento de ${monto} no se guardó.`;

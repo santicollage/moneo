@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Alert } from "../_ui/alert";
 import { APARIENCIA } from "./apariencia";
@@ -50,7 +51,17 @@ function Tarjeta({ aviso, alCerrar }: { aviso: Aviso; alCerrar: () => void }) {
       className="mb-4 flex scroll-my-4 items-center gap-3"
     >
       <Icono aria-hidden="true" className="size-6 shrink-0" />
-      <p className="min-w-0 flex-1 break-words">{aviso.texto}</p>
+      <div className="min-w-0 flex-1">
+        <p className="break-words">{aviso.texto}</p>
+        {aviso.enlace ? (
+          <Link
+            href={aviso.enlace.href}
+            className="inline-flex min-h-11 items-center font-semibold underline"
+          >
+            {aviso.enlace.texto}
+          </Link>
+        ) : null}
+      </div>
       <button
         type="button"
         aria-label="Cerrar aviso"

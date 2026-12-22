@@ -14,6 +14,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "../../../_ui/drawer";
+import { useInvalidarMovimientos } from "../../movimiento/_movimiento/consultas";
 import { CampoCuenta, SelectorModo } from "../_cuentas/controles";
 import { useEscribir, useRecargas } from "../_cuentas/consultas";
 import { decidirAjuste } from "../_cuentas/decision-ajustar";
@@ -65,6 +66,12 @@ function Cuerpo({
 }: Omit<Props, "abierta"> & { alOcupar: (enVuelo: boolean) => void }) {
   const escribir = useEscribir();
   const recargar = useRecargas(spaceId);
+  const invalidarMovimientos = useInvalidarMovimientos(spaceId);
+  /** El saldo y los movimientos que lo explican cambian juntos (F6-03b, c38). */
+  const recargarCuenta = () => {
+    void recargar.cuenta(cuenta.id);
+    void invalidarMovimientos();
+  };
   const [texto, setTexto] = useState("");
   const [modo, setModo] = useState<Modo>(() => modoInicialAjuste(cuenta.balance, cuenta.type));
   const [errorCampo, setErrorCampo] = useState<string | null>(null);
@@ -95,7 +102,7 @@ function Cuerpo({
       });
       const d = decidirAjuste(r.ok ? { ok: true, status: r.status, datos: r.datos } : r);
       if (d.tipo === "ajustado") {
-        void recargar.cuenta(cuenta.id);
+        recargarCuenta();
         void recargar.lista();
         alAjustar(d.texto);
       } else if (d.tipo === "campo") {
@@ -103,14 +110,14 @@ function Cuerpo({
       } else if (d.tipo === "saldo_cambio") {
         // El saldo nuevo llega al recargar E-19; la hoja sigue abierta con lo escrito y no se reenvía.
         setAviso({ tipo: "error", texto: d.texto });
-        void recargar.cuenta(cuenta.id);
+        recargarCuenta();
       } else if (d.tipo === "archivada" || d.tipo === "no_existe") {
-        void recargar.cuenta(cuenta.id);
+        recargarCuenta();
         void recargar.lista();
         alCerrar();
       } else if (d.tipo === "dudosa") {
         setAviso({ tipo: "error", texto: d.texto });
-        void recargar.cuenta(cuenta.id);
+        recargarCuenta();
       } else {
         setAviso({ tipo: "error", texto: d.texto });
       }

@@ -2,6 +2,7 @@
 import type { SalidaMovimientoCreado } from "@/contracts/movements";
 import type { Aviso } from "../../../_avisos/estado";
 import { mostrarMonto } from "../../../_cliente/dinero";
+import { RUTA_LISTA } from "../../cuentas/movimientos/_movimientos/filtros";
 import type { Decision } from "./decision-guardar";
 import {
   TEXTO_ANULADO,
@@ -42,6 +43,7 @@ export const avisoDuda = (monto: string): Contenido => ({
   texto: textoAvisoDuda(mostrarMonto(monto)),
   estado: "duda",
   fijo: true,
+  enlace: { texto: "Ver movimientos", href: RUTA_LISTA },
 });
 
 const informacion = (texto: string): Contenido => ({ texto, estado: "informacion", fijo: true });
