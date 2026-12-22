@@ -130,6 +130,17 @@ const editar = async (id: string, datos: Record<string, unknown>) =>
     )
   ).movement;
 
+/** E-31. */
+const anular = (id: string, version: number) =>
+  pedir<{ movement: Mov & { voided: boolean } }>(
+    R.anular.POST,
+    "POST",
+    `movements/${id}/void`,
+    { movementId: id },
+    200,
+    { version },
+  );
+
 const deAna = () => ({ kind: "member", profileId: m.ana.id, displayName: "Ana" });
 const deBeto = () => ({ kind: "member", profileId: m.beto.id, displayName: "Beto" });
 const COMPARTIDA = { kind: "shared" };
@@ -173,14 +184,7 @@ describe("F6-03b toHolder: el titular de la cuenta destino (EN-39)", () => {
     const editado = await editar(t.id, { version: 1, toAccountId: m.cuentas.bancoBeto });
     expect(editado.holder).toEqual(deAna());
     expect(editado.toHolder).toEqual(deBeto());
-    const { movement: anulado } = await pedir<{ movement: Mov & { voided: boolean } }>(
-      R.anular.POST,
-      "POST",
-      `movements/${t.id}/void`,
-      { movementId: t.id },
-      200,
-      { version: editado.version },
-    );
+    const { movement: anulado } = await anular(t.id, editado.version);
     expect(anulado.voided).toBe(true);
     expect(anulado.toHolder).toEqual(deBeto());
   });
@@ -203,7 +207,10 @@ describe("F6-03b toHolder: el titular de la cuenta destino (EN-39)", () => {
       { targetBalance: "500.00", expectedBalance: "300.00" },
     );
     const editado = await editar(creados[0]!.id, { version: 1, amount: "10.00" });
-    for (const r of [...creados, ajuste, editado]) expect(r).not.toHaveProperty("toHolder");
+    const { movement: anulado } = await anular(creados[1]!.id, 1);
+    for (const r of [...creados, ajuste, editado, anulado]) {
+      expect(r).not.toHaveProperty("toHolder");
+    }
 
     const lista = await listar();
     expect([...lista.values()].map((i) => i.kind).sort()).toEqual([
