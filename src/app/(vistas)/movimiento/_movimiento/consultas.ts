@@ -72,6 +72,18 @@ export function useInvalidarMovimientos(spaceId: string) {
   );
 }
 
+/**
+ * Tras una duda, lo que las listas y los bloques de cuenta tenían de antes no se vuelve a mostrar: si no se pueden pedir de
+ * nuevo, sale el error y no una lista sin el movimiento que se busca (F6-03b, c49). E-28 no: lo usa el formulario abierto.
+ */
+export function useOlvidarListas(spaceId: string) {
+  const cliente = useQueryClient();
+  return useCallback(() => {
+    void cliente.resetQueries({ queryKey: claves.listas(spaceId) });
+    void cliente.resetQueries({ queryKey: claves.cuentas(spaceId) });
+  }, [cliente, spaceId]);
+}
+
 /** Marca como viejo todo lo del espacio: lo que está a la vista se vuelve a pedir ya. */
 export function useInvalidarEspacio(spaceId: string) {
   const cliente = useQueryClient();

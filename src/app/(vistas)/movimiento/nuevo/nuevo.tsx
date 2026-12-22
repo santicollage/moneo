@@ -23,6 +23,7 @@ import {
   useContextoEspacio,
   useContextoRegistro,
   useInvalidarEspacio,
+  useOlvidarListas,
 } from "../_movimiento/consultas";
 import { Grupo, OpcionRadio } from "../_movimiento/controles";
 import { ElegirCuenta, ElegirFecha } from "../_movimiento/cuenta-y-fecha";
@@ -93,6 +94,7 @@ function Registro({
   const { avisar } = useAvisos();
   const volver = useVolver();
   const invalidar = useInvalidarEspacio(spaceId);
+  const olvidarListas = useOlvidarListas(spaceId);
   const registro = useContextoRegistro(spaceId);
   const ctx = registro.data;
 
@@ -153,6 +155,7 @@ function Registro({
     if (["guardado", "guardado_sin_detalle", "anulado", "reusada"].includes(d.tipo)) {
       void invalidar();
     }
+    if (d.tipo === "duda") olvidarListas();
     if (d.tipo === "campo" || d.tipo === "error") dudas.delete(clave);
 
     if (d.tipo === "sesion" || contenido === null) {
