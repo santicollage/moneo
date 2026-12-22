@@ -128,6 +128,7 @@ const como = (
 ) => conSesion(browser, M()[quien], tamano);
 
 type Envio = { clave: string | undefined; cuerpo: Record<string, unknown>; crudo: string };
+type Respuesta = Falsa | "pasar" | "perder" | "abortar";
 type Falsa = { status: number; cuerpo?: unknown; cabeceras?: Record<string, string> };
 /**
  * Responde a E-29 con lo que diga `responder` (el número de envío empieza en 1). «pasar»: va al servidor.
@@ -135,7 +136,7 @@ type Falsa = { status: number; cuerpo?: unknown; cabeceras?: Record<string, stri
  */
 async function simularE29(
   page: Page,
-  responder: (n: number, e: Envio) => Falsa | Promise<Falsa> | "pasar" | "perder" | "abortar",
+  responder: (n: number, e: Envio) => Respuesta | Promise<Respuesta>,
 ): Promise<Envio[]> {
   const envios: Envio[] = [];
   await page.route("**/api/v1/spaces/*/movements", async (route: Route) => {
@@ -293,7 +294,8 @@ test("3 y 6 · la pantalla en móvil: sin píldora, «+» ni cabecera; abre en G
   await expect(page.getByRole("radio", { name: "Gasto", exact: true })).toBeChecked();
   await expect(page.getByLabel("Monto")).toBeFocused();
   const cuentas = page.getByRole("group", { name: "Cuenta", exact: true }).getByRole("radio");
-  await expect(cuentas).toHaveCount(3);
+  await expect(cuentas.first()).toBeVisible();
+  expect(await cuentas.count()).toBeGreaterThanOrEqual(3);
   for (const c of await cuentas.all()) await expect(c).not.toBeChecked();
   await expect(page.getByRole("button", { name: "Quitar" })).toHaveCount(0);
   await expect(principal(page).getByText("Falta: monto, categoría, cuenta")).toBeVisible();
@@ -501,6 +503,10 @@ test("17 y 18 · cada cuenta dice su titular; «Hacia» no ofrece la de «Desde�
   browser,
 }) => {
   const { contexto, page } = await como(browser);
+  await cuentaPorApi(page, M().spaceId, M().anaId, {
+    name: "Mercado común",
+    holder: { kind: "shared" },
+  });
   await abrir(page, FORM);
   // Se lee el texto a la vista, no el nombre accesible. El orden es el de E-28.
   const e28 = await page.request.get(`/api/v1/spaces/${M().spaceId}/movement-entry-context`);
@@ -514,6 +520,7 @@ test("17 y 18 · cada cuenta dice su titular; «Hacia» no ofrece la de «Desde�
     await expect(chips.nth(i)).toContainText(a.holder.displayName ?? "Compartida");
     await expect(chips.nth(i).getByText(a.holder.displayName ?? "Compartida")).toBeVisible();
   }
+  await expect(chips.filter({ hasText: "Mercado común" })).toContainText("Compartida");
   await expect(chips.filter({ hasText: "Nequi" }).filter({ hasText: "Ana" })).toHaveCount(1);
   await expect(chips.filter({ hasText: "Nequi" }).filter({ hasText: "Leo" })).toHaveCount(1);
 
@@ -563,6 +570,38 @@ test("21 y 23 · fecha nativa con sus límites, una futura no se envía, y el re
   await expect(page.getByTestId("resumen")).toHaveText(
     `Nequi (Ana) → Bancolombia (Leo) · Hoy, ${fechaCorta(hoyBogota())}`,
   );
+  await contexto.close();
+});
+
+test("10, 11, 20 y 22 (R) · la pantalla usa el «today» de E-28, no el del teléfono, y muestra cada error junto a su campo", async ({
+  browser,
+}) => {
+  const { contexto, page } = await como(browser);
+  await page.route("**/movement-entry-context", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({
+      response: r,
+      json: { ...((await r.json()) as object), today: "2026-03-01" },
+    });
+  });
+  await abrir(page, FORM);
+  await llenarGasto(page);
+  await expect(page.getByTestId("resumen")).toContainText("Hoy, 01/03/2026");
+  await expect(principal(page).getByText(/Quedará en/)).toHaveCount(0);
+  await page.getByRole("radio", { name: "Ayer" }).check();
+  await expect(page.getByTestId("resumen")).toContainText("Ayer, 28/02/2026");
+  await expect(principal(page).getByText("Quedará en febrero 2026.")).toBeVisible();
+  await page.getByRole("radio", { name: "Otra fecha" }).check();
+  await expect(page.getByLabel("Fecha", { exact: true })).toHaveAttribute("max", "2026-03-01");
+
+  await page.getByLabel("Monto").fill("0");
+  await expect(principal(page).getByText("Debe ser mayor que cero.")).toBeVisible();
+  await expect(guardar(page)).toBeDisabled();
+  await page.getByLabel("Monto").fill("23.500");
+  await expect(principal(page).getByText("Debe ser mayor que cero.")).toHaveCount(0);
+  await page.getByLabel("Nota").fill("n".repeat(141));
+  await expect(principal(page).getByText("Usa 140 caracteres o menos.")).toBeVisible();
+  await expect(guardar(page)).toBeDisabled();
   await contexto.close();
 });
 
@@ -787,6 +826,22 @@ test("32 · vuelve a donde se abrió; directo o recargado, a /plan; nunca a un p
   await page.getByRole("link", { name: "+ Gasto con esta cuenta" }).click();
   await page.getByRole("button", { name: "Cerrar", exact: true }).click();
   await expect(page).toHaveURL(`${BASE}${cuenta}`);
+  // Dos toques seguidos son un solo atrás.
+  await abrir(page, "/plan");
+  await page
+    .locator('nav[aria-label="Principal"]:visible')
+    .getByRole("link", { name: "Cuentas" })
+    .click();
+  await expect(page).toHaveURL(`${BASE}/cuentas`);
+  await page.getByRole("link", { name: "Nuevo movimiento" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Cerrar", exact: true }).evaluate((b: HTMLElement) => {
+    b.click();
+    b.click();
+  });
+  await expect(page.getByRole("heading", { level: 1, name: "Cuentas" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page).toHaveURL(`${BASE}/cuentas`);
+  await abrir(page, cuenta);
   // Recargado en el formulario.
   await page.getByRole("link", { name: "+ Gasto con esta cuenta" }).click();
   await expect(page).toHaveURL(/movimiento\/nuevo/);
@@ -917,6 +972,26 @@ test("37 (R) · invalid_reference recarga E-28, quita solo ese dato y conserva l
   await expect(page.getByRole("button", { name: "Quitar" })).toHaveCount(0);
   await expect(cuentaDe(page, NEQUI_ANA)).toBeChecked();
   await expect(page.getByLabel("Monto")).toHaveValue("23.500");
+
+  // En una transferencia, cada lado por separado.
+  campo = "toAccountId";
+  await page.getByRole("radio", { name: "Transferir" }).check();
+  await cuentaDe(page, BANCO, "Hacia").check();
+  await enviar();
+  const lado = (nombre: string) => page.getByRole("group", { name: nombre, exact: true });
+  const NO_ESTA = "Esa cuenta ya no está disponible. Elige otra.";
+  await expect(lado("Hacia").getByText(NO_ESTA)).toBeVisible();
+  await expect(lado("Desde").getByText(NO_ESTA)).toHaveCount(0);
+  await expect(cuentaDe(page, BANCO, "Hacia")).not.toBeChecked();
+  await expect(cuentaDe(page, NEQUI_ANA, "Desde")).toBeChecked();
+  // El foco queda en lo que hay que corregir.
+  await expect(lado("Hacia")).toBeFocused();
+  campo = "fromAccountId";
+  await cuentaDe(page, BANCO, "Hacia").check();
+  await enviar();
+  await expect(lado("Desde").getByText(NO_ESTA)).toBeVisible();
+  await expect(cuentaDe(page, NEQUI_ANA, "Desde")).not.toBeChecked();
+  await expect(cuentaDe(page, BANCO, "Hacia")).toBeChecked();
   expect(new Set(envios.map((e) => e.clave)).size).toBe(1);
   await contexto.close();
 });
@@ -1087,7 +1162,83 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
   soltar();
   await expect(aviso(page, "Guardado · Mercado: quedan $ 86.500")).toBeVisible();
   await expect(aviso(page, AVISO_DUDA)).toHaveCount(0);
+  await cerrarAviso();
+
+  // Lo mismo, pero el servidor lo rechaza (se sabe que no quedó) o no se sabe (la duda sigue).
+  for (const [falla, texto] of [
+    [problema(422, "date_out_of_range"), "El movimiento de $ 23.500 no se guardó."],
+    [problema(500, "internal"), AVISO_DUDA],
+  ] as const) {
+    espera = new Promise<void>((r) => (soltar = r));
+    responder = () => falla;
+    await desdeCuentas();
+    await page.goBack();
+    await expect(aviso(page, AVISO_DUDA)).toBeVisible();
+    const respuesta = page.waitForResponse((r) => r.request().method() === "POST");
+    soltar();
+    await respuesta;
+    await expect(aviso(page, texto)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cerrar aviso" })).toHaveCount(1);
+    await cerrarAviso();
+  }
   await contexto.close();
+});
+
+test("43 · si ya volvió a /cuentas y el envío termina bien, el saldo a la vista baja sin recargar", async ({
+  browser,
+}) => {
+  const { contexto, page } = await como(browser);
+  const m = M();
+  const c = await cuentaPorApi(page, m.spaceId, m.anaId, {
+    name: "Con el envío en camino",
+    openingBalance: "100000.00",
+  });
+  let soltar = () => {};
+  const espera = new Promise<void>((r) => (soltar = r));
+  await simularE29(page, async () => {
+    await espera;
+    return "pasar" as const;
+  });
+  await abrir(page, `/cuentas/${c.id}`);
+  await page.getByRole("link", { name: "+ Gasto con esta cuenta" }).click();
+  await elegirCategoria(page, "Mercado");
+  await page.getByLabel("Monto").fill("23.500");
+  await guardar(page).click();
+  await page.goBack();
+  await expect(principal(page).getByText(conMonto("$ 100.000")).first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  soltar();
+  await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
+  await expect(principal(page).getByText(conMonto("$ 76.500")).first()).toBeVisible();
+  await contexto.close();
+});
+
+test("36, 40 y 42 (R) · si en otra pestaña entra otra persona, la duda no pasa a sus manos y nada se envía con su sesión", async ({
+  browser,
+}) => {
+  for (const como2 of ["reintentar", "enfocar"] as const) {
+    const { contexto, page } = await como(browser);
+    const envios = await simularE29(page, () => problema(500, "internal"));
+    await abrir(page, FORM);
+    await llenarGasto(page);
+    await guardar(page).click();
+    await expect(principal(page).getByText(DUDA)).toBeVisible();
+    // La otra pestaña: sale Ana y entra Leo, del mismo espacio.
+    const leo = M().leo.estado;
+    if (typeof leo !== "object") throw new Error("falta la sesión de Leo");
+    await contexto.clearCookies();
+    await contexto.addCookies(leo.cookies);
+    if (como2 === "reintentar") await page.getByRole("button", { name: "Reintentar" }).click();
+    else await recargarAlEnfocar(page);
+    await expect(principal(page).getByText(DUDA)).toHaveCount(0);
+    await expect(page.getByLabel("Monto")).toHaveValue("");
+    expect(envios, "ningún envío con la sesión de Leo").toHaveLength(1);
+    await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+    await expect(page).toHaveURL(`${BASE}/plan`);
+    await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
+    expect(plano(await page.locator("body").innerText())).not.toContain("23.500");
+    await contexto.close();
+  }
 });
 
 test("44 (R) · idempotency_key_reused: dice cuánto se guardó (E-27) y no ofrece guardar otra vez", async ({
@@ -1099,13 +1250,16 @@ test("44 (R) · idempotency_key_reused: dice cuánto se guardó (E-27) y no ofre
   await simularE29(page, () => problema(422, "idempotency_key_reused", { movementId }));
   let e27: Falsa = { status: 500 };
   const pedidos: string[] = [];
-  await page.route("**/api/v1/spaces/*/movements/*", (route) => {
+  let respondidos = 0;
+  let vueltas = 0;
+  await page.route("**/api/v1/spaces/*/movements/*", async (route) => {
     pedidos.push(new URL(route.request().url()).pathname);
-    return route.fulfill({
+    await route.fulfill({
       status: e27.status,
       contentType: "application/json",
       body: JSON.stringify(e27.cuerpo ?? {}),
     });
+    respondidos++;
   });
   const gasto: Envio = {
     clave: "",
@@ -1125,6 +1279,9 @@ test("44 (R) · idempotency_key_reused: dice cuánto se guardó (E-27) y no ofre
     await guardar(page).click();
     await expect(principal(page).getByText(conMonto(texto))).toBeVisible();
     expect(plano(await principal(page).textContent())).toContain(texto);
+    // También después de que E-27 responde (o falla), no solo mientras carga.
+    await expect.poll(() => respondidos).toBe(++vueltas);
+    await expect(principal(page).getByText(conMonto(texto))).toBeVisible();
     expect(pedidos.at(-1)).toBe(`/api/v1/spaces/${m.spaceId}/movements/${movementId}`);
     await expect(principal(page).getByRole("button")).toHaveText(["Volver"]);
     await page.getByRole("button", { name: "Volver" }).click();

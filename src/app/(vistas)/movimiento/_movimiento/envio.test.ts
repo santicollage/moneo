@@ -142,9 +142,9 @@ describe("c48 las dudas cuentan también en los reintentos automáticos de `busy
     );
     return pedidas;
   };
-  async function enviar(dudas: Set<string>) {
+  async function enviar(dudas: Set<string>, mismaPersona = () => Promise.resolve(true)) {
     const cliente = crearQueryClient({ irA: () => {} });
-    const obs = new MutationObserver(cliente, opcionesGuardar(dudas));
+    const obs = new MutationObserver(cliente, opcionesGuardar(dudas, mismaPersona));
     const fin = obs.mutate(peticionDe(ESPACIO, enviando())).catch(() => undefined);
     await vi.advanceTimersByTimeAsync(30_000);
     await fin;
@@ -161,6 +161,25 @@ describe("c48 las dudas cuentan también en los reintentos automáticos de `busy
     expect(pedidas[1]?.body).toBe(pedidas[0]?.body);
     expect(pedidas[1]?.headers).toEqual(pedidas[0]?.headers);
     expect(dudas.has(CLAVE)).toBe(true);
+  });
+  it("c40 si entró otra persona, un envío dudoso no se repite: con su sesión se registraría otra vez", async () => {
+    // El reintento automático de `busy` y el de «Reintentar» pasan por el mismo sitio.
+    for (const previa of [[], [CLAVE]]) {
+      const pedidas = responde([
+        [503, "busy"],
+        [201, "x"],
+      ]);
+      const dudas = new Set<string>(previa);
+      await enviar(dudas, () => Promise.resolve(false));
+      expect(pedidas).toHaveLength(previa.length === 0 ? 1 : 0);
+      expect(dudas.has(CLAVE)).toBe(true);
+    }
+  });
+  it("c40 el primer envío no espera a E-10", async () => {
+    responde([[500, "internal"]]);
+    const mismaPersona = vi.fn(() => Promise.resolve(true));
+    await enviar(new Set(), mismaPersona);
+    expect(mismaPersona).not.toHaveBeenCalled();
   });
   it("c47 un 401 a la primera: sin duda", async () => {
     responde([[401, "unauthenticated"]]);

@@ -21,6 +21,10 @@ export function useContextoRegistro(spaceId: string | undefined) {
   });
 }
 
+/** Quién tiene la sesión AHORA según el servidor (E-10), sin pasar por la caché. */
+export const personaActual = async (): Promise<string> =>
+  (await pedir("E-10", {})).datos.profile.id;
+
 /** E-27: el movimiento que ya se guardó con esta clave (c44). */
 export function useMovimiento(spaceId: string, id: string | undefined) {
   return useQuery({

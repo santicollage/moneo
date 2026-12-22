@@ -432,6 +432,7 @@ describe("c36 y c50 salir y entrar limpian los avisos antes de navegar", () => {
   it.each([
     ["src/app/_sesion/salir.tsx", 'tipo: "salio"'],
     ["src/app/entrar/formulario.tsx", 'tipo: "entro"'],
+    ["src/app/confirmar/confirmar.tsx", 'tipo: "entro"'],
   ])("%s", (f, accion) => {
     const codigo = sinComentarios(readFileSync(f, "utf8"));
     expect(codigo).toContain(accion);

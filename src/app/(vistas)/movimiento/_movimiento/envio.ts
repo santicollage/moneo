@@ -81,9 +81,13 @@ export function peticionDe(spaceId: string, p: Pantalla): OpcionesDe<"E-29"> {
 /**
  * Las opciones de E-29 (con su reintento solo ante `busy`), que además anotan en `dudas` la clave de cada intento dudoso.
  * Se anota en cada intento y no al final: un `busy` reintentado solo, seguido de un 401, también es una duda (c48).
+ *
+ * `mismaPersona`: antes de REPETIR un envío dudoso se pregunta al servidor quién tiene la sesión. La clave vale por persona:
+ * si en otra pestaña entró otra, el servidor no la reconocería y registraría el movimiento por segunda vez.
  */
 export function opcionesGuardar(
   dudas: Set<string>,
+  mismaPersona: () => Promise<boolean>,
 ): MutationOptions<RespuestaDe<"E-29">, ErrorCliente, OpcionesDe<"E-29">> {
   const base = opcionesEscritura("E-29");
   return {
@@ -91,6 +95,9 @@ export function opcionesGuardar(
     mutationFn: async (peticion, contexto) => {
       if (!base.mutationFn) throw new Error("E-29 sin mutationFn");
       try {
+        if (dudas.has(peticion.claveIdempotencia) && !(await mismaPersona())) {
+          throw new ErrorCliente({ code: "sin_respuesta", status: 0 });
+        }
         return await base.mutationFn(peticion, contexto);
       } catch (error) {
         if (!(error instanceof ErrorCliente) || esDuda(error.problema)) {

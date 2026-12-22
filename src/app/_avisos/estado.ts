@@ -28,8 +28,11 @@ export type EstadoAvisos = {
   avisos: Aviso[];
   entrar: "no_guardado" | "duda" | null;
   pendientes: Record<string, "sin_enviar" | "duda">;
-  /** Claves en duda o en vuelo cuando se perdió la sesión: su resultado corrige `entrar` y no deja montos. */
+  /** Claves en duda o en vuelo cuando se perdió la sesión: aún se puede saber qué pasó con ellas. */
   perdidas: string[];
+  /** Lo que ya es seguro de esa pérdida: una duda que nadie va a resolver, o algo que no se guardó. */
+  dudaFirme: boolean;
+  noGuardado: boolean;
 };
 export type AccionAvisos =
   | { tipo: "declarar"; clave: string; pendiente: "nada" | "sin_enviar" | "duda" }
@@ -52,6 +55,8 @@ export const ESTADO_INICIAL: EstadoAvisos = {
   entrar: null,
   pendientes: {},
   perdidas: [],
+  dudaFirme: false,
+  noGuardado: false,
 };
 
 const sinAviso = (e: EstadoAvisos, clave: string) => e.avisos.filter((a) => a.clave !== clave);
@@ -59,6 +64,16 @@ const sinPendiente = (e: EstadoAvisos, clave: string) =>
   Object.fromEntries(Object.entries(e.pendientes).filter(([k]) => k !== clave));
 const con = (e: EstadoAvisos, aviso: Aviso | null, clave: string) =>
   aviso ? [...sinAviso(e, clave), aviso] : sinAviso(e, clave);
+
+const sinPerdida = (e: EstadoAvisos, clave: string) => e.perdidas.filter((k) => k !== clave);
+
+/** Lo que dice /entrar: una duda manda sobre «no se guardó», venga del formulario que venga. */
+const conEntrar = (e: EstadoAvisos): EstadoAvisos => ({
+  ...e,
+  entrar: e.dudaFirme || e.perdidas.length > 0 ? "duda" : e.noGuardado ? "no_guardado" : null,
+});
+/** Corrige el texto si se está mostrando; si ya entró (o nunca se perdió la sesión), no lo hace aparecer. */
+const corregirEntrar = (e: EstadoAvisos): EstadoAvisos => (e.entrar === null ? e : conEntrar(e));
 
 export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
   switch (a.tipo) {
@@ -71,7 +86,10 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
             : { ...e.pendientes, [a.clave]: a.pendiente },
       };
     case "abandonar": {
-      // Sin pendiente, la sesión ya se perdió y habla /entrar: un aviso aquí llevaría montos a la próxima persona.
+      if (e.perdidas.includes(a.clave)) {
+        // La sesión ya se perdió y habla /entrar: un aviso aquí llevaría montos a la próxima persona.
+        return a.enVuelo ? e : dudaSinRespuesta(e, a.clave);
+      }
       const enDuda = e.pendientes[a.clave] === "duda";
       return {
         ...e,
@@ -79,50 +97,57 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
         pendientes: enDuda && a.enVuelo ? e.pendientes : sinPendiente(e, a.clave),
       };
     }
-    case "resuelto": {
-      const perdida = e.perdidas.includes(a.clave);
-      return {
-        avisos: con(e, a.aviso, a.clave),
-        entrar: perdida ? null : e.entrar,
-        pendientes: sinPendiente(e, a.clave),
-        perdidas: e.perdidas.filter((k) => k !== a.clave),
-      };
-    }
-    case "quedo_en_duda": {
-      const perdida = e.perdidas.includes(a.clave);
-      return {
+    case "resuelto":
+      return corregirEntrar({
         ...e,
-        avisos: perdida ? sinAviso(e, a.clave) : con(e, a.aviso, a.clave),
+        avisos: con(e, a.aviso, a.clave),
         pendientes: sinPendiente(e, a.clave),
-        perdidas: e.perdidas.filter((k) => k !== a.clave),
-      };
-    }
+        perdidas: sinPerdida(e, a.clave),
+      });
+    case "quedo_en_duda":
+      // Si la sesión se perdió, no nace un aviso; pero uno que ya estaba (salió antes con el atrás) nunca se borra solo.
+      return e.perdidas.includes(a.clave)
+        ? dudaSinRespuesta(e, a.clave)
+        : {
+            ...e,
+            avisos: con(e, a.aviso, a.clave),
+            pendientes: sinPendiente(e, a.clave),
+          };
     case "sesion_perdida": {
       const claves = Object.keys(e.pendientes);
       if (claves.length === 0) return e;
-      const enDuda = claves.filter((k) => e.pendientes[k] === "duda");
-      return {
+      return conEntrar({
         ...e,
-        entrar: enDuda.length > 0 ? "duda" : "no_guardado",
         pendientes: {},
-        perdidas: [...e.perdidas, ...enDuda],
-      };
+        perdidas: [...e.perdidas, ...claves.filter((k) => e.pendientes[k] === "duda")],
+        noGuardado: e.noGuardado || claves.some((k) => e.pendientes[k] === "sin_enviar"),
+      });
     }
     case "sesion_propia":
-      return {
+      return conEntrar({
+        ...e,
         avisos: sinAviso(e, a.clave),
-        entrar: a.duda ? "duda" : "no_guardado",
         pendientes: sinPendiente(e, a.clave),
-        perdidas: e.perdidas.filter((k) => k !== a.clave),
-      };
+        perdidas: sinPerdida(e, a.clave),
+        dudaFirme: e.dudaFirme || a.duda,
+        noGuardado: e.noGuardado || !a.duda,
+      });
     case "entro":
-      return { ...e, entrar: null };
+      return { ...e, entrar: null, dudaFirme: false, noGuardado: false };
     case "salio":
       return ESTADO_INICIAL;
     case "cerrar":
       return { ...e, avisos: sinAviso(e, a.clave) };
   }
 }
+
+/** Ya no llegará nada de esa clave: si /entrar lo está diciendo, lo sigue diciendo aunque lo demás se resuelva. */
+const dudaSinRespuesta = (e: EstadoAvisos, clave: string): EstadoAvisos =>
+  corregirEntrar({
+    ...e,
+    perdidas: sinPerdida(e, clave),
+    dudaFirme: e.dudaFirme || e.entrar !== null,
+  });
 
 /** Solo los de quien tiene la sesión (E-10): si en la misma pestaña entra otra persona, no los ve. */
 export const avisosVisibles = (e: EstadoAvisos, perfilId: string | undefined): Aviso[] =>
