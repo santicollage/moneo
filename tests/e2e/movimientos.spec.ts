@@ -493,6 +493,11 @@ test("F6-03b 31 y 44 · recargar conserva los filtros; abrir un movimiento y vol
   await expect(chips(page)).toHaveText(["Muchos (Leo)"]);
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect(filas(page)).toHaveCount(CUANTOS);
+  // Abrir y cerrar la hoja no confunde al «Volver» del detalle.
+  await filtrar(page).click();
+  await hoja(page).getByRole("button", { name: "Cancelar" }).click();
+  await expect(hoja(page)).toHaveCount(0);
+  await expect(page).toHaveURL(url);
   await filas(page).last().click();
   await expect(h1(page, "Ingreso")).toBeVisible();
   // Al volver no se espera al servidor: lo cargado ya está ahí.
@@ -539,9 +544,12 @@ test("F6-03b 32 · en la hoja, las cuentas con su titular, lo archivado aparte y
   const categoria = campo(page, "Categoría");
   const sub = campo(page, "Subcategoría");
   const archivadas = (lista: Locator) => lista.locator('optgroup[label="Archivadas"] > option');
-  /** Las que no están en «Archivadas», sin la primera («Todas»). */
+  /** Las que no están en «Archivadas», sin la primera («Todas») ni la que crea la prueba del ajuste. */
   const activas = async (lista: Locator) =>
-    (await lista.locator("> option").allTextContents()).slice(1).sort();
+    (await lista.locator("> option").allTextContents())
+      .slice(1)
+      .filter((nombre) => !nombre.startsWith("Ajustada "))
+      .sort();
   await expect(archivadas(cuenta)).toHaveText(["Vieja (Ana)"]);
   expect(await activas(cuenta)).toEqual([
     "Conjunta (Compartida)",
@@ -562,6 +570,11 @@ test("F6-03b 32 · en la hoja, las cuentas con su titular, lo archivado aparte y
   await expect(sub).toHaveValue("");
   await categoria.selectOption("");
   await expect(sub).toHaveCount(0);
+  // 33: «Otro mes» llega hasta la apertura más antigua del espacio.
+  await expect(campo(page, "Otro mes").locator("option").last()).toHaveAttribute(
+    "value",
+    APERTURA.slice(0, 7),
+  );
   await contexto.close();
 });
 
@@ -780,6 +793,11 @@ test("F6-03b 43 · inexistente, de otro espacio o mal formado: «Este movimiento
   await page.goBack();
   falla = INTERNO;
   await abrirDesdeLaLista();
+  // El monto ya estaba en pantalla: se mira después de que React pudo pintar el error.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await expect(noExiste).toHaveCount(0);
   await expect(monto).toHaveText("−$ 45.000");
   await page.goBack();
   falla = { status: 404, code: "not_found" };
