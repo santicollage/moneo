@@ -103,6 +103,7 @@ function aSalida(f: repo.FilaMovimiento): SalidaMovimiento {
     occurredOn: f.occurredOn,
     note: f.note,
     holder: titularDeCuenta(f.account),
+    ...(f.counterAccount ? { toHolder: titularDeCuenta(f.counterAccount) } : {}),
     createdBy: { profileId: f.createdById, displayName: f.createdByName },
     voided: f.voided,
     editable: motivo === null,

@@ -187,6 +187,8 @@ export const Movimiento = z.strictObject({
   note: z.string().nullable(),
   /** El titular de la cuenta de `account_id` (en una transferencia, la de origen), no quien lo registró. */
   holder: TitularSalida,
+  /** El titular de `toAccount`: solo en `transfer` (EN-39). */
+  toHolder: TitularSalida.optional(),
   createdBy: z.strictObject({ profileId: z.uuid(), displayName: z.string() }),
   voided: z.boolean(),
   editable: z.boolean(),

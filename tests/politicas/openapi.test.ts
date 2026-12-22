@@ -1,7 +1,6 @@
 // F4-04c · `openapi.json` versionado y vigilado por el CI (A-16, R17).
 // Si cambias el registro de rutas, regenera con `pnpm openapi` y revisa el diff: es el control de
 // deriva del contrato (R17). En el CI (CI=true) Vitest nunca reescribe el archivo: si no coincide, falla.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CATALOGO } from "../../src/server/shared/http/problem";
 import { RUTAS, type DefinicionRuta } from "../../src/contracts/shared/routes";
@@ -103,7 +102,7 @@ describe("OpenAPI generado desde el registro de rutas", () => {
       if (properties?.toAccount || properties?.toHolder) movimientos.push(n as Nodo);
       Object.values(n).forEach(recorrer);
     };
-    recorrer(JSON.parse(readFileSync("openapi.json", "utf8")));
+    recorrer(documentoOpenApi());
     expect(movimientos.length).toBeGreaterThan(0);
     for (const { properties, required } of movimientos) {
       expect(properties?.toHolder).toEqual(properties?.holder);

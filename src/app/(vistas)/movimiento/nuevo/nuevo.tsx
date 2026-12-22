@@ -55,6 +55,7 @@ import {
   type CampoRechazado,
   type Estado,
 } from "../_movimiento/formulario";
+import { useConfirmarAlRecargar, useSinRecargaAlDeslizar } from "../_movimiento/proteccion";
 import { PantallaAnulado, PantallaDuda, PantallaReusada } from "../_movimiento/resultados";
 import { TEXTO_SIN_CUENTAS, TEXTO_UNA_CUENTA } from "../_movimiento/textos";
 
@@ -62,6 +63,7 @@ import { TEXTO_SIN_CUENTAS, TEXTO_UNA_CUENTA } from "../_movimiento/textos";
 export function Nuevo() {
   const { spaceId, perfilId } = useContextoEspacio();
   const parametros = useSearchParams();
+  useSinRecargaAlDeslizar();
   if (spaceId === undefined || perfilId === undefined) return null;
   return (
     // La clave: si en otra pestaña entra otra persona, este formulario (y su duda) no pasa a sus manos.
@@ -211,6 +213,7 @@ function Registro({
   useEffect(() => {
     avisar({ tipo: "declarar", clave, pendiente });
   }, [avisar, clave, pendiente]);
+  useConfirmarAlRecargar(pendiente === "duda");
 
   const ultimo = useRef({ clave, sobre });
   useEffect(() => {
