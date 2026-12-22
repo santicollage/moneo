@@ -669,6 +669,7 @@ test("F6-03b 35, 36 y 38 · la cuenta dice con cuánto abrió y sus últimos mov
   // 38, en una cuenta propia de esta prueba.
   const c = await cuentaPorApi(page, m.spaceId, m.anaId, {
     name: `Ajustada ${randomUUID().slice(0, 6)}`,
+    openedOn: APERTURA,
   });
   await abrir(page, `/cuentas/${c.id}`);
   await expect(vacio).toBeVisible();
