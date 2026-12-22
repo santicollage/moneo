@@ -11,7 +11,7 @@ import {
   textoNoSeGuardo,
 } from "./textos";
 
-export type Contenido = Pick<Aviso, "texto" | "estado" | "fijo">;
+export type Contenido = Pick<Aviso, "texto" | "estado" | "fijo" | "enlace">;
 
 /** `status` de `categoryAfter`, que siempre es del mes actual aunque el gasto sea de otro. */
 export function avisoGuardado({ movement, categoryAfter }: SalidaMovimientoCreado): Contenido {

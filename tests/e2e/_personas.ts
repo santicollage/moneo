@@ -297,17 +297,28 @@ export async function entrarPorPantalla(page: Page, p: Persona): Promise<void> {
   await page.getByRole("button", { name: "Entrar" }).click();
 }
 
+export type MovimientoApi = { id: string; version: number };
 /** Registra un movimiento (E-29) con una clave nueva. */
 export async function movimientoPorApi(
   page: Page,
   spaceId: string,
   cuerpo: Record<string, unknown>,
-): Promise<void> {
+): Promise<MovimientoApi> {
   const r = await page.request.post(`/api/v1/spaces/${spaceId}/movements`, {
     headers: { ...ORIGEN, "Idempotency-Key": randomUUID() },
     data: { occurredOn: hoyBogota(), ...cuerpo },
   });
   expect(r.status()).toBe(201);
+  return ((await r.json()) as { movement: MovimientoApi }).movement;
+}
+
+/** Anula un movimiento (E-31). */
+export async function anularPorApi(page: Page, spaceId: string, m: MovimientoApi): Promise<void> {
+  const r = await page.request.post(`/api/v1/spaces/${spaceId}/movements/${m.id}/void`, {
+    headers: ORIGEN,
+    data: { version: m.version },
+  });
+  expect(r.status()).toBe(200);
 }
 
 /** El saldo de una cuenta (E-19), como lo da el servidor. */

@@ -219,7 +219,7 @@ function creado(
 }
 const DUDA = "No sabemos si se guardó. Reintentar es seguro: no lo registra dos veces.";
 const AVISO_DUDA =
-  "No sabemos si se guardó el movimiento de $ 23.500. Revisa el saldo de la cuenta antes de repetirlo.";
+  "No sabemos si se guardó el movimiento de $ 23.500. Búscalo en Movimientos antes de repetirlo.";
 const aviso = (page: Page, texto: string) =>
   page.getByRole("status").filter({ hasText: conMonto(texto) });
 const recargarAlEnfocar = (page: Page) =>
@@ -1157,6 +1157,11 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
   await expect(aviso(page, AVISO_DUDA)).toBeInViewport();
   await page.clock.runFor(120_000);
   await expect(aviso(page, AVISO_DUDA)).toBeVisible();
+  // F6-03b c12: el enlace lleva a la lista y seguirlo no cierra el aviso.
+  await aviso(page, AVISO_DUDA).getByRole("link", { name: "Ver movimientos" }).click();
+  await expect(page).toHaveURL(`${BASE}/cuentas/movimientos`);
+  await expect(page.getByRole("heading", { level: 1, name: "Movimientos" })).toBeVisible();
+  await expect(aviso(page, AVISO_DUDA)).toBeVisible();
   await cerrarAviso();
   await expect(aviso(page, AVISO_DUDA)).toHaveCount(0);
 
@@ -1177,6 +1182,7 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
   await expect(aviso(page, AVISO_DUDA)).toBeVisible();
   soltar();
   await expect(aviso(page, "Guardado · Mercado: quedan $ 86.500")).toBeVisible();
+  await expect(aviso(page, "Guardado").getByRole("link")).toHaveCount(0); // F6-03b c12
   await expect(aviso(page, AVISO_DUDA)).toHaveCount(0);
   await cerrarAviso();
 
@@ -1308,10 +1314,44 @@ test("44 (R) · idempotency_key_reused: dice cuánto se guardó (E-27) y no ofre
     await expect.poll(() => respondidos).toBe(++vueltas);
     await expect(principal(page).getByText(conMonto(texto))).toBeVisible();
     expect(pedidos.at(-1)).toBe(`/api/v1/spaces/${m.spaceId}/movements/${movementId}`);
-    await expect(principal(page).getByRole("button")).toHaveText(["Volver"]);
+    await expect(principal(page).getByRole("button")).toHaveText(["Ver el movimiento", "Volver"]);
     await page.getByRole("button", { name: "Volver" }).click();
     await expect(page).toHaveURL(`${BASE}/plan`);
   }
+  await contexto.close();
+});
+
+test("F6-03b 13 (R) · «Ver el movimiento» abre el detalle en lugar del formulario; sin movementId no hay botón", async ({
+  browser,
+}) => {
+  const { contexto, page } = await como(browser);
+  const m = M();
+  const { id } = await movimientoPorApi(page, m.spaceId, {
+    kind: "income",
+    amount: "40000.00",
+    accountId: m.nequiAna.id,
+  });
+  let extra: Record<string, unknown> = { movementId: id };
+  await simularE29(page, () => problema(422, "idempotency_key_reused", extra));
+  const reusar = async () => {
+    await abrir(page, "/cuentas");
+    await page.getByRole("link", { name: "Nuevo movimiento" }).filter({ visible: true }).click();
+    await llenarGasto(page);
+    await guardar(page).click();
+  };
+  await reusar();
+  await page.getByRole("button", { name: "Ver el movimiento" }).click();
+  await expect(page).toHaveURL(`${BASE}/cuentas/movimientos/${id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Ingreso" })).toBeVisible();
+  await expect(principal(page).getByText(conMonto("$ 40.000"))).toBeVisible();
+  // El formulario ya no está en el historial: «Volver» va a donde se abrió.
+  await page.getByRole("button", { name: "Volver", exact: true }).click();
+  await expect(page).toHaveURL(`${BASE}/cuentas`);
+
+  extra = {};
+  await reusar();
+  await expect(principal(page).getByText("El primer intento sí se guardó.")).toBeVisible();
+  await expect(principal(page).getByRole("button")).toHaveText(["Volver"]);
   await contexto.close();
 });
 
