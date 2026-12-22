@@ -1535,7 +1535,9 @@ async function recargarYCancelar(page: Page, vistos: string[]) {
 async function recargarSinDialogo(page: Page, vistos: string[], cuando: string) {
   const antes = vistos.length;
   const pregunta = new Promise<void>((r) => page.once("dialog", () => r()));
-  await Promise.race([page.reload().catch(() => null), pregunta]);
+  const recarga = page.reload();
+  recarga.catch(() => null); // si hubo diálogo termina después, sin nadie esperándola
+  await Promise.race([recarga, pregunta]);
   expect(vistos.length - antes, `diálogos al recargar: ${cuando}`).toBe(0);
 }
 
@@ -1558,6 +1560,8 @@ test("F6-03b 7 · con el envío en vuelo, recargar abre el diálogo; al cancelar
   await recargarYCancelar(page, vistos);
   await expect(page.getByRole("button", { name: "Guardando…" })).toBeDisabled();
   await expect(page.getByLabel("Monto")).toHaveValue("23.500");
+  // «Quitar» solo sale con una categoría elegida; «Mercado» también puede ser un reciente.
+  await expect(page.getByRole("button", { name: "Quitar" })).toBeVisible();
   await expect(principal(page).getByText("Mercado", { exact: true })).toBeVisible();
   await expect(cuentaDe(page, NEQUI_ANA)).toBeChecked();
   await expect(page.getByRole("radio", { name: "Hoy", exact: true })).toBeChecked();
@@ -1623,6 +1627,7 @@ test("F6-03b 9 · vacío, con el monto escrito o después de guardar, recargar n
   await llenarGasto(page);
   await guardar(page).click();
   await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
+  await expect(page).toHaveURL(`${BASE}/plan`);
   await recargarSinDialogo(page, vistos, "después de guardar");
   await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   await contexto.close();
