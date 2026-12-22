@@ -428,6 +428,56 @@ describe("c51 las claves de consulta de Movimientos empiezan por el spaceId", ()
   });
 });
 
+// ───────── F6-03b ─────────
+describe("F6-03b c45 las claves de la lista de movimientos", () => {
+  const CLAVES = "src/app/(vistas)/movimiento/_movimiento/claves.ts";
+  const CARPETAS = ["src/app/(vistas)/movimiento/", "src/app/(vistas)/cuentas/"];
+  const pantallas = () =>
+    leidos().filter(
+      ({ f }) =>
+        CARPETAS.some((c) => f.startsWith(c)) && !f.endsWith("claves.ts") && !/\.test\.ts$/.test(f),
+    );
+
+  it("c45 la lista, el bloque de la cuenta y el prefijo están en claves.ts y empiezan por el spaceId", () => {
+    const codigo = sinComentarios(readFileSync(CLAVES, "utf8"));
+    for (const nombre of ["todos", "lista", "deCuenta"]) {
+      expect(codigo, nombre).toMatch(
+        new RegExp(
+          `^\\s*${nombre}:\\s*\\(\\s*spaceId: string[^)]*\\)\\s*=>\\s*\\[\\s*spaceId,\\s*"movimientos"`,
+          "m",
+        ),
+      );
+    }
+  });
+
+  it("c45 E-26 se pide en un solo archivo y ninguna pantalla nueva arma su consulta", () => {
+    const conE26 = pantallas().filter(({ codigo }) => /pedir\(\s*"E-26"/.test(codigo));
+    expect(conE26.map((l) => l.f)).toEqual([
+      "src/app/(vistas)/movimiento/_movimiento/consultas.ts",
+    ]);
+    const nuevas = pantallas().filter(({ f }) =>
+      f.startsWith("src/app/(vistas)/cuentas/movimientos/"),
+    );
+    expect(nuevas.filter(({ f }) => f.endsWith("/page.tsx"))).toHaveLength(2);
+    expect(
+      nuevas
+        .filter(({ codigo }) => /\buse(Infinite)?Query\(|\bqueryKey\b/.test(codigo))
+        .map((l) => l.f),
+    ).toEqual([]);
+  });
+
+  it("c45 ninguna pantalla escribe el prefijo «movimientos» en una clave a mano", () => {
+    const aMano = /\[\s*(?:spaceId|id)\b[^\]\n]*"movimientos"/;
+    expect(aMano.test('queryKey: [spaceId, "movimientos"]')).toBe(true);
+    expect(pantallas().length).toBeGreaterThan(20);
+    expect(
+      pantallas()
+        .filter(({ codigo }) => aMano.test(codigo))
+        .map((l) => l.f),
+    ).toEqual([]);
+  });
+});
+
 describe("c36 y c50 salir y entrar limpian los avisos antes de navegar", () => {
   it.each([
     ["src/app/_sesion/salir.tsx", 'tipo: "salio"'],

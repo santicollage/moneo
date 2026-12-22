@@ -23,6 +23,8 @@ export type Aviso = {
   estado: EstadoAviso;
   /** No se cierra solo. */
   fijo: boolean;
+  /** A dónde ir a comprobarlo (F6-03b, c12). La ruta va aquí y nunca dentro del texto. */
+  enlace?: { texto: string; href: string };
 };
 export type EstadoAvisos = {
   avisos: Aviso[];

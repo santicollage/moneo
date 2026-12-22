@@ -12,6 +12,8 @@ import {
   categoriaPorApi,
   conSesion,
   cuentaPorApi,
+  hoyBogota,
+  movimientoPorApi,
   perfilId,
   persona,
   quitarPersonas,
@@ -30,6 +32,7 @@ const NOMBRE_ANA = `${"a".repeat(40)}@correo-largo-de-prueba.test`;
 const NOMBRE_BETO = `beto.persona.larga+p1219b@correo-largo-de-prueba.test`;
 const CATEGORIA_LARGA = "C".repeat(40);
 const SUBCATEGORIAS_LARGAS = ["S".repeat(40), "T".repeat(40)];
+const NOTA_LARGA = "n".repeat(140);
 const ANCHO = { width: 360, height: 800 };
 
 const M: {
@@ -41,7 +44,10 @@ const M: {
   betoId: string;
   cuenta?: CuentaApi;
   categoria?: CategoriaApi;
-} = { spaceId: "", anaId: "", betoId: "" };
+  subId: string;
+  gastoId: string;
+  transferenciaId: string;
+} = { spaceId: "", anaId: "", betoId: "", subId: "", gastoId: "", transferenciaId: "" };
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
@@ -65,18 +71,38 @@ test.beforeAll(async ({ browser }) => {
     name: CUENTA_LARGA,
     openingBalance: "123456789.50",
   });
-  await cuentaPorApi(a.page, M.spaceId, M.anaId, {
+  const deBeto = await cuentaPorApi(a.page, M.spaceId, M.anaId, {
     name: "De Beto",
     holder: { kind: "member", profileId: M.betoId },
-    openingBalance: "-987654321.25",
+    // Con la transferencia de abajo queda en −$ 987.654.321,25; la cuenta larga gasta y recibe lo mismo.
+    openingBalance: "-887654321.26",
   });
   const vieja = await cuentaPorApi(a.page, M.spaceId, M.anaId, { name: "Vieja" });
   await archivarPorApi(a.page, M.spaceId, vieja);
   // c38: una categoría de 40 caracteres sin espacios y dos subcategorías de 40
   M.categoria = await categoriaPorApi(a.page, M.spaceId, CATEGORIA_LARGA, "needs");
   for (const nombreSub of SUBCATEGORIAS_LARGAS) {
-    await subcategoriaPorApi(a.page, M.spaceId, M.categoria.id, nombreSub);
+    M.subId = (await subcategoriaPorApi(a.page, M.spaceId, M.categoria.id, nombreSub)).id;
   }
+  // F6-03b c46: un gasto y una transferencia con todo largo.
+  const largo = { note: NOTA_LARGA, amount: "99999999.99" };
+  M.gastoId = (
+    await movimientoPorApi(a.page, M.spaceId, {
+      kind: "expense",
+      accountId: M.cuenta.id,
+      categoryId: M.categoria.id,
+      subcategoryId: M.subId,
+      ...largo,
+    })
+  ).id;
+  M.transferenciaId = (
+    await movimientoPorApi(a.page, M.spaceId, {
+      kind: "transfer",
+      fromAccountId: deBeto.id,
+      toAccountId: M.cuenta.id,
+      ...largo,
+    })
+  ).id;
   M.sola = await persona(browser, "tl-sola", "Persona sola con nombre propio");
   await a.contexto.close();
 });
@@ -140,6 +166,34 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   await page.getByRole("button", { name: "Ajustar al banco" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await sinScrollHorizontal(page), "hoja de ajustar").toBe(true);
+
+  // F6-03b c46: la lista filtrada por todo, su hoja abierta y los dos detalles.
+  const filtros = `mes=${hoyBogota().slice(0, 7)}&tipo=gasto&titular=${M.anaId}&cuenta=${cuenta.id}&categoria=${categoria.id}&subcategoria=${M.subId}&anulados=no`;
+  await abrir(page, `/cuentas/movimientos?${filtros}`);
+  await expect(page.getByTestId("fila-movimiento")).toHaveCount(1);
+  await expect(page.getByTestId("fila-movimiento")).toContainText(NOTA_LARGA);
+  await expect(page.getByRole("button", { name: /^Quitar filtro/ })).toHaveCount(7);
+  await expect(page.getByRole("list", { name: "Filtros activos" })).toContainText(CUENTA_LARGA);
+  expect(await sinScrollHorizontal(page), "movimientos: lista").toBe(true);
+  await page.getByRole("button", { name: "Filtrar", exact: true }).click();
+  const hoja = page.getByRole("dialog");
+  await expect(hoja.getByLabel("Subcategoría")).toHaveValue(M.subId);
+  expect(await sinScrollHorizontal(page), "movimientos: hoja").toBe(true);
+  // La hoja tampoco se desborda por dentro.
+  expect(
+    await hoja.evaluate((e) =>
+      [e, ...e.querySelectorAll("*")].every(
+        (x) => x.getBoundingClientRect().right <= 360 && x.getBoundingClientRect().left >= 0,
+      ),
+    ),
+    "movimientos: dentro de la hoja",
+  ).toBe(true);
+  for (const id of [M.gastoId, M.transferenciaId]) {
+    await abrir(page, `/cuentas/movimientos/${id}`);
+    await expect(page.getByRole("main")).toContainText(NOTA_LARGA);
+    await expect(page.getByRole("main")).toContainText(CUENTA_LARGA);
+    expect(await sinScrollHorizontal(page), "movimientos: detalle").toBe(true);
+  }
 
   // F6-03a c52: /movimiento/nuevo con todo elegido, en Gasto y en Transferir.
   const principal = page.getByRole("main");

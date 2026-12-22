@@ -1,6 +1,7 @@
 // F6-03a · casos 34, 43 y 46 (U): el texto de cada aviso.
 import { describe, expect, it } from "vitest";
 import type { SalidaMovimientoCreado } from "@/contracts/movements";
+import { TEXTO_ENTRAR } from "../../../_avisos/estado";
 import { avisoAlSalir, avisoDuda, avisoGuardado } from "./aviso";
 
 const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
@@ -63,10 +64,36 @@ describe("c34 el aviso de guardado", () => {
   });
 });
 
-it("c43 el aviso de duda dice el monto", () => {
-  expect(plano(avisoDuda("23500.00").texto)).toBe(
-    "No sabemos si se guardó el movimiento de $ 23.500. Revisa el saldo de la cuenta antes de repetirlo.",
-  );
+describe("F6-03b c12 el aviso de duda", () => {
+  it("c12 dice el monto y enlaza a Movimientos, sin la ruta en el texto", () => {
+    const duda = avisoDuda("23500.00");
+    expect(plano(duda.texto)).toBe(
+      "No sabemos si se guardó el movimiento de $ 23.500. Búscalo en Movimientos antes de repetirlo.",
+    );
+    expect(duda.enlace).toEqual({ texto: "Ver movimientos", href: "/cuentas/movimientos" });
+  });
+  it("c12 los demás no llevan enlace", () => {
+    const datos = creado("expense", "normal", "86500.00");
+    const otros = [
+      avisoGuardado(datos),
+      avisoAlSalir({ tipo: "guardado" }, "23500.00", datos),
+      avisoAlSalir({ tipo: "guardado_sin_detalle" }, "23500.00", null),
+      avisoAlSalir({ tipo: "anulado" }, "23500.00", datos),
+      avisoAlSalir({ tipo: "reusada", movementId: id(1) }, "23500.00", null),
+      avisoAlSalir({ tipo: "error", texto: "x" }, "23500.00", null),
+      avisoAlSalir({ tipo: "campo", campo: "accountId", texto: "x" }, "23500.00", null),
+    ];
+    for (const a of otros) {
+      expect(a).not.toBeNull();
+      expect(a?.enlace).toBeUndefined();
+    }
+  });
+  it("c12 el texto de /entrar no cambia", () => {
+    expect(TEXTO_ENTRAR).toEqual({
+      no_guardado: "Tu sesión terminó. El movimiento no se guardó.",
+      duda: "Tu sesión terminó y no sabemos si el movimiento se guardó. Revísalo al entrar.",
+    });
+  });
 });
 
 describe("c43 lo que se dice si la persona ya salió cuando llega el resultado", () => {

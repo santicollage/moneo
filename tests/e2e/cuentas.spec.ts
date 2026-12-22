@@ -535,7 +535,7 @@ for (const [titulo, respuesta] of [
 }
 
 // ───────── C2 · detalle ─────────
-test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; con saldo, «Archivar» inactivo y el motivo; sin «Movimientos»", async ({
+test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; con saldo, «Archivar» inactivo y el motivo", async ({
   browser,
 }) => {
   const { contexto, page } = await comoAna(browser);
@@ -549,7 +549,7 @@ test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; 
   await expect(page.getByRole("heading", { name: n })).toBeVisible();
   const [y, m, d] = hoyBogota().split("-");
   await expect(page.getByTestId("subtitulo")).toHaveText(
-    `Ana Dueña · Corriente · desde ${d}/${m}/${y}`,
+    `Ana Dueña · Corriente · desde ${d}/${m}/${y} con $ 50.000`,
   );
   await expect(page.getByTestId("saldo-cuenta")).toHaveText(pesos("50.000"));
   await expect(page.getByRole("button", { name: "Ajustar al banco" })).toBeVisible();
@@ -558,10 +558,6 @@ test("22 y 23 · el detalle muestra titular · tipo · desde, saldo y acciones; 
   await expect(
     page.getByText("Solo se archiva con saldo $ 0. Ajústala o transfiere primero."),
   ).toBeVisible();
-  // D6: la lista de movimientos llega en F6-03b (los atajos de F6-03a tienen su prueba en movimiento.spec.ts)
-  for (const prohibido of ["Movimientos"]) {
-    await expect(page.getByRole("main").getByText(prohibido)).toHaveCount(0);
-  }
   await contexto.close();
 });
 
