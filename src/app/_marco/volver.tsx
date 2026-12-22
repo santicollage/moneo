@@ -1,0 +1,41 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { alCambiarRuta, alVolverDelNavegador, historialVacio, puedeVolver } from "./historial";
+
+const Contexto = createContext<(() => void) | null>(null);
+
+/**
+ * «Volver a donde se abrió» (F6-03a, c32): el atrás solo si se llegó navegando dentro de las vistas en esta carga; si no,
+ * a /plan. El destino nunca sale de un parámetro de la URL.
+ */
+export function ProveedorVolver({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const ruta = usePathname();
+  const historial = useRef(historialVacio());
+
+  // De layout: queda anotada en el mismo commit en que Next cambia la URL, aunque el atrás llegue enseguida.
+  useLayoutEffect(() => {
+    historial.current = alCambiarRuta(historial.current, ruta);
+  }, [ruta]);
+  useEffect(() => {
+    const alVolver = () => {
+      historial.current = alVolverDelNavegador(historial.current, window.location.pathname);
+    };
+    window.addEventListener("popstate", alVolver);
+    return () => window.removeEventListener("popstate", alVolver);
+  }, []);
+
+  const volver = useCallback(() => {
+    if (puedeVolver(historial.current)) router.back();
+    else router.replace("/plan");
+  }, [router]);
+  return <Contexto.Provider value={volver}>{children}</Contexto.Provider>;
+}
+
+export function useVolver(): () => void {
+  const volver = useContext(Contexto);
+  if (!volver) throw new Error("falta ProveedorVolver");
+  return volver;
+}

@@ -1,7 +1,7 @@
 // F6-03a · casos 34, 43 y 46 (U): el texto de cada aviso.
 import { describe, expect, it } from "vitest";
 import type { SalidaMovimientoCreado } from "@/contracts/movements";
-import { avisoDuda, avisoGuardado } from "./aviso";
+import { avisoAlSalir, avisoDuda, avisoGuardado } from "./aviso";
 
 const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const plano = (t: string) => t.replaceAll("\u00a0", " ");
@@ -67,4 +67,36 @@ it("c43 el aviso de duda dice el monto", () => {
   expect(plano(avisoDuda("23500.00").texto)).toBe(
     "No sabemos si se guardó el movimiento de $ 23.500. Revisa el saldo de la cuenta antes de repetirlo.",
   );
+});
+
+describe("c43 lo que se dice si la persona ya salió cuando llega el resultado", () => {
+  const datos = creado("expense", "normal", "86500.00");
+  const texto = (...p: Parameters<typeof avisoAlSalir>) => plano(avisoAlSalir(...p)?.texto ?? "");
+  it("c43 y c46 guardado: el aviso de siempre", () => {
+    expect(texto({ tipo: "guardado" }, "23500.00", datos)).toBe(
+      "Guardado · Mercado: quedan $ 86.500",
+    );
+    expect(texto({ tipo: "guardado_sin_detalle" }, "23500.00", null)).toBe(
+      "Se guardó, pero Moneo se actualizó. Recarga la página.",
+    );
+    expect(texto({ tipo: "anulado" }, "23500.00", datos)).toBe(
+      "Este movimiento ya se había guardado y después fue anulado.",
+    );
+    expect(texto({ tipo: "reusada", movementId: id(1) }, "23500.00", null)).toBe(
+      "El primer intento sí se guardó.",
+    );
+  });
+  it("c43 en duda no se cierra solo; «no se guardó» solo cuando se sabe", () => {
+    const duda = avisoAlSalir({ tipo: "duda", texto: null }, "23500.00", null);
+    expect(duda).toEqual(avisoDuda("23500.00"));
+    expect(duda?.fijo).toBe(true);
+    const rechazo = "El movimiento de $ 23.500 no se guardó.";
+    expect(texto({ tipo: "error", texto: "x" }, "23500.00", null)).toBe(rechazo);
+    expect(texto({ tipo: "campo", campo: "accountId", texto: "x" }, "23500.00", null)).toBe(
+      rechazo,
+    );
+  });
+  it("c47 sin sesión no hay aviso con montos", () => {
+    expect(avisoAlSalir({ tipo: "sesion", duda: true }, "23500.00", null)).toBeNull();
+  });
 });

@@ -69,4 +69,11 @@ export function fechaDeHoy(): string {
   return new Date(Date.now() - DESFASE_BOGOTA_MS).toISOString().slice(0, 10);
 }
 
-export const diaAnterior = (iso: string): string => iso;
+/** El día anterior a `AAAA-MM-DD`. Todo en UTC: con la hora local, un teléfono en otra zona daría otro día. */
+export function diaAnterior(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) throw new Error("fecha no válida");
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1))
+    .toISOString()
+    .slice(0, 10);
+}

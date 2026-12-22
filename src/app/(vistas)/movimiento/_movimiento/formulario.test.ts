@@ -12,6 +12,7 @@ import {
   faltantes,
   hayAlgoEscrito,
   leerParametros,
+  fechaDeOpcion,
   opcionFecha,
   quitarCampo,
   resumen,
@@ -206,6 +207,9 @@ describe("c18 «Desde» y «Hacia»", () => {
 
 describe("c20 a c22 la fecha", () => {
   it("c20 «Hoy» y «Ayer» salen del `today` de E-28", () => {
+    // Lejos del día en que corre la prueba: con el reloj del teléfono daría otra cosa.
+    expect(fechaDeOpcion("hoy", "2026-12-01")).toBe("2026-12-01");
+    expect(fechaDeOpcion("ayer", "2026-12-01")).toBe("2026-11-30");
     expect(opcionFecha("2026-12-01", "2026-12-01")).toBe("hoy");
     expect(opcionFecha("2026-11-30", "2026-12-01")).toBe("ayer");
     expect(opcionFecha("2026-11-29", "2026-12-01")).toBe("otra");

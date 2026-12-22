@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { textoDeProblema } from "../_cliente/api";
 import { Aviso } from "../_cliente/campos";
 import { MarcoVistas } from "../_marco/marco-vistas";
+import { ProveedorVolver } from "../_marco/volver";
 import { decidirAcceso } from "../_sesion/acceso";
 import { useMe } from "../_sesion/use-me";
 import { Button } from "../_ui/button";
@@ -26,7 +27,13 @@ export default function LayoutVistas({ children }: { children: React.ReactNode }
 
   const espacio = datos?.memberships[0]?.spaceName;
   if (decision.accion === "mostrar" && espacio !== undefined) {
-    return <MarcoVistas espacio={espacio}>{children}</MarcoVistas>;
+    return (
+      <ProveedorVolver>
+        <MarcoVistas espacio={espacio} perfilId={datos?.profile.id}>
+          {children}
+        </MarcoVistas>
+      </ProveedorVolver>
+    );
   }
 
   return (

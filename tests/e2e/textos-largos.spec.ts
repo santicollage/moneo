@@ -151,8 +151,9 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   expect(await sinScrollHorizontal(page), "movimiento: lista de categorías").toBe(true);
   await page.getByRole("button", { name: CATEGORIA_LARGA, exact: true }).click();
   await page.getByRole("button", { name: SUBCATEGORIAS_LARGAS[0], exact: true }).click();
+  // El servidor recorta el nombre visible a 60.
   await expect(page.getByTestId("resumen")).toContainText(
-    `${CATEGORIA_LARGA} › ${SUBCATEGORIAS_LARGAS[0]} · ${CUENTA_LARGA} (${NOMBRE_ANA})`,
+    `${CATEGORIA_LARGA} › ${SUBCATEGORIAS_LARGAS[0]} · ${CUENTA_LARGA} (${NOMBRE_ANA.slice(0, 60)})`,
   );
   await expect(page.getByRole("button", { name: "Guardar" })).toBeEnabled();
   expect(await sinScrollHorizontal(page), "movimiento: gasto").toBe(true);

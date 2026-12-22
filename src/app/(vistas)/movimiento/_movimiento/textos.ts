@@ -1,0 +1,31 @@
+// Textos de Registrar movimientos (F6-03a). Los que están entre comillas en `casos.md` son literales: no se cambian.
+export const TEXTO_SIN_CUENTAS = "Primero crea una cuenta."; // c19
+export const TEXTO_UNA_CUENTA = "Para transferir necesitas dos cuentas."; // c19
+export const TEXTO_SIN_CATEGORIAS = "Aún no hay categorías."; // c16
+export const TEXTO_SIN_RESULTADOS = "Ninguna categoría se llama así."; // c15
+export const TEXTO_NOTA_LARGA = "Usa 140 caracteres o menos."; // c11
+export const TEXTO_NOTA_CARACTERES = "La nota tiene caracteres que no se pueden usar.";
+export const TEXTO_FECHA_FUTURA = "La fecha no puede ser después de hoy."; // c21
+export const TEXTO_FECHA_VIEJA = "La fecha no puede ser antes del 01/01/2000.";
+export const TEXTO_FECHA_INVALIDA = "Escribe una fecha válida.";
+export const TEXTO_FECHA_RANGO = "La fecha tiene que estar entre la apertura de la cuenta y hoy."; // c38
+export const TEXTO_CUENTA_NO = "Esa cuenta ya no está disponible. Elige otra."; // c37
+export const TEXTO_CATEGORIA_NO = "Esa categoría ya no está disponible. Elige otra."; // c37
+export const TEXTO_SUBCATEGORIA_NO = "Esa subcategoría ya no está disponible. Elige otra."; // c37
+export const TEXTO_DUDA =
+  "No sabemos si se guardó. Reintentar es seguro: no lo registra dos veces."; // c39
+export const TEXTO_ANULADO = "Este movimiento ya se había guardado y después fue anulado."; // c45
+export const TEXTO_REUSADA = "El primer intento sí se guardó."; // c44
+export const TEXTO_SIN_DETALLE = "Se guardó, pero Moneo se actualizó. Recarga la página."; // c46
+
+export const TEXTO_MONTO = {
+  formato: "Escribe un monto válido, por ejemplo 23.500.",
+  no_positivo: "Debe ser mayor que cero.",
+  muy_grande: "Supera el máximo permitido.",
+} as const; // c10
+
+export const textoReusadaCon = (monto: string) => `El primer intento sí se guardó con ${monto}.`; // c44
+export const textoAvisoDuda = (monto: string) =>
+  `No sabemos si se guardó el movimiento de ${monto}. Revisa el saldo de la cuenta antes de repetirlo.`; // c43
+/** Salió del formulario y el servidor rechazó el envío: se sabe que no quedó. */
+export const textoNoSeGuardo = (monto: string) => `El movimiento de ${monto} no se guardó.`;

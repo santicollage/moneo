@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAvisos } from "../_avisos/proveedor";
 import { intentar } from "../_cliente/api";
 import { Aviso } from "../_cliente/campos";
 import { useTokenPendiente } from "../_invitacion/token";
@@ -17,6 +18,7 @@ export function BloqueSalir() {
   const router = useRouter();
   const cliente = useQueryClient();
   const { limpiar } = useTokenPendiente();
+  const { avisar } = useAvisos();
   const [error, setError] = useState<string | null>(null);
 
   const salir = useMutation({
@@ -29,6 +31,7 @@ export function BloqueSalir() {
       if (decision.accion === "quedarse") return setError(decision.mensaje);
       cliente.removeQueries();
       limpiar();
+      avisar({ tipo: "salio" });
       router.replace(decision.destino);
     },
   });
