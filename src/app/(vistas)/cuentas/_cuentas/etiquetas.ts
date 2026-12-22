@@ -16,3 +16,7 @@ export const TIPOS_EN_ORDEN = ["savings", "checking", "wallet", "cash", "credit_
 export function etiquetaTitular(titular: SalidaCuenta["holder"]): string {
   return titular.kind === "member" ? titular.displayName : "Compartida";
 }
+
+/** «Nequi (Ana)» o «Conjunta (Compartida)»: dos cuentas con el mismo nombre se distinguen por su titular. */
+export const cuentaConTitular = (nombre: string, titular?: SalidaCuenta["holder"]): string =>
+  titular ? `${nombre} (${etiquetaTitular(titular)})` : nombre;

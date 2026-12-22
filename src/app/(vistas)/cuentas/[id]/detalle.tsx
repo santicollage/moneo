@@ -16,6 +16,7 @@ import { NoExiste } from "../_cuentas/no-existe";
 import { TEXTO_SOLO_SALDO_CERO } from "../_cuentas/textos";
 import { useCambioArchivo } from "../_cuentas/use-cambio-archivo";
 import { HojaAjuste } from "./ajustar";
+import { UltimosMovimientos } from "./ultimos";
 
 /** C2 · `/cuentas/[id]` (E-19): la cuenta y sus acciones. La hoja de ajuste (C4) vive en `?ajustar=1`. */
 export function Detalle() {
@@ -87,7 +88,8 @@ export function Detalle() {
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
         <p data-testid="subtitulo" className="break-words text-sm text-muted-foreground">
           <Correo valor={etiquetaTitular(c.holder)} /> · {ETIQUETA_TIPO[c.type]} · desde{" "}
-          {mostrarFecha(c.openedOn)}
+          {mostrarFecha(c.openedOn)} con{" "}
+          <span className="whitespace-nowrap">{mostrarMonto(c.openingBalance)}</span>
         </p>
         <p
           data-testid="saldo-cuenta"
@@ -149,6 +151,8 @@ export function Detalle() {
           </>
         )}
       </div>
+
+      {spaceId !== undefined ? <UltimosMovimientos spaceId={spaceId} cuentaId={c.id} /> : null}
 
       {!c.archived && spaceId !== undefined ? (
         <HojaAjuste

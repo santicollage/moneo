@@ -5,7 +5,9 @@ import { ETIQUETA_GRUPO, GRUPOS_EN_ORDEN } from "../../plan/categorias/_categori
 export type Categorias = SalidaEntryContext["categories"];
 export type Opcion = { categoryId: string; subcategoryId: string | null; etiqueta: string };
 
-const unir = (categoria: string, sub: string) => `${categoria} › ${sub}`;
+/** «Mercado» o «Mercado › Aseo». */
+export const unirCategoria = (categoria: string, sub?: string): string =>
+  sub === undefined ? categoria : `${categoria} › ${sub}`;
 
 /** «Mercado» o «Mercado › Aseo»; `null` si alguna ya no está. */
 export function etiquetaCategoria(
@@ -17,7 +19,7 @@ export function etiquetaCategoria(
   if (!c) return null;
   if (sub === null) return c.name;
   const s = c.subcategories.find((x) => x.id === sub);
-  return s ? unir(c.name, s.name) : null;
+  return s ? unirCategoria(c.name, s.name) : null;
 }
 
 /** Sin tildes ni mayúsculas. */
@@ -36,7 +38,11 @@ export function buscarCategorias(categorias: Categorias, texto: string): Opcion[
       : []),
     ...c.subcategories
       .filter((s) => llano(s.name).includes(t))
-      .map((s) => ({ categoryId: c.id, subcategoryId: s.id, etiqueta: unir(c.name, s.name) })),
+      .map((s) => ({
+        categoryId: c.id,
+        subcategoryId: s.id,
+        etiqueta: unirCategoria(c.name, s.name),
+      })),
   ]);
 }
 

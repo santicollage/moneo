@@ -7,6 +7,7 @@ import type { SalidaCategoria } from "@/contracts/categories";
 import { textoDeProblema } from "../../../_cliente/api";
 import { Aviso } from "../../../_cliente/campos";
 import { Button } from "../../../_ui/button";
+import { useHojaEnUrl } from "../../../_ui/use-hoja";
 import { cn } from "../../../_ui/utils";
 import {
   problemaDe,
@@ -20,7 +21,6 @@ import { HojaCrear } from "./_categorias/hoja-crear";
 import { activasDelGrupo, archivadas } from "./_categorias/lista";
 import { TEXTO_NO_SE_PUDO_CARGAR, TEXTO_SIN_CATEGORIAS } from "./_categorias/textos";
 import { avisoDe, useCambioArchivo } from "./_categorias/use-cambio-archivo";
-import { useHojaEnUrl } from "./_categorias/use-hoja";
 
 const TARJETA = "rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground";
 const FILA =

@@ -1,9 +1,10 @@
 "use client";
 
-// Consultas de Registrar movimientos (F6-03a). Toda clave sale de `claves.ts` y empieza por el `spaceId` (c51).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+// Consultas de Movimientos (F6-03a y F6-03b). Toda clave sale de `claves.ts` y empieza por el `spaceId` (c51).
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { pedir } from "../../../_cliente/api";
+import { consultaDe, type Filtros } from "../../cuentas/movimientos/_movimientos/filtros";
 import { claves } from "./claves";
 
 export { problemaDe, useContextoEspacio } from "../../cuentas/_cuentas/consultas";
@@ -25,13 +26,50 @@ export function useContextoRegistro(spaceId: string | undefined) {
 export const personaActual = async (): Promise<string> =>
   (await pedir("E-10", {})).datos.profile.id;
 
-/** E-27: el movimiento que ya se guardó con esta clave (c44). */
-export function useMovimiento(spaceId: string, id: string | undefined) {
+/** E-27: un movimiento. */
+export function useMovimiento(spaceId: string | undefined, id: string | undefined) {
   return useQuery({
-    queryKey: claves.detalle(spaceId, id ?? ""),
-    enabled: id !== undefined,
-    queryFn: async () => (await pedir("E-27", { params: { spaceId, movementId: id ?? "" } })).datos,
+    queryKey: claves.detalle(spaceId ?? "", id ?? ""),
+    enabled: spaceId !== undefined && id !== undefined,
+    queryFn: async () =>
+      (await pedir("E-27", { params: { spaceId: spaceId ?? "", movementId: id ?? "" } })).datos,
   });
+}
+
+/** E-26, de 50 en 50. Cada página lleva los mismos filtros que la primera (c27). */
+export function useListaMovimientos(spaceId: string | undefined, filtros: Filtros) {
+  return useInfiniteQuery({
+    queryKey: claves.lista(spaceId ?? "", filtros),
+    enabled: spaceId !== undefined,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) =>
+      (
+        await pedir("E-26", {
+          params: { spaceId: spaceId ?? "" },
+          query: { ...consultaDe(filtros), limit: "50", cursor: pageParam },
+        })
+      ).datos,
+    getNextPageParam: (pagina) => pagina.nextCursor ?? undefined,
+  });
+}
+
+/** E-26: los últimos 10 que tocan una cuenta (c36). */
+export function useUltimosDeCuenta(spaceId: string, cuentaId: string) {
+  return useQuery({
+    queryKey: claves.deCuenta(spaceId, cuentaId),
+    queryFn: async () =>
+      (await pedir("E-26", { params: { spaceId }, query: { accountId: cuentaId, limit: "10" } }))
+        .datos,
+  });
+}
+
+/** Marca como viejas las listas y los detalles de movimientos (c38). */
+export function useInvalidarMovimientos(spaceId: string) {
+  const cliente = useQueryClient();
+  return useCallback(
+    () => cliente.invalidateQueries({ queryKey: claves.todos(spaceId) }),
+    [cliente, spaceId],
+  );
 }
 
 /** Marca como viejo todo lo del espacio: lo que está a la vista se vuelve a pedir ya. */

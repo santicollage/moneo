@@ -12,6 +12,7 @@ import { Correo } from "../../_ui/correo";
 import { cn } from "../../_ui/utils";
 import { problemaDe, useContextoEspacio, useLista } from "./_cuentas/consultas";
 import { ETIQUETA_TIPO, etiquetaTitular } from "./_cuentas/etiquetas";
+import { Secciones } from "./_cuentas/secciones";
 import { useCambioArchivo } from "./_cuentas/use-cambio-archivo";
 
 const TARJETA = "rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground";
@@ -74,6 +75,7 @@ export function Cuentas() {
 
   return (
     <section>
+      <Secciones activa="/cuentas" />
       <h1 className="font-display text-3xl tracking-[-0.02em] text-foreground">Cuentas</h1>
       {lista.isPending ? <Esqueleto /> : null}
       {lista.isError && !lista.data ? (
