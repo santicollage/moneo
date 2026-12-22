@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ProveedorAvisos } from "./_avisos/proveedor";
 import { Proveedor } from "./_cliente/proveedor";
 import { TokenPendienteProvider } from "./_invitacion/token";
 import { bricolage } from "./_fuentes/bricolage";
@@ -17,9 +18,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="es" className={bricolage.variable}>
       <body>
-        <Proveedor>
-          <TokenPendienteProvider>{children}</TokenPendienteProvider>
-        </Proveedor>
+        <ProveedorAvisos>
+          <Proveedor>
+            <TokenPendienteProvider>{children}</TokenPendienteProvider>
+          </Proveedor>
+        </ProveedorAvisos>
       </body>
     </html>
   );

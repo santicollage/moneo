@@ -109,7 +109,11 @@ const BANCO = /Bancolombia.*Leo/;
 
 async function elegirCategoria(page: Page, nombre: string) {
   await page.getByRole("button", { name: "Buscar o ver todas" }).click();
-  await page.getByRole("button", { name: nombre, exact: true }).click();
+  // En la lista y no en los recientes: el mismo nombre puede estar en los dos sitios.
+  await page
+    .getByTestId("grupo-categorias")
+    .getByRole("button", { name: nombre, exact: true })
+    .click();
 }
 /** Todo un gasto de $ 23.500 en Mercado con Nequi (Ana), hoy. El monto va al final: queda con el foco. */
 async function llenarGasto(page: Page, monto = "23.500") {
@@ -301,7 +305,7 @@ test("3 y 6 · la pantalla en móvil: sin píldora, «+» ni cabecera; abre en G
     page.getByLabel("Monto"),
     page.getByRole("button", { name: "Buscar o ver todas" }),
     cuentas.first(),
-    page.getByRole("radio", { name: "Hoy" }),
+    page.getByRole("radio", { name: "Hoy", exact: true }),
     page.getByLabel("Nota"),
     page.getByTestId("resumen"),
     guardar(page),
@@ -533,7 +537,7 @@ test("21 y 23 · fecha nativa con sus límites, una futura no se envía, y el re
   const { contexto, page } = await como(browser);
   const envios = await simularE29(page, (_, e) => creado(e));
   await abrir(page, FORM);
-  await expect(page.getByRole("radio", { name: "Hoy" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Hoy", exact: true })).toBeChecked();
   await elegirCategoria(page, "Mercado");
   await page.getByRole("button", { name: "Aseo", exact: true }).click();
   await cuentaDe(page, NEQUI_ANA).check();
@@ -555,7 +559,7 @@ test("21 y 23 · fecha nativa con sus límites, una futura no se envía, y el re
 
   await page.getByRole("radio", { name: "Transferir" }).check();
   await cuentaDe(page, BANCO, "Hacia").check();
-  await page.getByRole("radio", { name: "Hoy" }).check();
+  await page.getByRole("radio", { name: "Hoy", exact: true }).check();
   await expect(page.getByTestId("resumen")).toHaveText(
     `Nequi (Ana) → Bancolombia (Leo) · Hoy, ${fechaCorta(hoyBogota())}`,
   );
@@ -582,7 +586,10 @@ test("24 y 25 · tocar una opción quita el foco del texto al primer contacto y 
     // Solo el primer contacto, sin el `mousedown` que por sí mismo mueve el foco.
     await opcion.dispatchEvent("pointerdown", { bubbles: true });
     await expect(page.getByLabel("Monto")).not.toBeFocused();
-    expect(await posicion()).toBe("fixed");
+    // Con el dedo abajo la barra no se mueve; al levantarlo queda fija.
+    expect(await posicion()).toBe("static");
+    await opcion.dispatchEvent("pointerup", { bubbles: true });
+    await expect.poll(posicion).toBe("sticky");
     // Un toque real: bajar y levantar en el mismo sitio elige la opción.
     await page.getByLabel("Monto").focus();
     await opcion.scrollIntoViewIfNeeded();
@@ -593,7 +600,25 @@ test("24 y 25 · tocar una opción quita el foco del texto al primer contacto y 
     expect(await foco(page)).not.toBe("Monto");
     await page.mouse.up();
     await expect(opcion).toBeChecked();
+    expect(await posicion()).toBe("sticky");
   }
+  // En una pantalla baja la opción queda justo donde aparece la barra fija: el toque tampoco se pierde.
+  await page.setViewportSize({ width: 360, height: 480 });
+  for (const opcion of [
+    page.getByRole("radio", { name: "Hoy", exact: true }),
+    cuentaDe(page, BANCO),
+  ]) {
+    await page.getByLabel("Monto").focus();
+    await opcion.evaluate((e) => e.scrollIntoView({ block: "end" }));
+    const caja = await opcion.boundingBox();
+    if (!caja) throw new Error("sin caja");
+    expect(caja.y, "abajo, donde irá la barra").toBeGreaterThan(400);
+    await page.mouse.move(caja.x + caja.width / 2, caja.y + caja.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(opcion).toBeChecked();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   // También un botón (subcategoría) y un campo de texto distinto.
   await page.getByLabel("Nota").focus();
   expect(await posicion()).toBe("static");
@@ -602,8 +627,9 @@ test("24 y 25 · tocar una opción quita el foco del texto al primer contacto y 
   await expect(page.getByLabel("Nota")).not.toBeFocused();
   await aseo.click();
   await expect(aseo).toHaveAttribute("aria-pressed", "true");
-  // Fijo: pegado al borde de abajo.
-  expect(await posicion()).toBe("fixed");
+  // Fijo: pegado al borde de abajo, también con la página arriba del todo.
+  expect(await posicion()).toBe("sticky");
+  await page.evaluate(() => window.scrollTo(0, 0));
   const barra = await page.getByTestId("barra-guardar").boundingBox();
   expect(barra && Math.round(barra.y + barra.height)).toBe(844);
   await contexto.close();
@@ -911,7 +937,7 @@ test("38 · una fecha anterior a la apertura: el error va junto a la fecha", asy
   ).toBeVisible();
   await expect(page.getByRole("radio", { name: "Ayer" })).toBeChecked();
   await expect(page.getByLabel("Monto")).toHaveValue("23.500");
-  await page.getByRole("radio", { name: "Hoy" }).check();
+  await page.getByRole("radio", { name: "Hoy", exact: true }).check();
   await guardar(page).click();
   await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
   expect(await saldoPorApi(page, m.spaceId, deHoy.id)).toBe("-23500.00");
@@ -1258,7 +1284,9 @@ test("54 · solo con el teclado se registra un gasto, y el foco se ve", async ({
   };
   await hasta(page.getByRole("button", { name: "Buscar o ver todas" }));
   await page.keyboard.press("Enter");
-  await hasta(page.getByRole("button", { name: "Mercado", exact: true }));
+  await hasta(
+    page.getByTestId("grupo-categorias").getByRole("button", { name: "Mercado", exact: true }),
+  );
   await page.keyboard.press("Space");
   await hasta(page.getByRole("button", { name: "Aseo", exact: true }));
   await page.keyboard.press("Space");
@@ -1269,7 +1297,7 @@ test("54 · solo con el teclado se registra un gasto, y el foco se ve", async ({
   await hasta(primera);
   await page.keyboard.press("Space");
   await expect(primera).toBeChecked();
-  await hasta(page.getByRole("radio", { name: "Hoy" }));
+  await hasta(page.getByRole("radio", { name: "Hoy", exact: true }));
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Ayer" })).toBeChecked();
   // El tipo, con Mayús+Tab y flechas.

@@ -116,6 +116,18 @@ export function Detalle() {
           <>
             <Button onClick={abrirHoja}>Ajustar al banco</Button>
             <Link
+              href={`/movimiento/nuevo?tipo=gasto&cuenta=${c.id}`}
+              className={cn(variantesBoton({ variant: "outline" }))}
+            >
+              + Gasto con esta cuenta
+            </Link>
+            <Link
+              href={`/movimiento/nuevo?tipo=transferir&cuenta=${c.id}`}
+              className={cn(variantesBoton({ variant: "outline" }))}
+            >
+              Transferir
+            </Link>
+            <Link
               href={`/cuentas/${c.id}/editar`}
               className={cn(variantesBoton({ variant: "outline" }))}
             >

@@ -38,4 +38,17 @@ describe("c32 volver", () => {
   it("c32 una ruta que no se había visto llega por el atrás: es el comienzo", () => {
     expect(puedeVolver(alVolverDelNavegador(visitar("/plan"), "/cuentas"))).toBe(false);
   });
+
+  it("c32 el orden no importa: si la app pinta el atrás antes de que se oiga, no se cuenta como una vista nueva", () => {
+    // Así pasa en Chrome: Next pinta la ruta dentro de su propio `popstate` y el nuestro llega después.
+    let h = alCambiarRuta(alCambiarRuta(historialVacio(), "/movimiento/nuevo"), "/cuentas");
+    h = alVolverDelNavegador(alCambiarRuta(h, "/movimiento/nuevo"), "/movimiento/nuevo");
+    expect(puedeVolver(h)).toBe(false);
+
+    h = ["/plan", "/cuentas", "/movimiento/nuevo"].reduce(alCambiarRuta, historialVacio());
+    h = alVolverDelNavegador(alCambiarRuta(h, "/cuentas"), "/cuentas");
+    expect(puedeVolver(h)).toBe(true);
+    h = alVolverDelNavegador(alCambiarRuta(h, "/plan"), "/plan");
+    expect(puedeVolver(h)).toBe(false);
+  });
 });
