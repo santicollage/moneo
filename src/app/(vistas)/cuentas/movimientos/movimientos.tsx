@@ -81,7 +81,8 @@ export function Movimientos() {
             ) : null}
           </div>
         ) : (
-          <Dias dias={dias} lista={lista} />
+          // Con otros filtros es otra lista: no hereda a qué fila iba el foco.
+          <Dias key={rutaCon(filtros)} dias={dias} lista={lista} />
         )
       ) : lista.isError ? (
         <>
@@ -167,7 +168,9 @@ function Dias({
   function cargarMas() {
     if (lista.isFetchingNextPage) return;
     habia.current = total;
-    void lista.fetchNextPage();
+    void lista.fetchNextPage().then((r) => {
+      if (r.isError) habia.current = null;
+    });
   }
 
   return (
