@@ -36,6 +36,9 @@ export type FilaMovimiento = {
     readonly id: string;
     readonly name: string;
     readonly archived: boolean;
+    readonly holderKind: "member" | "shared";
+    readonly holderProfileId: string | null;
+    readonly holderDisplayName: string | null;
   } | null;
   readonly category: {
     readonly id: string;
@@ -69,6 +72,9 @@ type CrudaMovimiento = {
   counter_id: string | null;
   counter_name: string | null;
   counter_archived: boolean | null;
+  counter_holder_kind: "member" | "shared" | null;
+  counter_holder_profile_id: string | null;
+  counter_holder_name: string | null;
   category_id: string | null;
   category_name: string | null;
   category_group: GrupoCategoria | null;
@@ -101,7 +107,14 @@ function aFila(r: CrudaMovimiento): FilaMovimiento {
     counterAccount:
       r.counter_id === null
         ? null
-        : { id: r.counter_id, name: r.counter_name ?? "", archived: r.counter_archived === true },
+        : {
+            id: r.counter_id,
+            name: r.counter_name ?? "",
+            archived: r.counter_archived === true,
+            holderKind: r.counter_holder_kind ?? "shared",
+            holderProfileId: r.counter_holder_profile_id,
+            holderDisplayName: r.counter_holder_name,
+          },
     category:
       r.category_id === null
         ? null
@@ -134,6 +147,8 @@ const MOVIMIENTO_CON_NOMBRES = sql`
            a.holder_kind::text AS holder_kind, a.holder_profile_id::text AS holder_profile_id,
            hp.display_name AS holder_name,
            ca.id::text AS counter_id, ca.name AS counter_name, (ca.archived_at IS NOT NULL) AS counter_archived,
+           ca.holder_kind::text AS counter_holder_kind, ca.holder_profile_id::text AS counter_holder_profile_id,
+           chp.display_name AS counter_holder_name,
            c.id::text AS category_id, c.name AS category_name, c."group"::text AS category_group,
            (c.archived_at IS NOT NULL) AS category_archived,
            s.id::text AS subcategory_id, s.name AS subcategory_name,
@@ -145,6 +160,7 @@ const MOVIMIENTO_CON_NOMBRES = sql`
       JOIN account a ON a.id = m.account_id AND a.space_id = m.space_id
       LEFT JOIN profile hp ON hp.id = a.holder_profile_id
       LEFT JOIN account ca ON ca.id = m.counter_account_id AND ca.space_id = m.space_id
+      LEFT JOIN profile chp ON chp.id = ca.holder_profile_id
       LEFT JOIN category c ON c.id = m.category_id AND c.space_id = m.space_id
       LEFT JOIN subcategory s ON s.id = m.subcategory_id AND s.space_id = m.space_id
       JOIN profile cp ON cp.id = m.created_by_id`;
