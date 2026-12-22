@@ -212,6 +212,27 @@ describe("c47 a c50 lo que dice /entrar", () => {
     );
     expect(e.entrar).toBe("no_guardado");
   });
+  it("c43 y c48 el 401 propio con duda no borra el aviso que ya estaba", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+      PERDIDA,
+      { tipo: "sesion_propia", clave: "k1", duda: true },
+    );
+    expect(e.avisos).toEqual([DUDA]);
+    expect(e.entrar).toBe("duda");
+  });
+  it("c49 si el rechazo llega justo tras perder la sesión, se sabe que no se guardó y no queda nada pendiente", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      PERDIDA,
+      { tipo: "declarar", clave: "k1", pendiente: "sin_enviar" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: false },
+    );
+    expect(e.entrar).toBe("no_guardado");
+    expect(e.avisos).toEqual([]);
+    expect([{ tipo: "entro" } as const, PERDIDA].reduce(reducirAvisos, e).entrar).toBeNull();
+  });
   it("c50 entrar borra el aviso de /entrar", () => {
     const e = correr({ tipo: "declarar", clave: "k1", pendiente: "sin_enviar" }, PERDIDA, {
       tipo: "entro",

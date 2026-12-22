@@ -88,7 +88,12 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
     case "abandonar": {
       if (e.perdidas.includes(a.clave)) {
         // La sesión ya se perdió y habla /entrar: un aviso aquí llevaría montos a la próxima persona.
-        return a.enVuelo ? e : dudaSinRespuesta(e, a.clave);
+        const sin = { ...e, pendientes: sinPendiente(e, a.clave) };
+        if (a.enVuelo) return sin;
+        // Un rechazo que llegó antes de desmontar la dejó editable: se sabe que no se guardó.
+        return e.pendientes[a.clave] === "sin_enviar"
+          ? corregirEntrar({ ...sin, perdidas: sinPerdida(e, a.clave), noGuardado: true })
+          : dudaSinRespuesta(sin, a.clave);
       }
       const enDuda = e.pendientes[a.clave] === "duda";
       return {
@@ -126,7 +131,8 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
     case "sesion_propia":
       return conEntrar({
         ...e,
-        avisos: sinAviso(e, a.clave),
+        // Con duda, el aviso que ya estaba (salió antes con el atrás) sigue siendo cierto.
+        avisos: a.duda ? e.avisos : sinAviso(e, a.clave),
         pendientes: sinPendiente(e, a.clave),
         perdidas: sinPerdida(e, a.clave),
         dudaFirme: e.dudaFirme || a.duda,
