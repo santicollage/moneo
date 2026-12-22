@@ -27,8 +27,8 @@ export function ProveedorVolver({ children }: { children: React.ReactNode }) {
       historial.current = alVolverDelNavegador(historial.current, window.location.pathname);
     };
     // El navegador puede restaurar la página tal como quedó, con un «volver» a medias.
-    const alRestaurar = () => {
-      volviendo.current = false;
+    const alRestaurar = (e: PageTransitionEvent) => {
+      if (e.persisted) volviendo.current = false;
     };
     window.addEventListener("popstate", alVolver);
     window.addEventListener("pageshow", alRestaurar);

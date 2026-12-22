@@ -233,6 +233,17 @@ describe("c47 a c50 lo que dice /entrar", () => {
     expect(e.avisos).toEqual([]);
     expect([{ tipo: "entro" } as const, PERDIDA].reduce(reducirAvisos, e).entrar).toBeNull();
   });
+  it("c49 perder la sesión y desmontar con el envío en vuelo no deja nada pendiente", () => {
+    const duda: AccionAvisos = { tipo: "declarar", clave: "k1", pendiente: "duda" };
+    const e = correr(duda, PERDIDA, duda, {
+      tipo: "abandonar",
+      clave: "k1",
+      aviso: DUDA,
+      enVuelo: true,
+    });
+    expect(e.pendientes).toEqual({});
+    expect(e.entrar).toBe("duda");
+  });
   it("c50 entrar borra el aviso de /entrar", () => {
     const e = correr({ tipo: "declarar", clave: "k1", pendiente: "sin_enviar" }, PERDIDA, {
       tipo: "entro",
