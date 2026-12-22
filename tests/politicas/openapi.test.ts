@@ -105,6 +105,7 @@ describe("OpenAPI generado desde el registro de rutas", () => {
     recorrer(documentoOpenApi());
     expect(movimientos.length).toBeGreaterThan(0);
     for (const { properties, required } of movimientos) {
+      expect(properties?.toHolder).toBeDefined();
       expect(properties?.toHolder).toEqual(properties?.holder);
       expect(properties?.toAccount).toBeDefined();
       expect(required).not.toContain("toHolder");

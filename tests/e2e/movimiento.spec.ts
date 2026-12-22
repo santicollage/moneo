@@ -1531,17 +1531,25 @@ async function recargarYCancelar(page: Page, vistos: string[]) {
     true,
   );
 }
+/** Recarga y comprueba que el navegador no preguntó. Si pregunta, falla aquí mismo en vez de esperar una recarga cancelada. */
+async function recargarSinDialogo(page: Page, vistos: string[], cuando: string) {
+  const antes = vistos.length;
+  const pregunta = new Promise<void>((r) => page.once("dialog", () => r()));
+  await Promise.race([page.reload().catch(() => null), pregunta]);
+  expect(vistos.length - antes, `diálogos al recargar: ${cuando}`).toBe(0);
+}
 
-test("F6-03b 7 (R) · con el envío en vuelo, recargar abre el diálogo; al cancelarlo todo sigue y hay una petición", async ({
+test("F6-03b 7 · con el envío en vuelo, recargar abre el diálogo; al cancelarlo todo sigue y hay una petición", async ({
   browser,
 }) => {
   const { contexto, page } = await como(browser);
   const vistos = dialogos(page);
   let soltar = () => {};
   const espera = new Promise<void>((r) => (soltar = r));
-  const envios = await simularE29(page, async (_, e) => {
+  // Solo se demora: la respuesta es la del servidor.
+  const envios = await simularE29(page, async () => {
     await espera;
-    return creado(e);
+    return "pasar" as const;
   });
   await abrir(page, FORM);
   await llenarGasto(page);
@@ -1550,91 +1558,115 @@ test("F6-03b 7 (R) · con el envío en vuelo, recargar abre el diálogo; al canc
   await recargarYCancelar(page, vistos);
   await expect(page.getByRole("button", { name: "Guardando…" })).toBeDisabled();
   await expect(page.getByLabel("Monto")).toHaveValue("23.500");
+  await expect(principal(page).getByText("Mercado", { exact: true })).toBeVisible();
   await expect(cuentaDe(page, NEQUI_ANA)).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Hoy", exact: true })).toBeChecked();
   expect(envios).toHaveLength(1);
   // Y ese envío termina como siempre.
   soltar();
   await expect(page).toHaveURL(`${BASE}/plan`);
-  await expect(aviso(page, "Guardado · Mercado: quedan $ 86.500")).toBeVisible();
+  await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
   expect(envios).toHaveLength(1);
   await contexto.close();
 });
 
-test("F6-03b 8 (R) · en la duda, recargar abre el diálogo; al cancelarlo, «Reintentar» manda la misma clave; descartada, ya no lo abre", async ({
+test("F6-03b 8 · en la duda, recargar abre el diálogo; al cancelarlo, «Reintentar» manda la misma clave; descartada, ya no lo abre", async ({
   browser,
 }) => {
   const { contexto, page } = await como(browser);
   const vistos = dialogos(page);
-  const envios = await simularE29(page, () => "abortar");
-  await abrir(page, FORM);
-  await llenarGasto(page);
-  await guardar(page).click();
-  await expect(principal(page).getByText(DUDA)).toBeVisible();
+  // El servidor guarda y la respuesta se pierde; los reintentos llegan al servidor.
+  const envios = await simularE29(page, (n) => (n === 1 ? "perder" : "pasar"));
+  const hastaLaDuda = async () => {
+    await abrir(page, FORM);
+    await llenarGasto(page);
+    await guardar(page).click();
+    await expect(principal(page).getByText(DUDA)).toBeVisible();
+  };
+  await hastaLaDuda();
   await recargarYCancelar(page, vistos);
   await expect(principal(page).getByText(DUDA)).toBeVisible();
   expect(envios).toHaveLength(1);
   await page.getByRole("button", { name: "Reintentar" }).click();
-  await expect.poll(() => envios.length).toBe(2);
+  await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
+  expect(envios).toHaveLength(2);
   expect(envios[0]?.clave).toMatch(/^[0-9a-f-]{36}$/);
   expect(envios[1]?.clave).toBe(envios[0]?.clave);
   expect(envios[1]?.crudo).toBe(envios[0]?.crudo);
-  // Fuera de la pantalla no queda nada escuchando.
+
+  // Descartada la duda, fuera de la pantalla no queda nada escuchando.
+  await page.unroute("**/api/v1/spaces/*/movements");
+  await simularE29(page, () => "abortar");
+  await hastaLaDuda();
   await page.getByRole("button", { name: "Descartar" }).click();
   await expect(page).toHaveURL(`${BASE}/plan`);
-  await page.reload();
-  expect(vistos).toHaveLength(1);
+  await recargarSinDialogo(page, vistos, "descartada");
   await contexto.close();
 });
 
-test("F6-03b 9 (R) · vacío, con el monto escrito o después de guardar, recargar no abre el diálogo", async ({
+test("F6-03b 9 · vacío, con el monto escrito o después de guardar, recargar no abre el diálogo", async ({
   browser,
 }) => {
   const { contexto, page } = await como(browser);
   const vistos = dialogos(page);
-  await simularE29(page, (_, e) => creado(e));
   await abrir(page, FORM);
   await page.getByLabel("Monto").click();
-  await page.reload();
-  expect(vistos, "vacío").toEqual([]);
+  await recargarSinDialogo(page, vistos, "vacío");
 
   await expect(cuentaDe(page, NEQUI_ANA)).toBeVisible();
   await page.getByLabel("Monto").click();
   await page.getByLabel("Monto").fill("23.500");
   await expect(principal(page).getByText("Falta: categoría, cuenta")).toBeVisible();
-  await page.reload();
-  expect(vistos, "con el monto escrito").toEqual([]);
+  await recargarSinDialogo(page, vistos, "con el monto escrito");
 
   await expect(cuentaDe(page, NEQUI_ANA)).toBeVisible();
   await llenarGasto(page);
   await guardar(page).click();
-  await expect(aviso(page, "Guardado · Mercado: quedan $ 86.500")).toBeVisible();
-  await page.reload();
-  expect(vistos, "después de guardar").toEqual([]);
+  await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
+  await recargarSinDialogo(page, vistos, "después de guardar");
   await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   await contexto.close();
 });
 
-test("F6-03b 10 (R) · un 401 con el envío en vuelo lleva a /entrar sin diálogo", async ({
+test("F6-03b 10 · un 401 con el envío en vuelo, también al reintentar una duda, lleva a /entrar sin diálogo", async ({
   browser,
 }) => {
-  const { contexto, page } = await como(browser);
-  const vistos = dialogos(page);
-  let soltar = () => {};
-  const espera = new Promise<void>((r) => (soltar = r));
-  await simularE29(page, async () => {
-    await espera;
-    return problema(401, "unauthenticated");
-  });
-  await abrir(page, FORM);
-  await llenarGasto(page);
-  await guardar(page).click();
-  await expect(page.getByRole("button", { name: "Guardando…" })).toBeVisible();
-  soltar();
-  await expect(page).toHaveURL(`${BASE}/entrar`);
-  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
-  await page.reload();
-  expect(vistos).toEqual([]);
-  await contexto.close();
+  for (const antes of ["primer envío", "reintento"] as const) {
+    const { contexto, page } = await como(browser);
+    const vistos = dialogos(page);
+    let soltar = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    const estados: number[] = [];
+    let n = 0;
+    await page.route("**/api/v1/spaces/*/movements", async (route) => {
+      n++;
+      if (antes === "reintento" && n === 1) return route.abort();
+      await espera;
+      // La sesión se acaba con la petición en camino: el 401 es el del servidor.
+      await contexto.clearCookies();
+      const cabeceras = { ...route.request().headers() };
+      delete cabeceras.cookie;
+      const response = await route.fetch({ headers: cabeceras });
+      estados.push(response.status());
+      return route.fulfill({ response });
+    });
+    await abrir(page, FORM);
+    await llenarGasto(page);
+    await guardar(page).click();
+    if (antes === "reintento") {
+      await page.getByRole("button", { name: "Reintentar" }).click();
+      await expect.poll(() => n).toBe(2);
+    } else {
+      await expect(page.getByRole("button", { name: "Guardando…" })).toBeVisible();
+    }
+    soltar();
+    await expect(page, antes).toHaveURL(`${BASE}/entrar`);
+    await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
+    expect(estados).toEqual([401]);
+    expect(vistos, antes).toEqual([]);
+    await recargarSinDialogo(page, vistos, antes);
+    await contexto.close();
+  }
 });
 
 test("F6-03b 11 · la página no se recarga al deslizar en el formulario; al salir, el valor anterior vuelve", async ({

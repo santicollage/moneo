@@ -9,7 +9,10 @@ import { useLayoutEffect } from "react";
 export function useConfirmarAlRecargar(enDuda: boolean): void {
   useLayoutEffect(() => {
     if (!enDuda) return;
-    const alSalir = (e: BeforeUnloadEvent) => e.preventDefault();
+    const alSalir = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true; // Chromium anterior al 119 solo pregunta con esto.
+    };
     window.addEventListener("beforeunload", alSalir);
     return () => window.removeEventListener("beforeunload", alSalir);
   }, [enDuda]);
