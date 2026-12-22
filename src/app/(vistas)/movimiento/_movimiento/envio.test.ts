@@ -1,6 +1,7 @@
 // F6-03a · casos 31, 33, 39, 40, 42, 45 y 48 (U): la clave, las fases de la pantalla y las dudas de los reintentos solos.
 import { MutationObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorCliente } from "../../../_cliente/api";
 import { crearQueryClient } from "../../../_cliente/consultas";
 import { decidirGuardar } from "./decision-guardar";
 import {
@@ -173,6 +174,25 @@ describe("c48 las dudas cuentan también en los reintentos automáticos de `busy
       await enviar(dudas, () => Promise.resolve(false));
       expect(pedidas).toHaveLength(previa.length === 0 ? 1 : 0);
       expect(dudas.has(CLAVE)).toBe(true);
+    }
+  });
+  it("c42 si E-10 falla no se envía y sigue la duda, sin el texto de E-10; un 401 sí se respeta", async () => {
+    for (const [code, status, esperado] of [
+      ["respuesta_inesperada", 200, "sin_respuesta"],
+      ["rate_limited", 429, "sin_respuesta"],
+      ["unauthenticated", 401, "unauthenticated"],
+    ] as const) {
+      const pedidas = responde([[201, "x"]]);
+      const cliente = crearQueryClient({ irA: () => {} });
+      const opciones = opcionesGuardar(new Set([CLAVE]), () =>
+        Promise.reject(new ErrorCliente({ code, status })),
+      );
+      const error = await new MutationObserver(cliente, opciones)
+        .mutate(peticionDe(ESPACIO, enviando()))
+        .catch((e: unknown) => e);
+      expect(error).toMatchObject({ problema: { code: esperado } });
+      expect(pedidas).toHaveLength(0);
+      cliente.clear();
     }
   });
   it("c40 el primer envío no espera a E-10", async () => {

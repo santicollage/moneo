@@ -834,12 +834,21 @@ test("32 · vuelve a donde se abrió; directo o recargado, a /plan; nunca a un p
     .click();
   await expect(page).toHaveURL(`${BASE}/cuentas`);
   await page.getByRole("link", { name: "Nuevo movimiento" }).filter({ visible: true }).click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __atras: number };
+    w.__atras = 0;
+    const atras = history.back.bind(history);
+    history.back = () => {
+      w.__atras++;
+      atras();
+    };
+  });
   await page.getByRole("button", { name: "Cerrar", exact: true }).evaluate((b: HTMLElement) => {
     b.click();
     b.click();
   });
   await expect(page.getByRole("heading", { level: 1, name: "Cuentas" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  expect(await page.evaluate(() => (window as unknown as { __atras: number }).__atras)).toBe(1);
   await expect(page).toHaveURL(`${BASE}/cuentas`);
   await abrir(page, cuenta);
   // Recargado en el formulario.
@@ -1099,8 +1108,10 @@ test("42 (R) · tras una duda, un 404 la deja en duda con su texto y un 422 de c
   await llenarGasto(page);
   await guardar(page).click();
   await expect(principal(page).getByText(DUDA)).toBeVisible();
+  await expect(principal(page).getByRole("alert")).toBeFocused();
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(principal(page).getByText(/No encontramos lo que buscas/)).toBeVisible();
+  await expect(principal(page).getByRole("alert")).toBeFocused();
   await expect(principal(page).getByText(DUDA)).toBeVisible();
   await expect(guardar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Reintentar" }).click();
@@ -1121,7 +1132,7 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
   await page.clock.install();
   let soltar = () => {};
   let espera = Promise.resolve();
-  let responder: (e: Envio) => Falsa = () => problema(500, "internal");
+  let responder: (e: Envio) => Respuesta = () => problema(500, "internal");
   await simularE29(page, async (_, e) => {
     await espera;
     return responder(e);
@@ -1167,16 +1178,20 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
   // Lo mismo, pero el servidor lo rechaza (se sabe que no quedó) o no se sabe (la duda sigue).
   for (const [falla, texto] of [
     [problema(422, "date_out_of_range"), "El movimiento de $ 23.500 no se guardó."],
-    [problema(500, "internal"), AVISO_DUDA],
+    ["abortar", AVISO_DUDA],
   ] as const) {
     espera = new Promise<void>((r) => (soltar = r));
     responder = () => falla;
     await desdeCuentas();
     await page.goBack();
     await expect(aviso(page, AVISO_DUDA)).toBeVisible();
-    const respuesta = page.waitForResponse((r) => r.request().method() === "POST");
+    // Lo que pasa DESPUÉS de que el cliente procesa el resultado: el aviso cambia, o (sin respuesta) se recarga todo.
+    const recarga =
+      falla === "abortar"
+        ? page.waitForResponse((r) => r.url().endsWith("/accounts"))
+        : Promise.resolve();
     soltar();
-    await respuesta;
+    await recarga;
     await expect(aviso(page, texto)).toBeVisible();
     await expect(page.getByRole("button", { name: "Cerrar aviso" })).toHaveCount(1);
     await cerrarAviso();
@@ -1204,16 +1219,18 @@ test("43 · si ya volvió a /cuentas y el envío termina bien, el saldo a la vis
   await elegirCategoria(page, "Mercado");
   await page.getByLabel("Monto").fill("23.500");
   await guardar(page).click();
+  // La recarga al volver termina ANTES de soltar el envío: si no, ella sola podría traer el saldo nuevo.
+  const alVolver = page.waitForResponse((r) => r.url().endsWith(`/accounts/${c.id}`));
   await page.goBack();
+  await (await alVolver).finished();
   await expect(principal(page).getByText(conMonto("$ 100.000")).first()).toBeVisible();
-  await page.waitForLoadState("networkidle");
   soltar();
   await expect(aviso(page, "Guardado · Mercado")).toBeVisible();
   await expect(principal(page).getByText(conMonto("$ 76.500")).first()).toBeVisible();
   await contexto.close();
 });
 
-test("36, 40 y 42 (R) · si en otra pestaña entra otra persona, la duda no pasa a sus manos y nada se envía con su sesión", async ({
+test("36, 40 y 42 (R) · si en otra pestaña entra otra persona, la duda no pasa a sus manos y no se reintenta con su sesión", async ({
   browser,
 }) => {
   for (const como2 of ["reintentar", "enfocar"] as const) {

@@ -26,8 +26,16 @@ export function ProveedorVolver({ children }: { children: React.ReactNode }) {
     const alVolver = () => {
       historial.current = alVolverDelNavegador(historial.current, window.location.pathname);
     };
+    // El navegador puede restaurar la página tal como quedó, con un «volver» a medias.
+    const alRestaurar = () => {
+      volviendo.current = false;
+    };
     window.addEventListener("popstate", alVolver);
-    return () => window.removeEventListener("popstate", alVolver);
+    window.addEventListener("pageshow", alRestaurar);
+    return () => {
+      window.removeEventListener("popstate", alVolver);
+      window.removeEventListener("pageshow", alRestaurar);
+    };
   }, []);
 
   const volver = useCallback(() => {

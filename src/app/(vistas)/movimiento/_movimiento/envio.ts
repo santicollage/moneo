@@ -79,6 +79,16 @@ export function peticionDe(spaceId: string, p: Pantalla): OpcionesDe<"E-29"> {
 }
 
 /**
+ * No se pudo preguntar quién es. El 401 y el `busy` siguen su camino; cualquier otro fallo es «no se sabe» y se puede
+ * reintentar: su propio texto («Recarga la página») haría perder la clave.
+ */
+function sinSaber(error: unknown): false {
+  const code = error instanceof ErrorCliente ? error.problema.code : undefined;
+  if (code === "unauthenticated" || code === "busy") throw error;
+  return false;
+}
+
+/**
  * Las opciones de E-29 (con su reintento solo ante `busy`), que además anotan en `dudas` la clave de cada intento dudoso.
  * Se anota en cada intento y no al final: un `busy` reintentado solo, seguido de un 401, también es una duda (c48).
  *
@@ -95,7 +105,7 @@ export function opcionesGuardar(
     mutationFn: async (peticion, contexto) => {
       if (!base.mutationFn) throw new Error("E-29 sin mutationFn");
       try {
-        if (dudas.has(peticion.claveIdempotencia) && !(await mismaPersona())) {
+        if (dudas.has(peticion.claveIdempotencia) && !(await mismaPersona().catch(sinSaber))) {
           throw new ErrorCliente({ code: "sin_respuesta", status: 0 });
         }
         return await base.mutationFn(peticion, contexto);
