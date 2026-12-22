@@ -1183,7 +1183,10 @@ test("43 (R) · descartar o salir con el atrás en la duda o durante el envío d
     espera = new Promise<void>((r) => (soltar = r));
     responder = () => falla;
     await desdeCuentas();
+    // La recarga de volver termina antes de soltar: la que se espera después solo puede ser la del fallo.
+    const alVolver = page.waitForResponse((r) => r.url().endsWith("/accounts"));
     await page.goBack();
+    await (await alVolver).finished();
     await expect(aviso(page, AVISO_DUDA)).toBeVisible();
     // Lo que pasa DESPUÉS de que el cliente procesa el resultado: el aviso cambia, o (sin respuesta) se recarga todo.
     const recarga =
