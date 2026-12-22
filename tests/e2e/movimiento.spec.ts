@@ -2,7 +2,7 @@
  * E2E · Registrar movimientos (F6-03a; casos 1 a 7, 12 a 14, 16 a 19, 21, 23 a 26, 28 a 32, 35, 37 a 41, 43 a 50 y 54).
  *
  * Contra la app y el Supabase LOCAL con Mailpit, con personas propias. Espacios, cuentas, categorías y movimientos previos
- * se arman por la API, nunca por SQL. Al final, los casos 7 a 11 de F6-03b (recargar o cerrar durante la duda). Las (R) simulan solo la respuesta que hace falta con `page.route`.
+ * se arman por la API, nunca por SQL. También los casos 7 a 13 y 49 de F6-03b. Las (R) simulan solo la respuesta que hace falta con `page.route`.
  * El pool `dueno` NO se cierra aquí. Sin `describe.serial` ni pausas fijas. Ninguna prueba supone que ayer es del mismo mes.
  */
 import { expect, test, type Browser, type Page, type Route } from "@playwright/test";
@@ -1352,6 +1352,100 @@ test("F6-03b 13 (R) · «Ver el movimiento» abre el detalle en lugar del formul
   await reusar();
   await expect(principal(page).getByText("El primer intento sí se guardó.")).toBeVisible();
   await expect(principal(page).getByRole("button")).toHaveText(["Volver"]);
+  await contexto.close();
+});
+
+test("F6-03b 49 (R) · después de una duda, si los movimientos no se pueden volver a pedir, sale el error y no lo que había antes", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { contexto, page } = await como(browser);
+  const m = M();
+  await movimientoPorApi(page, m.spaceId, {
+    kind: "income",
+    amount: "1000.00",
+    accountId: m.nequiAna.id,
+  });
+  let espera = Promise.resolve();
+  await simularE29(page, async (): Promise<Respuesta> => {
+    await espera;
+    return "abortar";
+  });
+  let sinRed = false;
+  await page.route(/\/api\/v1\/spaces\/[^/]+\/movements\?/, (route) =>
+    sinRed ? route.abort() : route.fallback(),
+  );
+  const filas = page.getByTestId("fila-movimiento");
+  const reintentar = principal(page).getByRole("button", { name: "Reintentar" });
+  const seccion = (nombre: string) =>
+    principal(page).getByRole("navigation").getByRole("link", { name: nombre, exact: true });
+  const h1 = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+  // Siempre por enlaces: una carga completa vaciaría la caché, que es lo que se prueba.
+  const irALaCuenta = async () => {
+    await seccion("Cuentas").click();
+    await expect(h1("Cuentas")).toBeVisible();
+    await principal(page).getByRole("link", { name: NEQUI_ANA }).click();
+    await expect(h1("Nequi")).toBeVisible();
+  };
+  const volverACuentas = async () => {
+    await page.getByRole("link", { name: "Todas las cuentas" }).click();
+    await expect(h1("Cuentas")).toBeVisible();
+  };
+  const gastar = async () => {
+    await page.getByRole("link", { name: "Nuevo movimiento" }).filter({ visible: true }).click();
+    await llenarGasto(page);
+    sinRed = true;
+    await guardar(page).click();
+  };
+  const verMovimientos = async () => {
+    await aviso(page, AVISO_DUDA).getByRole("link", { name: "Ver movimientos" }).click();
+    await expect(h1("Movimientos")).toBeVisible();
+  };
+  /** Nada de lo de antes, el error, y con la red de vuelta «Reintentar» lo trae. */
+  const soloElError = async (donde: string) => {
+    await expect(filas, donde).toHaveCount(0);
+    await expect(
+      principal(page).getByText("No pudimos cargar los movimientos."),
+      donde,
+    ).toBeVisible();
+    await expect(filas, donde).toHaveCount(0);
+    sinRed = false;
+    await reintentar.click();
+    await expect(filas.first(), donde).toBeVisible();
+    await expect(reintentar, donde).toHaveCount(0);
+  };
+
+  // La lista y la cuenta, ya visitadas.
+  await abrir(page, "/cuentas/movimientos");
+  await expect(filas.first()).toBeVisible();
+  await irALaCuenta();
+  await expect(filas.first()).toBeVisible();
+  await volverACuentas();
+
+  // «Descartar» en la duda.
+  await gastar();
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await verMovimientos();
+  await soloElError("la lista, tras descartar");
+  sinRed = true;
+  await irALaCuenta();
+  await soloElError("la cuenta, tras descartar");
+  await volverACuentas();
+  await page.getByRole("button", { name: "Cerrar aviso" }).click();
+
+  // El atrás durante el envío, que termina en duda con la lista ya a la vista.
+  let soltar = () => {};
+  espera = new Promise<void>((r) => (soltar = r));
+  await gastar();
+  await expect(page.getByRole("button", { name: "Guardando…" })).toBeVisible();
+  await page.goBack();
+  await verMovimientos();
+  await expect(filas.first()).toBeVisible();
+  soltar();
+  await soloElError("la lista, tras salir con el atrás");
+  sinRed = true;
+  await irALaCuenta();
+  await soloElError("la cuenta, tras salir con el atrás");
   await contexto.close();
 });
 
