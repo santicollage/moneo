@@ -158,6 +158,60 @@ describe("c47 a c50 lo que dice /entrar", () => {
     expect(e.avisos).toEqual([DUDA]);
     expect(e.pendientes).toEqual({});
   });
+  it("c43 un aviso que ya estaba no se borra solo al terminar en duda, ni antes ni después de entrar", () => {
+    for (const entro of [[], [{ tipo: "entro" }]] as AccionAvisos[][]) {
+      const e = correr(
+        { tipo: "declarar", clave: "k1", pendiente: "duda" },
+        { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+        PERDIDA,
+        ...entro,
+        { tipo: "quedo_en_duda", clave: "k1", aviso: DUDA },
+      );
+      expect(e.avisos).toEqual([DUDA]);
+      expect(e.entrar).toBe(entro.length === 0 ? "duda" : null);
+      expect(e.perdidas).toEqual([]);
+    }
+  });
+  it("c48 con dos formularios, saber de uno no calla la duda del otro", () => {
+    const enVuelo = (clave: string): AccionAvisos[] => [
+      { tipo: "declarar", clave, pendiente: "duda" },
+      { tipo: "abandonar", clave, aviso: aviso(clave), enVuelo: true },
+    ];
+    const dos = [...enVuelo("k1"), ...enVuelo("k2"), PERDIDA];
+    // El 401 propio de k2 dice «no se guardó», pero de k1 no se sabe.
+    const propia: AccionAvisos = { tipo: "sesion_propia", clave: "k2", duda: false };
+    expect(correr(...dos, propia).entrar).toBe("duda");
+    expect(correr(...enVuelo("k1"), ...enVuelo("k2"), propia, PERDIDA).entrar).toBe("duda");
+    const k1: AccionAvisos = { tipo: "resuelto", clave: "k1", aviso: aviso("k1") };
+    expect(correr(...dos, propia, k1).entrar).toBe("no_guardado");
+    expect(correr(...dos, k1).entrar).toBe("duda");
+    // k2 terminó sin que se sepa: que k1 se resuelva después no lo borra.
+    expect(
+      correr(...dos, { tipo: "quedo_en_duda", clave: "k2", aviso: aviso("k2") }, k1).entrar,
+    ).toBe("duda");
+    expect(correr(...dos, { ...propia, duda: true }, k1).entrar).toBe("duda");
+  });
+  it("c49 lo que no se envió se sigue diciendo cuando el otro termina bien", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: true },
+      { tipo: "declarar", clave: "k2", pendiente: "sin_enviar" },
+      PERDIDA,
+      { tipo: "resuelto", clave: "k1", aviso: aviso("k1") },
+    );
+    expect(e.entrar).toBe("no_guardado");
+  });
+  it("c49 una duda vieja ya dicha no se mezcla con la siguiente vez que se pierde la sesión", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      PERDIDA,
+      { tipo: "abandonar", clave: "k1", aviso: DUDA, enVuelo: false },
+      { tipo: "entro" },
+      { tipo: "declarar", clave: "k2", pendiente: "sin_enviar" },
+      PERDIDA,
+    );
+    expect(e.entrar).toBe("no_guardado");
+  });
   it("c50 entrar borra el aviso de /entrar", () => {
     const e = correr({ tipo: "declarar", clave: "k1", pendiente: "sin_enviar" }, PERDIDA, {
       tipo: "entro",

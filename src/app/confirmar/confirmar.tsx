@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Contrasena, CONTRASENA_MIN_CARACTERES, NombreVisible } from "@/contracts/auth";
+import { useAvisos } from "../_avisos/proveedor";
 import { intentar, textoDeProblema } from "../_cliente/api";
 import { vaciarAlEntrar } from "../_cliente/consultas";
 import { Aviso, Boton, Campo } from "../_cliente/campos";
@@ -17,6 +18,7 @@ import { destinoTrasError } from "./resultado";
 export function Confirmar() {
   const router = useRouter();
   const cliente = useQueryClient();
+  const { avisar } = useAvisos();
   const [tokenHash, setTokenHash] = useState<string | null | undefined>(undefined);
   const [nombre, setNombre] = useState("");
   const [clave, setClave] = useState("");
@@ -56,6 +58,7 @@ export function Confirmar() {
     if (r.ok) {
       setClave("");
       vaciarAlEntrar(cliente);
+      avisar({ tipo: "entro" });
       router.replace("/empezar");
       return;
     }

@@ -2,6 +2,7 @@
 
 // Controles del formulario de registro (F6-03a). Las opciones llevan `data-opcion`: al primer contacto sueltan el foco del
 // campo de texto (c24), así el teclado del teléfono se cierra sin perder el toque.
+import { useEffect, useId, useRef } from "react";
 import { cn } from "../../../_ui/utils";
 import { ErrorCampo } from "../../cuentas/_cuentas/controles";
 
@@ -26,11 +27,23 @@ export function Grupo({
   children: React.ReactNode;
   className?: string;
 }) {
+  const id = useId();
+  const caja = useRef<HTMLFieldSetElement>(null);
+  // Un rechazo del servidor bloqueó el formulario y el foco se perdió: va al grupo que hay que corregir, no a un campo de
+  // texto, que abriría el teclado.
+  useEffect(() => {
+    if (error) caja.current?.focus();
+  }, [error]);
   return (
-    <fieldset className={cn("mt-5 min-w-0", className)}>
+    <fieldset
+      ref={caja}
+      tabIndex={-1}
+      aria-describedby={error ? id : undefined}
+      className={cn("mt-5 min-w-0 scroll-my-4 outline-none", className)}
+    >
       <legend className="text-base font-medium text-foreground">{titulo}</legend>
       {children}
-      {error ? <ErrorCampo id={`error-${titulo}`}>{error}</ErrorCampo> : null}
+      {error ? <ErrorCampo id={id}>{error}</ErrorCampo> : null}
     </fieldset>
   );
 }

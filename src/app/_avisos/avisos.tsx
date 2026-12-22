@@ -1,43 +1,14 @@
 "use client";
 
-import {
-  ArrowDownToLine,
-  ArrowLeftRight,
-  Ban,
-  Check,
-  CircleCheck,
-  CircleHelp,
-  Hourglass,
-  Info,
-  TrendingDown,
-  TriangleAlert,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Alert } from "../_ui/alert";
-import { avisosVisibles, type Aviso, type EstadoAviso } from "./estado";
+import { APARIENCIA } from "./apariencia";
+import { avisosVisibles, type Aviso } from "./estado";
 import { useAvisos } from "./proveedor";
 
 /** c35 pide al menos 5 s. */
-const DURACION_MS = 8_000;
-
-/** Un icono distinto por estado: el color nunca es la única señal. */
-const APARIENCIA: Record<
-  EstadoAviso,
-  { Icono: LucideIcon; variante: "default" | "destructive" | "warning" | "success" }
-> = {
-  normal: { Icono: CircleCheck, variante: "success" },
-  threshold: { Icono: Hourglass, variante: "warning" },
-  fully_spent: { Icono: TriangleAlert, variante: "warning" },
-  overspent: { Icono: TrendingDown, variante: "destructive" },
-  no_funds: { Icono: Ban, variante: "warning" },
-  ingreso: { Icono: ArrowDownToLine, variante: "success" },
-  transferencia: { Icono: ArrowLeftRight, variante: "success" },
-  gasto: { Icono: Check, variante: "success" },
-  informacion: { Icono: Info, variante: "default" },
-  duda: { Icono: CircleHelp, variante: "warning" },
-};
+const DURACION_MS = 10_000;
 
 /** Los avisos de la persona con sesión, dentro del flujo de la página: no tapan la cabecera ni el contenido. */
 export function Avisos({ perfilId }: { perfilId: string | undefined }) {

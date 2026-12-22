@@ -14,10 +14,13 @@ export function ProveedorVolver({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const ruta = usePathname();
   const historial = useRef(historialVacio());
+  /** El atrás es asíncrono: sin esto, dos toques seguidos serían dos atrás y el segundo podría salir de la app. */
+  const volviendo = useRef(false);
 
   // De layout: queda anotada en el mismo commit en que Next cambia la URL, aunque el atrás llegue enseguida.
   useLayoutEffect(() => {
     historial.current = alCambiarRuta(historial.current, ruta);
+    volviendo.current = false;
   }, [ruta]);
   useEffect(() => {
     const alVolver = () => {
@@ -28,6 +31,8 @@ export function ProveedorVolver({ children }: { children: React.ReactNode }) {
   }, []);
 
   const volver = useCallback(() => {
+    if (volviendo.current) return;
+    volviendo.current = true;
     if (puedeVolver(historial.current)) router.back();
     else router.replace("/plan");
   }, [router]);

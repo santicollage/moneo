@@ -1,6 +1,7 @@
 "use client";
 
 // Lo que reemplaza al formulario cuando no se puede seguir editando (F6-03a, c39, c44 y c45).
+import { useEffect, useRef } from "react";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarMonto } from "../../../_cliente/dinero";
 import { Alert } from "../../../_ui/alert";
@@ -24,9 +25,19 @@ export function PantallaDuda({
   alReintentar: () => void;
   alDescartar: () => void;
 }) {
+  const mensaje = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!enviando) mensaje.current?.focus();
+  }, [enviando]);
   return (
     <>
-      <Alert role="alert" variant="warning" className="mt-4">
+      <Alert
+        ref={mensaje}
+        tabIndex={-1}
+        role="alert"
+        variant="warning"
+        className="mt-4 outline-none"
+      >
         <p>{TEXTO_DUDA}</p>
         {texto ? <p className="mt-2">{texto}</p> : null}
       </Alert>

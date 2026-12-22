@@ -18,6 +18,7 @@ import { CampoCuenta } from "../../cuentas/_cuentas/controles";
 import { avisoAlSalir, avisoDuda, type Contenido } from "../_movimiento/aviso";
 import { ElegirCategoria } from "../_movimiento/categoria";
 import {
+  personaActual,
   problemaDe,
   useContextoEspacio,
   useContextoRegistro,
@@ -63,7 +64,9 @@ export function Nuevo() {
   const parametros = useSearchParams();
   if (spaceId === undefined || perfilId === undefined) return null;
   return (
+    // La clave: si en otra pestaña entra otra persona, este formulario (y su duda) no pasa a sus manos.
     <Registro
+      key={`${spaceId} ${perfilId}`}
       spaceId={spaceId}
       perfilId={perfilId}
       inicial={leerParametros(new URLSearchParams(parametros))}
@@ -127,7 +130,7 @@ function Registro({
 
   // En las OPCIONES de `useMutation`, no en `mutate()`: estos sí corren si la persona ya salió de la pantalla (c43).
   const guardar = useMutation({
-    ...opcionesGuardar(dudas),
+    ...opcionesGuardar(dudas, async () => (await personaActual()) === perfilId),
     onSuccess: (r) => alResponder({ ok: true, status: r.status, datos: r.datos }, r.datos),
     onError: (error) =>
       alResponder(
