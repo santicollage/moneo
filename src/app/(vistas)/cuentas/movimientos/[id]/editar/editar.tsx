@@ -5,7 +5,7 @@
 // formulario revertiría sin aviso lo que cambió la otra persona (c37). Si algo cambió, E-30 responde conflicto; nunca se
 // reenvía solo.
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SalidaMovimiento, SalidaMovimientoEditado } from "@/contracts/movements";
 import { textoDeProblema } from "../../../../../_cliente/api";
 import { Aviso } from "../../../../../_cliente/campos";
@@ -32,6 +32,7 @@ import {
 import { useCambioEnVuelo } from "../../../../movimiento/_movimiento/cambio-en-vuelo";
 import {
   useContextoRegistro,
+  useDetalleEnMemoria,
   useInvalidarEspacio,
 } from "../../../../movimiento/_movimiento/consultas";
 import {
@@ -78,26 +79,34 @@ type Props = { spaceId: string; perfilId: string; id: string };
 
 /**
  * Pide E-27 al abrir y con esa respuesta fija la base. No es una consulta de la caché: lo que hay en memoria puede ser viejo
- * (garantiza un conflicto), y que se recargue, se borre o falle no debe tocar el formulario.
+ * (garantiza un conflicto), y que se recargue, se borre o falle no debe tocar el formulario. Lo leído sí se guarda ahí: al
+ * salir sin guardar, el detalle no vuelve a lo de antes.
  */
 function Abrir({ spaceId, perfilId, id }: Props) {
   const router = useRouter();
   const detalle = `${RUTA_LISTA}/${id}`;
   const volver = useVolver(detalle);
   const escribir = useEscribir();
+  const memoria = useDetalleEnMemoria(spaceId);
+  // `escribir` cambia en cada repintado: como dependencia pediría E-27 otra vez en cada uno.
+  const pedir = useRef(escribir);
+  useEffect(() => {
+    pedir.current = escribir;
+  });
   const [lectura, setLectura] = useState<Lectura | null>(null);
   const abierta = lectura !== null;
   useEffect(() => {
     if (abierta) return;
     let vigente = true;
-    void escribir("E-27", { params: { spaceId, movementId: id } }).then((r) => {
+    void pedir.current("E-27", { params: { spaceId, movementId: id } }).then((r) => {
       if (!vigente) return;
+      if (r.ok) memoria.guardar(id, r.datos);
       setLectura(r.ok ? { ok: true, movimiento: r.datos } : { ok: false, problema: r.problema });
     });
     return () => {
       vigente = false;
     };
-  }, [abierta, escribir, spaceId, id]);
+  }, [abierta, memoria, spaceId, id]);
   const noEditable = lectura?.ok === true && !sePuedeEditar(lectura.movimiento);
   useEffect(() => {
     if (noEditable) router.replace(detalle);
