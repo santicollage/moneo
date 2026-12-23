@@ -1,10 +1,8 @@
 "use client";
 
-// Anular un movimiento (F6-03c, PR 1). El proceso NO depende de que la pantalla siga montada: si la persona sale con el
-// atrás mientras se envía, termina igual, también el comprobar, y lo dice con un aviso (c16).
-import { useEffect, useRef, useState } from "react";
+// Anular un movimiento (F6-03c, PR 1). Lo que pasa si la persona sale con la petición en vuelo está en `cambio-en-vuelo.ts`.
+import { useState } from "react";
 import type { SalidaMovimiento, SalidaMovimientoCreado } from "@/contracts/movements";
-import { useAvisos } from "../../../../_avisos/proveedor";
 import { Aviso } from "../../../../_cliente/campos";
 import {
   AlertDialog,
@@ -32,13 +30,9 @@ import {
   avisoAnuladoSinDetalle,
   avisoAnuladoSinSaber,
   avisoNoSeAnulo,
-  type Contenido,
 } from "../../../movimiento/_movimiento/aviso";
-import {
-  useDetalleEnMemoria,
-  useInvalidarEspacio,
-  useOlvidarListas,
-} from "../../../movimiento/_movimiento/consultas";
+import { useCambioEnVuelo } from "../../../movimiento/_movimiento/cambio-en-vuelo";
+import { useInvalidarEspacio } from "../../../movimiento/_movimiento/consultas";
 import { TEXTO_NO_SABEMOS_ANULO } from "../../../movimiento/_movimiento/textos";
 import { useEscribir } from "../../_cuentas/consultas";
 
@@ -54,67 +48,23 @@ export function AnularMovimiento({
   spaceId: string;
   perfilId: string;
 }) {
-  const { avisar } = useAvisos();
   const escribir = useEscribir();
-  const memoria = useDetalleEnMemoria(spaceId);
   const invalidarEspacio = useInvalidarEspacio(spaceId);
-  const olvidarListas = useOlvidarListas(spaceId);
-  const [clave] = useState(() => crypto.randomUUID());
   const [fase, setFase] = useState<Fase>("ver");
   const [incierto, setIncierto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nota, setNota] = useState<string | null>(null);
-  const montado = useRef(true);
-  /** Freno del doble toque: `disabled` llega después de que React repinta, esto es inmediato. */
-  const enCurso = useRef(false);
-  const enviado = useRef<Envio | null>(null);
-  /** No se sabe si se anuló: al salir se olvida el detalle guardado (si no, volver mostraría los datos de antes). */
-  const sinSaber = useRef(false);
-
-  // Lo que está en vuelo cuenta para /entrar y para el aviso al salir.
-  const pendiente = fase === "enviando" || fase === "comprobando" ? "cambio" : "nada";
-  useEffect(() => {
-    avisar({ tipo: "declarar", clave, pendiente });
-  }, [avisar, clave, pendiente]);
-
-  const ultimo = useRef({ memoria, avisar, clave, perfilId });
-  useEffect(() => {
-    ultimo.current = { memoria, avisar, clave, perfilId };
+  const cambio = useCambioEnVuelo<Envio>({
+    spaceId,
+    perfilId,
+    enVuelo: fase === "enviando" || fase === "comprobando",
+    avisoSinSaber: avisoAnuladoSinSaber,
   });
-  useEffect(() => {
-    montado.current = true;
-    return () => {
-      montado.current = false;
-      const u = ultimo.current;
-      if (sinSaber.current && enviado.current) u.memoria.olvidar(enviado.current.id);
-      if (enCurso.current && enviado.current) {
-        u.avisar({
-          tipo: "abandonar",
-          clave: u.clave,
-          aviso: {
-            ...avisoAnuladoSinSaber(enviado.current.monto, enviado.current.id),
-            clave: u.clave,
-            perfilId: u.perfilId,
-          },
-          enVuelo: true,
-        });
-      } else {
-        u.avisar({ tipo: "declarar", clave: u.clave, pendiente: "nada" });
-      }
-    };
-  }, []);
-
-  const firmar = (c: Contenido) => ({ ...c, clave, perfilId });
-  /** El proceso terminó: se quita lo pendiente y, si hay, queda el aviso. */
-  const terminar = (c: Contenido | null) =>
-    avisar({ tipo: "resuelto", clave, aviso: c ? firmar(c) : null });
 
   const anulado = (datos: SalidaMovimientoCreado) => {
-    terminar(avisoAnulado(datos));
-    sinSaber.current = false;
-    enCurso.current = false;
+    cambio.terminar(avisoAnulado(datos));
     // La caché y el espacio entero (saldos, plan, listas): lo que está a la vista se vuelve a pedir ya.
-    memoria.guardar(datos.movement.id, datos.movement);
+    cambio.memoria.guardar(datos.movement.id, datos.movement);
     void invalidarEspacio();
     setIncierto(false);
     setFase("ver");
@@ -122,10 +72,8 @@ export function AnularMovimiento({
 
   /** No se anuló, y se sabe: la pantalla lo dice; fuera de ella, un aviso. */
   const noSeAnulo = (envio: Envio, nuevo?: SalidaMovimiento, texto?: string) => {
-    terminar(montado.current ? null : avisoNoSeAnulo(envio.monto));
-    sinSaber.current = false;
-    enCurso.current = false;
-    if (nuevo) memoria.guardar(envio.id, nuevo);
+    cambio.terminar(cambio.estaMontado() ? null : avisoNoSeAnulo(envio.monto));
+    if (nuevo) cambio.memoria.guardar(envio.id, nuevo);
     void invalidarEspacio();
     setIncierto(false);
     setNota(texto ?? null);
@@ -142,31 +90,19 @@ export function AnularMovimiento({
     const d = decidirTrasReleer(lectura, envio.version);
     switch (d.tipo) {
       case "sesion":
-        avisar({ tipo: "sesion_propia", clave, duda: false, cambio: true });
-        enCurso.current = false;
+        cambio.sesionTerminada();
         return;
       case "no_existe":
         // El 404 tiene que llegar a la consulta del detalle: escribir en la caché no produce un error.
-        terminar(null);
-        sinSaber.current = false;
-        enCurso.current = false;
-        void memoria.pedirDeNuevo(envio.id);
+        cambio.terminar(null);
+        void cambio.memoria.pedirDeNuevo(envio.id);
         void invalidarEspacio();
         return;
       case "no_se_sabe":
-        olvidarListas();
-        sinSaber.current = true;
-        enCurso.current = false;
-        if (montado.current) {
+        cambio.noSeSabe(envio);
+        if (cambio.estaMontado()) {
           setIncierto(true);
           setFase("ver");
-        } else {
-          memoria.olvidar(envio.id);
-          avisar({
-            tipo: "quedo_en_duda",
-            clave,
-            aviso: firmar(avisoAnuladoSinSaber(envio.monto, envio.id)),
-          });
         }
         return;
       case "anulado":
@@ -183,10 +119,8 @@ export function AnularMovimiento({
   }
 
   async function anular() {
-    if (enCurso.current) return;
-    enCurso.current = true;
     const envio: Envio = { id: m.id, version: m.version, monto: m.amount };
-    enviado.current = envio;
+    if (!cambio.empezar(envio)) return;
     setError(null);
     setNota(null);
     setFase("enviando");
@@ -200,24 +134,17 @@ export function AnularMovimiento({
         if (r.ok) anulado(r.datos);
         return;
       case "anulado_sin_detalle":
-        terminar(avisoAnuladoSinDetalle());
-        enCurso.current = false;
+        cambio.terminar(avisoAnuladoSinDetalle());
         void invalidarEspacio();
         setFase("ver");
         return;
       case "sesion":
-        avisar({ tipo: "sesion_propia", clave, duda: false, cambio: true });
-        enCurso.current = false;
+        cambio.sesionTerminada();
         return;
       case "error":
-        enCurso.current = false;
-        if (montado.current) {
-          terminar(null);
-          setError(d.texto);
-          setFase("confirmar");
-        } else {
-          terminar(avisoNoSeAnulo(envio.monto));
-        }
+        cambio.terminar(cambio.estaMontado() ? null : avisoNoSeAnulo(envio.monto));
+        setError(d.texto);
+        setFase("confirmar");
         return;
       case "comprobar":
         await comprobar(envio);
@@ -226,10 +153,8 @@ export function AnularMovimiento({
   }
 
   function alComprobar() {
-    const envio = enviado.current;
-    if (!envio || enCurso.current) return;
-    enCurso.current = true;
-    void comprobar(envio);
+    const envio = cambio.retomar();
+    if (envio) void comprobar(envio);
   }
 
   const enviando = fase === "enviando";
