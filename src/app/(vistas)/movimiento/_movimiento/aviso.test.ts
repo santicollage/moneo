@@ -8,8 +8,13 @@ import {
   avisoAnuladoSinDetalle,
   avisoAnuladoSinSaber,
   avisoDuda,
+  avisoEditado,
+  avisoEditadoSinDetalle,
+  avisoEditadoSinSaber,
   avisoGuardado,
   avisoNoSeAnulo,
+  avisoNoSeEdito,
+  avisoYaNoEditable,
 } from "./aviso";
 
 const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
@@ -192,6 +197,77 @@ describe("F6-03c c10 y c16 lo que queda al salir de la pantalla de anular", () =
   it("c16 si no se anuló: se dice, sin enlace", () => {
     const a = avisoNoSeAnulo("45000.00");
     expect(plano(a.texto)).toBe("El movimiento de $ 45.000 no se anuló.");
+    expect(a.enlace).toBeUndefined();
+  });
+});
+
+describe("F6-03c c32 el aviso de «Cambios guardados»", () => {
+  const ropa = {
+    categoryId: id(5),
+    period: "2026-12",
+    available: "20000.00",
+    status: "threshold" as const,
+  };
+  it("c32 con `categoryAfter`: el mismo detalle e icono que al guardar", () => {
+    for (const [status, available] of [
+      ["normal", "86500.00"],
+      ["overspent", "-8000.00"],
+      ["fully_spent", "0.00"],
+    ] as const) {
+      const datos = creado("expense", status, available);
+      const a = avisoEditado(datos, "Mercado");
+      expect(a.texto).toBe(avisoGuardado(datos).texto.replace("Guardado", "Cambios guardados"));
+      expect(a.estado).toBe(status);
+      expect(a.fijo).toBe(false);
+    }
+    expect(plano(avisoEditado(creado("expense", "normal", "86500.00"), "Mercado").texto)).toBe(
+      "Cambios guardados · Mercado: quedan $ 86.500",
+    );
+  });
+  it("c32 si cambió la categoría: primero la nueva, después la anterior, con el icono de la nueva", () => {
+    const datos = {
+      ...creado("expense", "normal", "86500.00"),
+      previousCategoryAfter: { ...ropa, status: "normal" as const },
+    };
+    expect(plano(avisoEditado(datos, "Ropa").texto)).toBe(
+      "Cambios guardados · Mercado: quedan $ 86.500 · Ropa: quedan $ 20.000",
+    );
+    const otro = avisoEditado({ ...datos, previousCategoryAfter: ropa }, "Ropa");
+    expect(otro.estado).toBe("normal");
+    expect(plano(otro.texto)).toContain(" · Ropa: quedan $ 20.000, ya casi se acaba");
+  });
+  it.each([
+    ["income", "Cambios guardados · Ingreso de $ 300.000", "ingreso"],
+    ["transfer", "Cambios guardados · Transferencia de $ 300.000", "transferencia"],
+    ["expense", "Cambios guardados · Gasto de $ 300.000", "gasto"],
+    ["refund", "Cambios guardados · Reembolso de $ 300.000", "gasto"],
+  ] as const)("c32 sin `categoryAfter` (%s): el tipo y el monto", (kind, esperado, estado) => {
+    const a = avisoEditado(creado(kind), undefined);
+    expect(plano(a.texto)).toBe(esperado);
+    expect(a.estado).toBe(estado);
+  });
+});
+
+describe("F6-03c c34, c35 y c41 los demás avisos de editar", () => {
+  it("c34 guardado sin detalle y c35 ya no se puede editar", () => {
+    expect(avisoEditadoSinDetalle().texto).toBe(
+      "Se guardó, pero Moneo se actualizó. Recarga la página.",
+    );
+    expect(avisoYaNoEditable().texto).toBe("Este movimiento ya no se puede editar.");
+    expect(avisoYaNoEditable().estado).toBe("informacion");
+  });
+  it("c41 sin saber: fijo, con el monto y el enlace al detalle", () => {
+    const a = avisoEditadoSinSaber("45000.00", id(7));
+    expect(plano(a.texto)).toBe(
+      "No sabemos si se guardaron los cambios del movimiento de $ 45.000.",
+    );
+    expect(a.fijo).toBe(true);
+    expect(a.estado).toBe("duda");
+    expect(a.enlace).toEqual({ texto: "Ver el movimiento", href: `/cuentas/movimientos/${id(7)}` });
+  });
+  it("c41 si no se guardó: se dice, sin enlace", () => {
+    const a = avisoNoSeEdito("45000.00");
+    expect(plano(a.texto)).toBe("Los cambios del movimiento de $ 45.000 no se guardaron.");
     expect(a.enlace).toBeUndefined();
   });
 });
