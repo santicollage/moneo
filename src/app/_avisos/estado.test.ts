@@ -4,6 +4,7 @@ import {
   avisosVisibles,
   ESTADO_INICIAL,
   reducirAvisos,
+  TEXTO_ENTRAR,
   type AccionAvisos,
   type Aviso,
 } from "./estado";
@@ -249,5 +250,75 @@ describe("c47 a c50 lo que dice /entrar", () => {
       tipo: "entro",
     });
     expect(e.entrar).toBeNull();
+  });
+});
+
+describe("F6-03c c17 /entrar tras un 401 al anular o al comprobar", () => {
+  it("c17 el 401 propio de una escritura sobre algo que ya existía deja el texto de «cambio»", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "a1", pendiente: "cambio" },
+      { tipo: "sesion_propia", clave: "a1", duda: false, cambio: true },
+    );
+    expect(e.entrar).toBe("cambio");
+    expect(TEXTO_ENTRAR.cambio).toBe(
+      "Tu sesión terminó. Revisa el movimiento: puede que el cambio no se haya guardado.",
+    );
+    // Nunca lleva montos ni nombres: la clave es la única huella y no se muestra.
+    expect(TEXTO_ENTRAR.cambio).not.toMatch(/\$|\d/);
+  });
+  it("c17 un 401 ajeno con un cambio en vuelo también dice «cambio» (no «no se guardó»)", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "a1", pendiente: "cambio" },
+      { tipo: "sesion_perdida" },
+    );
+    expect(e.entrar).toBe("cambio");
+  });
+  it("c17 salir de la pantalla con el cambio en vuelo deja el aviso de que no se sabe", () => {
+    const e = correr(
+      { tipo: "declarar", clave: "a1", pendiente: "cambio" },
+      {
+        tipo: "abandonar",
+        clave: "a1",
+        aviso: aviso("a1", { estado: "duda", fijo: true }),
+        enVuelo: true,
+      },
+    );
+    expect(avisosVisibles(e, ANA)).toHaveLength(1);
+    expect(e.pendientes).toEqual({ a1: "cambio" });
+  });
+  it("c17 con un registro en duda, manda el texto de la duda; con uno sin guardar, el de «no se guardó»", () => {
+    const conDuda = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "declarar", clave: "a1", pendiente: "cambio" },
+      { tipo: "sesion_perdida" },
+    );
+    expect(conDuda.entrar).toBe("duda");
+    const sinGuardar = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "sin_enviar" },
+      { tipo: "declarar", clave: "a1", pendiente: "cambio" },
+      { tipo: "sesion_perdida" },
+    );
+    expect(sinGuardar.entrar).toBe("no_guardado");
+    // También si el 401 propio llega después de que el registro ya se había dado por perdido.
+    const propio = correr(
+      { tipo: "declarar", clave: "k1", pendiente: "duda" },
+      { tipo: "sesion_propia", clave: "a1", duda: false, cambio: true },
+      { tipo: "sesion_propia", clave: "k1", duda: true },
+    );
+    expect(propio.entrar).toBe("duda");
+  });
+  it("c17 al entrar, desaparece y no vuelve a la próxima pérdida de sesión", () => {
+    const e = correr(
+      { tipo: "sesion_propia", clave: "a1", duda: false, cambio: true },
+      { tipo: "entro" },
+    );
+    expect(e.entrar).toBeNull();
+    expect(
+      correr(
+        { tipo: "sesion_propia", clave: "a1", duda: false, cambio: true },
+        { tipo: "entro" },
+        { tipo: "sesion_perdida" },
+      ).entrar,
+    ).toBeNull();
   });
 });

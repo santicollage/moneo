@@ -47,7 +47,16 @@ const M: {
   subId: string;
   gastoId: string;
   transferenciaId: string;
-} = { spaceId: "", anaId: "", betoId: "", subId: "", gastoId: "", transferenciaId: "" };
+  soloLecturaId: string;
+} = {
+  spaceId: "",
+  anaId: "",
+  betoId: "",
+  subId: "",
+  gastoId: "",
+  transferenciaId: "",
+  soloLecturaId: "",
+};
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
@@ -103,6 +112,22 @@ test.beforeAll(async ({ browser }) => {
       ...largo,
     })
   ).id;
+  // F6-03c c18: un ingreso en una cuenta archivada de nombre largo (se vacía con una transferencia para poder archivarla).
+  const archivada = await cuentaPorApi(a.page, M.spaceId, M.anaId, { name: CUENTA_LARGA });
+  M.soloLecturaId = (
+    await movimientoPorApi(a.page, M.spaceId, {
+      kind: "income",
+      accountId: archivada.id,
+      amount: "500.00",
+    })
+  ).id;
+  await movimientoPorApi(a.page, M.spaceId, {
+    kind: "transfer",
+    fromAccountId: archivada.id,
+    toAccountId: M.cuenta.id,
+    amount: "500.00",
+  });
+  await archivarPorApi(a.page, M.spaceId, archivada);
   M.sola = await persona(browser, "tl-sola", "Persona sola con nombre propio");
   await a.contexto.close();
 });
@@ -194,6 +219,26 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
     await expect(page.getByRole("main")).toContainText(CUENTA_LARGA);
     expect(await sinScrollHorizontal(page), "movimientos: detalle").toBe(true);
   }
+  // F6-03c c18: el diálogo de anular abierto, y el detalle en solo lectura.
+  await abrir(page, `/cuentas/movimientos/${M.gastoId}`);
+  await page.getByRole("button", { name: "Anular movimiento" }).click();
+  const dialogo = page.getByRole("alertdialog");
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo).toContainText(CATEGORIA_LARGA);
+  expect(await sinScrollHorizontal(page), "movimientos: diálogo de anular").toBe(true);
+  expect(
+    await dialogo.evaluate((e) =>
+      [e, ...e.querySelectorAll("*")].every(
+        (x) => x.getBoundingClientRect().right <= 360 && x.getBoundingClientRect().left >= 0,
+      ),
+    ),
+    "movimientos: dentro del diálogo",
+  ).toBe(true);
+  await abrir(page, `/cuentas/movimientos/${M.soloLecturaId}`);
+  await expect(page.getByRole("main")).toContainText("Solo lectura");
+  await expect(page.getByRole("main")).toContainText(CUENTA_LARGA);
+  await expect(page.getByRole("button", { name: "Anular movimiento" })).toHaveCount(0);
+  expect(await sinScrollHorizontal(page), "movimientos: detalle en solo lectura").toBe(true);
 
   // F6-03a c52: /movimiento/nuevo con todo elegido, en Gasto y en Transferir.
   const principal = page.getByRole("main");

@@ -705,7 +705,7 @@ test("F6-03b 39 (R) · si falla el bloque de movimientos, la cuenta sigue y el e
 });
 
 // ───────── 8. Detalle del movimiento ─────────
-test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; nunca «Editar» ni «Anular»", async ({
+test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; «Anular movimiento» solo en los activos y todavía no «Editar»", async ({
   browser,
 }) => {
   const { contexto, page } = await como(browser);
@@ -714,15 +714,25 @@ test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; nunca «Edit
   const anulado = principal(page)
     .getByRole("status")
     .filter({ hasText: "Anulado. No cuenta en saldos ni en el plan." });
-  const ver = async (id: string, titulo: string, monto: string, campos: [string, string][]) => {
+  const ver = async (
+    id: string,
+    titulo: string,
+    monto: string,
+    campos: [string, string][],
+    anulable = true,
+  ) => {
     await abrir(page, `${LISTA}/${id}`);
     await expect(h1(page, titulo)).toBeVisible();
     await expect(page.getByTestId("monto-movimiento")).toHaveText(monto);
     await expect(principal(page).locator("dt")).toHaveText(campos.map(([e]) => e));
     await expect(principal(page).locator("dd")).toHaveText(campos.map(([, v]) => v));
     for (const rol of ["button", "link"] as const) {
-      await expect(principal(page).getByRole(rol, { name: /Editar|Anular/ })).toHaveCount(0);
+      await expect(principal(page).getByRole(rol, { name: /Editar/ })).toHaveCount(0);
     }
+    // F6-03c c1: lo activo se puede anular; lo anulado, no.
+    await expect(principal(page).getByRole("button", { name: "Anular movimiento" })).toHaveCount(
+      anulable ? 1 : 0,
+    );
   };
   await ver(m.gasto, "Gasto", "−$ 45.000", [
     ["Categoría", "Mercado › Aseo"],
@@ -745,12 +755,18 @@ test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; nunca «Edit
   ];
   await ver(m.ajuste, "Ajuste de saldo", "−$ 10.000", enConjunta);
   await ver(m.ingreso, "Ingreso", "+$ 80.000", enConjunta);
-  await ver(m.anulado, "Gasto", "−$ 7.000", [
-    ["Categoría", "Salidas"],
-    ["Cuenta", "Nequi (Ana)"],
-    ["Fecha", hoy],
-    ["Registrado por", "Ana"],
-  ]);
+  await ver(
+    m.anulado,
+    "Gasto",
+    "−$ 7.000",
+    [
+      ["Categoría", "Salidas"],
+      ["Cuenta", "Nequi (Ana)"],
+      ["Fecha", hoy],
+      ["Registrado por", "Ana"],
+    ],
+    false,
+  );
   await expect(anulado).toBeVisible();
   await expect(anulado.locator("svg")).toBeVisible();
   await contexto.close();
