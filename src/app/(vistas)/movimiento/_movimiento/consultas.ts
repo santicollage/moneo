@@ -2,7 +2,8 @@
 
 // Consultas de Movimientos (F6-03a y F6-03b). Toda clave sale de `claves.ts` y empieza por el `spaceId` (c51).
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import type { SalidaMovimiento } from "@/contracts/movements";
 import { pedir } from "../../../_cliente/api";
 import { consultaDe, type Filtros } from "../../cuentas/movimientos/_movimientos/filtros";
 import { claves } from "./claves";
@@ -89,6 +90,25 @@ export function useInvalidarEspacio(spaceId: string) {
   const cliente = useQueryClient();
   return useCallback(
     () => cliente.invalidateQueries({ queryKey: claves.espacio(spaceId) }),
+    [cliente, spaceId],
+  );
+}
+
+/**
+ * El detalle de UN movimiento en memoria (F6-03c): se escribe con lo que se acaba de saber, se vuelve a pedir si hay que
+ * dejar que el servidor diga (un 404 solo llega a la pantalla por una consulta) y se olvida si ya no se sabe.
+ */
+export function useDetalleEnMemoria(spaceId: string) {
+  const cliente = useQueryClient();
+  return useMemo(
+    () => ({
+      guardar: (id: string, movimiento: SalidaMovimiento) =>
+        cliente.setQueryData(claves.detalle(spaceId, id), movimiento),
+      pedirDeNuevo: (id: string) =>
+        cliente.invalidateQueries({ queryKey: claves.detalle(spaceId, id), exact: true }),
+      olvidar: (id: string) =>
+        cliente.removeQueries({ queryKey: claves.detalle(spaceId, id), exact: true }),
+    }),
     [cliente, spaceId],
   );
 }

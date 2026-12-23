@@ -127,6 +127,12 @@ test.beforeAll(async ({ browser }) => {
   if (!ajuste) throw new Error("falta el ajuste");
 
   // Solo lectura por categoría archivada: un gasto de «Ropa» y después «Ropa» archivada.
+  // Una categoría solo se archiva con 0 disponible: se le asigna lo mismo que se gasta.
+  const e42 = await page.request.put(
+    `/api/v1/spaces/${spaceId}/plan/${hoyBogota().slice(0, 7)}/allocations/${ropa.id}`,
+    { headers: { Origin: BASE }, data: { amount: "20000.00", version: null } },
+  );
+  expect(e42.status()).toBe(200);
   const deRopa = await mover({
     kind: "expense",
     amount: "20000.00",
@@ -188,6 +194,9 @@ const confirmar = (page: Page) =>
   dialogo(page).getByRole("button", { name: "Anular", exact: true });
 const estados = (page: Page, texto: string | RegExp) =>
   principal(page).getByRole("status").filter({ hasText: texto });
+/** Los avisos viven encima de `main`, dentro de la página. */
+const avisos = (page: Page, texto: string | RegExp) =>
+  page.getByRole("status").filter({ hasText: texto });
 const anuladoEnPantalla = (page: Page) => estados(page, ANULADO);
 
 const E31 = /\/movements\/[^/]+\/void$/;
@@ -349,7 +358,7 @@ test("F6-03c 6, 7 y 9 · el diálogo, un solo envío aunque se active dos veces,
   await expect(dialogo(page)).toHaveCount(0);
   expect(envios.n()).toBe(1);
   await expect(anuladoEnPantalla(page)).toBeVisible();
-  await expect(estados(page, /^Anulado · Mercado/)).toBeVisible();
+  await expect(avisos(page, /^Anulado · Mercado/)).toBeVisible();
   await expect(botonAnular(page)).toHaveCount(0);
   // Lo que está a la vista se vuelve a pedir ya (se invalida todo el espacio).
   await expect.poll(lecturas.n).toBeGreaterThan(antes);
@@ -380,7 +389,7 @@ test("F6-03c 6, 7 y 9 · el diálogo, un solo envío aunque se active dos veces,
   const respuesta = page.waitForResponse((r) => E31.test(new URL(r.url()).pathname));
   await confirmar(page).click();
   expect((await respuesta).status()).toBe(200);
-  await expect(estados(page, "Anulado · Ingreso de $ 80.000")).toBeVisible();
+  await expect(avisos(page, "Anulado · Ingreso de $ 80.000")).toBeVisible();
   await contexto.close();
 });
 
@@ -405,7 +414,7 @@ test("F6-03c 12, 13 y 14 · respuesta perdida, el otro lo editó o el otro ya lo
     await botonAnular(page).click();
     await confirmar(page).click();
     await expect(anuladoEnPantalla(page)).toBeVisible();
-    await expect(estados(page, "Anulado · Gasto de $ 45.000")).toBeVisible();
+    await expect(avisos(page, "Anulado · Gasto de $ 45.000")).toBeVisible();
     await expect(dialogo(page)).toHaveCount(0);
     await expect(principal(page).getByText("No sabemos si se anuló.")).toHaveCount(0);
     expect(envios.n()).toBe(1);
@@ -451,7 +460,7 @@ test("F6-03c 12, 13 y 14 · respuesta perdida, el otro lo editó o el otro ya lo
     await confirmar(page).click();
     await expect(dialogo(page)).toHaveCount(0);
     await expect(anuladoEnPantalla(page)).toBeVisible();
-    await expect(estados(page, "Anulado · Gasto de $ 45.000")).toBeVisible();
+    await expect(avisos(page, "Anulado · Gasto de $ 45.000")).toBeVisible();
     expect(envios.n()).toBe(1);
   }
   await leo.contexto.close();
@@ -546,7 +555,7 @@ test("F6-03c 16 · salir con el atrás mientras envía: se anuló, no se sabe o 
   let puerta = await retenerE31(page, (route) => route.continue());
   await aLaLista(uno.movimiento.id);
   await enviarYSalir(puerta.liberar, puerta.enCamino);
-  await expect(estados(page, /^Anulado · Mercado/)).toBeVisible();
+  await expect(avisos(page, /^Anulado · Mercado/)).toBeVisible();
   await page.unroute(E31);
 
   // No se sabe: aviso fijo con el monto y el enlace al detalle.
@@ -554,7 +563,7 @@ test("F6-03c 16 · salir con el atrás mientras envía: se anuló, no se sabe o 
   await aLaLista(dos.movimiento.id);
   caido27 = true;
   await enviarYSalir(puerta.liberar, puerta.enCamino);
-  const duda = estados(page, "No sabemos si se anuló el movimiento de $ 45.000.");
+  const duda = avisos(page, "No sabemos si se anuló el movimiento de $ 45.000.");
   await expect(duda).toBeVisible();
   await expect(duda.getByRole("link", { name: "Ver el movimiento" })).toHaveAttribute(
     "href",
@@ -569,7 +578,7 @@ test("F6-03c 16 · salir con el atrás mientras envía: se anuló, no se sabe o 
   );
   await aLaLista(tres.movimiento.id);
   await enviarYSalir(puerta.liberar, puerta.enCamino);
-  await expect(estados(page, "El movimiento de $ 45.000 no se anuló.")).toBeVisible();
+  await expect(avisos(page, "El movimiento de $ 45.000 no se anuló.")).toBeVisible();
   await contexto.close();
 });
 
