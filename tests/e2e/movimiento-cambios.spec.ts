@@ -1,8 +1,9 @@
 /**
- * E2E · Anular un movimiento (F6-03c PR 1; casos 1, 3, 6, 7, 9, 12 a 17 y 19; el 18 está en `textos-largos.spec.ts`).
+ * E2E · Anular (F6-03c PR 1; casos 1, 3, 6, 7, 9, 12 a 17 y 19) y editar un movimiento (PR 2; casos 22 a 26, 28, 30, 31,
+ * 33, 35 a 43 y 45). El 18 y el 44 están en `textos-largos.spec.ts`.
  *
  * Contra la app y el Supabase LOCAL con Mailpit, con personas propias. Un solo `beforeAll` arma lo que solo se LEE; cada
- * prueba que anula crea su movimiento por la API. Las (R) simulan solo la respuesta que hace falta con `page.route`.
+ * prueba que cambia uno crea su movimiento por la API. Las (R) simulan solo la respuesta que hace falta con `page.route`.
  * Sin `describe.serial`, sin pausas fijas y sin depender de otro archivo. El pool `dueno` NO se cierra aquí.
  */
 import { randomUUID } from "node:crypto";
@@ -12,6 +13,7 @@ import {
   anularPorApi,
   archivarCategoriaPorApi,
   archivarPorApi,
+  archivarSubcategoriaPorApi,
   categoriaPorApi,
   conSesion,
   cuentaPorApi,
@@ -22,6 +24,8 @@ import {
   persona,
   personaConEspacio,
   quitarPersonas,
+  saldoPorApi,
+  subcategoriaPorApi,
   sumarColaborador,
   type CategoriaApi,
   type CuentaApi,
@@ -644,5 +648,624 @@ test("F6-03c 19 · solo con el teclado: abrir el diálogo, cancelar (el foco vue
   await page.keyboard.press("Enter");
   await expect(anuladoEnPantalla(page)).toBeVisible();
   await expect(dialogo(page)).toHaveCount(0);
+  await contexto.close();
+});
+
+// ═════════ PR 2 · Editar ═════════
+const NO_HAY_CAMBIOS = "No hay cambios para guardar.";
+const CONFLICTO =
+  "Este movimiento cambió mientras lo editabas. Estos son los datos de ahora; tus cambios no se guardaron.";
+const NO_SABEMOS = "No sabemos si se guardaron los cambios. Comprobarlo no cambia nada.";
+const rutaEditar = (id: string) => `${LISTA}/${id}/editar`;
+const enlaceEditar = (page: Page) =>
+  principal(page).getByRole("link", { name: "Editar", exact: true });
+const guardarCambios = (page: Page) =>
+  page.getByRole("button", { name: "Guardar cambios", exact: true });
+const cerrar = (page: Page) => page.getByRole("button", { name: "Cerrar", exact: true });
+const monto = (page: Page) => page.getByLabel("Monto");
+const nota = (page: Page) => page.getByLabel("Nota");
+const resumenDe = (page: Page) => page.getByTestId("resumen");
+const enDetalle = (page: Page) => page.getByTestId("monto-movimiento");
+const cuentaDe = (page: Page, nombre: string, grupo = "Cuenta") =>
+  page
+    .getByRole("group", { name: grupo, exact: true })
+    .getByRole("radio", { name: new RegExp(nombre) });
+
+/** Los cuerpos de E-30 que salieron de la pantalla, también los que se cortan. */
+function enviosE30(page: Page, id: string): Record<string, unknown>[] {
+  const cuerpos: Record<string, unknown>[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && E27(id).test(new URL(r.url()).pathname)) {
+      cuerpos.push(r.postDataJSON() as Record<string, unknown>);
+    }
+  });
+  return cuerpos;
+}
+/** Decide solo sobre E-30: E-27 tiene la misma ruta y sigue de largo. */
+const alEditar = (page: Page, id: string, hacer: (route: Route) => Promise<void>) =>
+  page.route(E27(id), (route) =>
+    route.request().method() === "PATCH" ? hacer(route) : route.fallback(),
+  );
+/** Como `retenerE31`, para E-30. */
+async function retenerE30(page: Page, id: string, alLiberar: (route: Route) => Promise<void>) {
+  let liberar!: () => void;
+  let llego!: () => void;
+  const puerta = new Promise<void>((r) => (liberar = r));
+  const enCamino = new Promise<void>((r) => (llego = r));
+  await alEditar(page, id, async (route) => {
+    llego();
+    await puerta;
+    await alLiberar(route);
+  });
+  return { liberar, enCamino };
+}
+type Leido = { amount: string; note: string | null; version: number };
+async function leerPorApi(page: Page, id: string): Promise<Leido> {
+  const r = await page.request.get(`/api/v1/spaces/${M().spaceId}/movements/${id}`);
+  expect(r.status()).toBe(200);
+  return (await r.json()) as Leido;
+}
+async function editarPorApi(page: Page, id: string, cuerpo: Record<string, unknown>) {
+  const r = await page.request.patch(`/api/v1/spaces/${M().spaceId}/movements/${id}`, {
+    headers: { Origin: BASE },
+    data: cuerpo,
+  });
+  expect(r.status()).toBe(200);
+}
+/** Abre el formulario y espera a que traiga lo guardado. */
+async function abrirEditar(page: Page, id: string, montoGuardado = "45.000") {
+  await abrir(page, rutaEditar(id));
+  await expect(monto(page)).toHaveValue(montoGuardado);
+  await expect(resumenDe(page)).toHaveText(NO_HAY_CAMBIOS);
+}
+
+// ───────── 5. Entrada ─────────
+test("F6-03c 22, 23 y 24 · dónde sale «Editar», a dónde lleva lo que no se edita, y la pantalla de cada tipo", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const m = M();
+  const { contexto, page } = await como(browser);
+  const { ajuste, ...editables } = m.activos;
+  const titulos: Record<keyof typeof editables, string> = {
+    gasto: "Editar gasto",
+    ingreso: "Editar ingreso",
+    reembolso: "Editar reembolso",
+    transferencia: "Editar transferencia",
+  };
+  for (const tipo of Object.keys(editables) as (keyof typeof editables)[]) {
+    await abrir(page, `${LISTA}/${editables[tipo]}`);
+    await enlaceEditar(page).click();
+    await expect(page).toHaveURL(`${BASE}${rutaEditar(editables[tipo])}`);
+    // c24: pantalla completa, con su título y sin selector de tipo.
+    await expect(h1(page, titulos[tipo])).toBeVisible();
+    await expect(
+      principal(page).getByText(
+        "El tipo no se cambia. Si te equivocaste de tipo, anúlalo y regístralo de nuevo.",
+      ),
+    ).toBeVisible();
+    await expect(cerrar(page)).toBeVisible();
+    await expect(resumenDe(page)).toHaveText(NO_HAY_CAMBIOS);
+    await expect(page.locator('nav[aria-label="Principal"]:visible')).toHaveCount(0);
+    await expect(page.locator("header:visible")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Nuevo movimiento" }).filter({ visible: true }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Tipo", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("tipo")).toHaveCount(0);
+  }
+
+  // c22 y c23: el ajuste (que llega con `editable: true`), el anulado y el de solo lectura.
+  for (const id of [ajuste, m.anulado, m.deRopa]) {
+    await abrir(page, `${LISTA}/${id}`);
+    await expect(enDetalle(page)).toBeVisible();
+    await expect(enlaceEditar(page), id).toHaveCount(0);
+    await abrir(page, "/ajustes");
+    await abrir(page, rutaEditar(id));
+    await expect(page).toHaveURL(`${BASE}${LISTA}/${id}`);
+    await expect(enDetalle(page)).toBeVisible();
+    // Con `replace`: el atrás no vuelve a la pantalla de editar.
+    await page.goBack();
+    await expect(page).toHaveURL(`${BASE}/ajustes`);
+  }
+  await abrir(page, rutaEditar(randomUUID()));
+  await expect(principal(page).getByText("Este movimiento no existe.")).toBeVisible();
+  await expect(guardarCambios(page)).toHaveCount(0);
+  await contexto.close();
+});
+
+// ───────── 6. Formulario ─────────
+test("F6-03c 25, 26 y 28 · los campos traen lo guardado sin abrir el teclado, y una subcategoría archivada no bloquea", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const m = M();
+  const { contexto, page } = await como(browser);
+  const hogar = await categoriaPorApi(page, m.spaceId, `Hogar ${randomUUID().slice(0, 4)}`);
+  const aseo = await subcategoriaPorApi(page, m.spaceId, hogar.id, "Aseo");
+  const frutas = await subcategoriaPorApi(page, m.spaceId, hogar.id, "Frutas");
+  const crear = () =>
+    movimientoPorApi(page, m.spaceId, {
+      kind: "expense",
+      amount: "12350.50",
+      accountId: m.nequiAna.id,
+      categoryId: hogar.id,
+      subcategoryId: aseo.id,
+      occurredOn: "2026-11-15",
+      note: "Jabón",
+    });
+  const uno = await crear();
+  const dos = await crear();
+  await archivarSubcategoriaPorApi(page, m.spaceId, aseo);
+  const sub = (nombre: string) =>
+    page
+      .getByRole("group", { name: "Subcategoría", exact: true })
+      .getByRole("button", { name: nombre, exact: true });
+
+  // c25 y c28
+  await abrirEditar(page, uno.id, "12.350,50");
+  await expect(nota(page)).toHaveValue("Jabón");
+  await expect(page.locator('input[type="date"]')).toHaveValue("2026-11-15");
+  await expect(cuentaDe(page, "Nequi.*Ana")).toBeChecked();
+  await expect(principal(page).getByText(hogar.name, { exact: true })).toBeVisible();
+  await expect(sub("Aseo (archivada)")).toHaveAttribute("aria-pressed", "true");
+  await expect(sub("Frutas")).toHaveAttribute("aria-pressed", "false");
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+  await expect(guardarCambios(page)).toBeDisabled();
+  // Volver un campo a su valor tampoco es un cambio.
+  await monto(page).fill("13.000");
+  await expect(guardarCambios(page)).toBeEnabled();
+  await monto(page).fill("12350,5");
+  await expect(resumenDe(page)).toHaveText(NO_HAY_CAMBIOS);
+  await expect(guardarCambios(page)).toBeDisabled();
+
+  // c26: se guarda otro campo y el cuerpo no lleva `subcategoryId`.
+  let cuerpos = enviosE30(page, uno.id);
+  await monto(page).fill("13.000");
+  await expect(resumenDe(page)).toContainText("› Aseo (archivada)");
+  await guardarCambios(page).click();
+  await expect(enDetalle(page)).toHaveText("−$ 13.000");
+  await expect(principal(page).getByText(`${hogar.name} › Aseo`)).toBeVisible();
+  expect(cuerpos).toEqual([{ version: uno.version, amount: "13000.00" }]);
+
+  // c26: cambiarla por otra…
+  await abrirEditar(page, uno.id, "13.000");
+  await sub("Frutas").click();
+  await guardarCambios(page).click();
+  await expect(principal(page).getByText(`${hogar.name} › Frutas`)).toBeVisible();
+  expect(cuerpos[1]).toEqual({ version: uno.version + 1, subcategoryId: frutas.id });
+  // …o quitarla.
+  cuerpos = enviosE30(page, dos.id);
+  await abrirEditar(page, dos.id, "12.350,50");
+  await sub("Aseo (archivada)").click();
+  await guardarCambios(page).click();
+  await expect(enDetalle(page)).toBeVisible();
+  await expect(principal(page).locator("dd").first()).toHaveText(hogar.name);
+  expect(cuerpos).toEqual([{ version: dos.version, subcategoryId: null }]);
+  await contexto.close();
+});
+
+// ───────── 7. Guardar ─────────
+test("F6-03c 30 y 33 · guardar una sola vez y ver todo cambiado sin recargar; abierto directo, va al detalle", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { contexto, page } = await como(browser);
+  const { cuenta, movimiento } = await gastoNuevo(page);
+  const cuerpos = enviosE30(page, movimiento.id);
+  const { liberar, enCamino } = await retenerE30(page, movimiento.id, (r) => r.continue());
+  await abrir(page, "/cuentas");
+  await page.evaluate(() => ((window as unknown as { __marca: number }).__marca = 1));
+  const deCuenta = page.locator(`a[href="/cuentas/${cuenta.id}"]`);
+  await expect(deCuenta).toContainText("$ 55.000");
+  // La lista queda en memoria con lo de antes.
+  await principal(page).getByRole("link", { name: "Movimientos" }).click();
+  await expect(fila(page, movimiento.id)).toContainText("45.000");
+  await page.goBack();
+  await deCuenta.click();
+  await fila(page, movimiento.id).click();
+  await enlaceEditar(page).click();
+  await expect(monto(page)).toHaveValue("45.000");
+  await monto(page).fill("60.000");
+
+  // c33: dos envíos en el mismo instante son UNA petición; mientras guarda, todo bloqueado.
+  await expect(guardarCambios(page)).toBeEnabled();
+  await page.locator("form").evaluate((f) => {
+    (f as HTMLFormElement).requestSubmit();
+    (f as HTMLFormElement).requestSubmit();
+  });
+  await enCamino;
+  await expect(page.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+  await expect(monto(page)).toBeDisabled();
+  await expect(nota(page)).toBeDisabled();
+  await expect(cerrar(page)).toBeDisabled();
+  liberar();
+
+  // c30: el detalle, el aviso, el saldo y la lista ya cambiaron.
+  await expect(page).toHaveURL(`${BASE}${LISTA}/${movimiento.id}`);
+  await expect(enDetalle(page)).toHaveText("−$ 60.000");
+  await expect(avisos(page, /^Cambios guardados · Mercado/)).toBeVisible();
+  expect(cuerpos).toEqual([{ version: movimiento.version, amount: "60000.00" }]);
+  await page.goBack();
+  await expect(page).toHaveURL(`${BASE}/cuentas/${cuenta.id}`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${BASE}/cuentas`);
+  await expect(deCuenta).toContainText("$ 40.000");
+  await principal(page).getByRole("link", { name: "Movimientos" }).click();
+  await expect(fila(page, movimiento.id)).toContainText("60.000");
+  expect(await page.evaluate(() => (window as unknown as { __marca?: number }).__marca)).toBe(1);
+
+  // c30: abierto directo no hay a dónde volver: va al detalle.
+  await page.unroute(E27(movimiento.id));
+  await abrirEditar(page, movimiento.id, "60.000");
+  await nota(page).fill("Con nota");
+  await guardarCambios(page).click();
+  await expect(page).toHaveURL(`${BASE}${LISTA}/${movimiento.id}`);
+  await expect(principal(page).getByText("Con nota")).toBeVisible();
+  await contexto.close();
+});
+
+test("F6-03c 31 · editar lo que registró el otro, pasarlo a la cuenta del otro titular, y una transferencia: cada saldo con su sentido", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const m = M();
+  const { contexto, page } = await comoLeo(browser);
+  const ana = await como(browser);
+  const nueva = (quien: string) =>
+    cuentaPorApi(ana.page, m.spaceId, m.anaId, {
+      name: `C${randomUUID().slice(0, 6)}`,
+      openedOn: APERTURA,
+      openingBalance: "100000.00",
+      holder: { kind: "member", profileId: quien },
+    });
+  const { cuenta: deAna, movimiento } = await gastoNuevo(ana.page); // lo registra Ana y lo edita Leo
+  const deLeo = await nueva(m.leoId);
+  const otra = await nueva(m.leoId);
+  const saldos = async (...cuentas: CuentaApi[]) =>
+    Promise.all(cuentas.map((c) => saldoPorApi(page, m.spaceId, c.id)));
+
+  await abrirEditar(page, movimiento.id);
+  await cuentaDe(page, deLeo.name).check();
+  await guardarCambios(page).click();
+  await expect(principal(page).getByText(`${deLeo.name} (Leo)`)).toBeVisible();
+  expect(await saldos(deAna, deLeo)).toEqual(["100000.00", "55000.00"]);
+
+  const transferencia = await movimientoPorApi(ana.page, m.spaceId, {
+    kind: "transfer",
+    amount: "30000.00",
+    fromAccountId: deAna.id,
+    toAccountId: deLeo.id,
+  });
+  expect(await saldos(deAna, deLeo, otra)).toEqual(["70000.00", "85000.00", "100000.00"]);
+  const cuerpos = enviosE30(page, transferencia.id);
+  await abrirEditar(page, transferencia.id, "30.000");
+  await cuentaDe(page, otra.name, "Hacia").check();
+  await monto(page).fill("40.000");
+  await guardarCambios(page).click();
+  await expect(avisos(page, "Cambios guardados · Transferencia de $ 40.000")).toBeVisible();
+  expect(cuerpos).toEqual([
+    { version: transferencia.version, amount: "40000.00", toAccountId: otra.id },
+  ]);
+  expect(await saldos(deAna, deLeo, otra)).toEqual(["60000.00", "55000.00", "140000.00"]);
+  await ana.contexto.close();
+  await contexto.close();
+});
+
+test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edita: nada se revierte ni se reenvía", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const m = M();
+  const { contexto, page } = await como(browser);
+  const leo = await comoLeo(browser);
+  const conflicto = principal(page).getByText(CONFLICTO);
+
+  // c36: el otro cambia el monto mientras aquí se edita la nota.
+  {
+    const { movimiento } = await gastoNuevo(page);
+    const cuerpos = enviosE30(page, movimiento.id);
+    await abrirEditar(page, movimiento.id);
+    await editarPorApi(leo.page, movimiento.id, {
+      version: movimiento.version,
+      amount: "50000.00",
+    });
+    await nota(page).fill("Mía");
+    await guardarCambios(page).click();
+    await expect(conflicto).toBeVisible();
+    await expect(monto(page)).toHaveValue("50.000");
+    await expect(nota(page)).toHaveValue("");
+    await expect(resumenDe(page)).toHaveText(NO_HAY_CAMBIOS);
+    expect(cuerpos).toEqual([{ version: movimiento.version, note: "Mía" }]);
+    // Guardar otro cambio funciona, con la versión nueva.
+    await nota(page).fill("Otra");
+    await guardarCambios(page).click();
+    await expect(enDetalle(page)).toHaveText("−$ 50.000");
+    await expect(principal(page).getByText("Otra")).toBeVisible();
+    expect(cuerpos.slice(1)).toEqual([{ version: movimiento.version + 1, note: "Otra" }]);
+  }
+
+  // c37: además la app recarga de fondo (vuelve la conexión) ANTES de guardar. La base es la de cuando se abrió.
+  {
+    const { movimiento } = await gastoNuevo(page);
+    const cuerpos = enviosE30(page, movimiento.id);
+    await abrirEditar(page, movimiento.id);
+    await editarPorApi(leo.page, movimiento.id, {
+      version: movimiento.version,
+      amount: "50000.00",
+    });
+    const recarga = page.waitForResponse(
+      (r) => r.request().method() === "GET" && E27(movimiento.id).test(new URL(r.url()).pathname),
+    );
+    await contexto.setOffline(true);
+    await contexto.setOffline(false);
+    expect(((await (await recarga).json()) as Leido).amount).toBe("50000.00");
+    // La recarga no toca lo que está en el formulario.
+    await expect(monto(page)).toHaveValue("45.000");
+    await nota(page).fill("Mía");
+    await guardarCambios(page).click();
+    await expect(conflicto).toBeVisible();
+    expect(cuerpos).toEqual([{ version: movimiento.version, note: "Mía" }]);
+    await expect(monto(page)).toHaveValue("50.000");
+    expect(await leerPorApi(page, movimiento.id)).toMatchObject({
+      amount: "50000.00",
+      note: null,
+      version: movimiento.version + 1,
+    });
+  }
+
+  // c39: el otro lo anula.
+  {
+    const { movimiento } = await gastoNuevo(page);
+    const cuerpos = enviosE30(page, movimiento.id);
+    await abrirEditar(page, movimiento.id);
+    await anularPorApi(leo.page, m.spaceId, movimiento);
+    await nota(page).fill("Mía");
+    await guardarCambios(page).click();
+    await expect(page).toHaveURL(`${BASE}${LISTA}/${movimiento.id}`);
+    await expect(anuladoEnPantalla(page)).toBeVisible();
+    await expect(avisos(page, "Este movimiento ya no se puede editar.")).toBeVisible();
+    expect(cuerpos).toHaveLength(1);
+  }
+  await leo.contexto.close();
+  await contexto.close();
+});
+
+test("F6-03c 35 y 38 · la respuesta se pierde: si se guardó termina como guardado; si no, lo escrito se conserva", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { contexto, page } = await como(browser);
+  const { movimiento } = await gastoNuevo(page);
+  const cuerpos = enviosE30(page, movimiento.id);
+
+  // c35, la misma `version`: la petición no llegó al servidor.
+  await alEditar(page, movimiento.id, (route) => route.abort());
+  await abrirEditar(page, movimiento.id);
+  await monto(page).fill("60.000");
+  await guardarCambios(page).click();
+  await expect(
+    principal(page).getByText(
+      "Los cambios no aparecen guardados. Puedes guardar otra vez: no se aplican dos veces.",
+    ),
+  ).toBeVisible();
+  await expect(monto(page)).toHaveValue("60.000");
+  await expect(guardarCambios(page)).toBeEnabled();
+  expect(cuerpos).toHaveLength(1);
+  await page.unroute(E27(movimiento.id));
+
+  // c38: ahora el servidor guarda y la respuesta se pierde.
+  await alEditar(page, movimiento.id, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await guardarCambios(page).click();
+  await expect(enDetalle(page)).toHaveText("−$ 60.000");
+  await expect(avisos(page, "Cambios guardados · Gasto de $ 60.000")).toBeVisible();
+  expect(cuerpos).toHaveLength(2);
+  expect((await leerPorApi(page, movimiento.id)).version).toBe(movimiento.version + 1);
+  await contexto.close();
+});
+
+test("F6-03c 40 (R) · sin respuesta y sin poder releer: «Comprobar» solo pide E-27, y al salir no quedan los datos de antes", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { contexto, page } = await como(browser);
+  const { movimiento } = await gastoNuevo(page);
+  const cuerpos = enviosE30(page, movimiento.id);
+  const lecturas = contar(page, E27(movimiento.id), "GET");
+  let caido27 = false;
+  let caido26 = false;
+  await page.route(E27(movimiento.id), (route) =>
+    route.request().method() === "PATCH"
+      ? route.abort()
+      : caido27
+        ? route.fulfill(cuerpoDeFalla(INTERNO))
+        : route.continue(),
+  );
+  await page.route(/\/api\/v1\/spaces\/[^/]+\/movements(\?|$)/, (route) =>
+    caido26 ? route.fulfill(cuerpoDeFalla(INTERNO)) : route.continue(),
+  );
+  await abrir(page, LISTA);
+  await fila(page, movimiento.id).click();
+  await enlaceEditar(page).click();
+  await expect(monto(page)).toHaveValue("45.000");
+  await monto(page).fill("60.000");
+  caido27 = true;
+  await guardarCambios(page).click();
+  const aviso = principal(page).getByText(NO_SABEMOS);
+  await expect(aviso).toBeVisible();
+  await expect(guardarCambios(page)).toHaveCount(0);
+
+  // «Comprobar» solo pide E-27: sigue sin saberse y no salió otro E-30.
+  const comprobar = principal(page).getByRole("button", { name: "Comprobar", exact: true });
+  await expect(comprobar).toBeEnabled();
+  const antes = lecturas.n();
+  await comprobar.click();
+  await expect.poll(lecturas.n).toBeGreaterThan(antes);
+  await expect(comprobar).toBeEnabled();
+  await expect(aviso).toBeVisible();
+  // Cuando E-27 vuelve, «Comprobar» lo aclara y lo escrito sigue ahí.
+  caido27 = false;
+  await comprobar.click();
+  await expect(principal(page).getByText(/^Los cambios no aparecen guardados/)).toBeVisible();
+  await expect(monto(page)).toHaveValue("60.000");
+  expect(cuerpos).toHaveLength(1);
+
+  // Otra vez sin saber, y ahora «Salir»: el detalle da el error y no los datos de antes; las listas tampoco.
+  caido27 = true;
+  await guardarCambios(page).click();
+  await expect(aviso).toBeVisible();
+  caido26 = true;
+  await principal(page).getByRole("button", { name: "Salir", exact: true }).click();
+  await expect(page).toHaveURL(`${BASE}${LISTA}/${movimiento.id}`);
+  await expect(principal(page).getByRole("button", { name: "Reintentar" })).toBeVisible();
+  await expect(enDetalle(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Volver" }).click();
+  await expect(page).toHaveURL(`${BASE}${LISTA}`);
+  await expect(principal(page).getByText("No pudimos cargar los movimientos.")).toBeVisible();
+  await expect(fila(page, movimiento.id)).toHaveCount(0);
+  expect(cuerpos).toHaveLength(2);
+  await contexto.close();
+});
+
+test("F6-03c 41 · salir con el atrás mientras guarda: se guardó, no se sabe o no se guardó", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { contexto, page } = await como(browser);
+  const guardarYSalir = async (id: string, alLiberar: (route: Route) => Promise<void>) => {
+    const puerta = await retenerE30(page, id, alLiberar);
+    await abrir(page, `${LISTA}/${id}`);
+    await enlaceEditar(page).click();
+    await expect(monto(page)).toHaveValue("45.000");
+    await monto(page).fill("60.000");
+    await guardarCambios(page).click();
+    await puerta.enCamino;
+    await page.goBack();
+    await expect(page).toHaveURL(`${BASE}${LISTA}/${id}`);
+    await expect(enDetalle(page)).toHaveText("−$ 45.000");
+    return puerta.liberar;
+  };
+  const uno = (await gastoNuevo(page)).movimiento;
+  const dos = (await gastoNuevo(page)).movimiento;
+  const tres = (await gastoNuevo(page)).movimiento;
+
+  // Se guarda: el aviso del caso 32 y el detalle, que ya está a la vista, con lo nuevo.
+  (await guardarYSalir(uno.id, (route) => route.continue()))();
+  await expect(avisos(page, /^Cambios guardados · Mercado/)).toBeVisible();
+  await expect(enDetalle(page)).toHaveText("−$ 60.000");
+
+  // No se sabe: aviso fijo, con el monto de antes de editar; el detalle no se queda con los datos de antes.
+  let caido27 = false;
+  await page.route(E27(dos.id), (route) =>
+    caido27 && route.request().method() === "GET"
+      ? route.fulfill(cuerpoDeFalla(INTERNO))
+      : route.fallback(),
+  );
+  const liberar = await guardarYSalir(dos.id, (route) => route.abort());
+  caido27 = true;
+  liberar();
+  const duda = avisos(page, "No sabemos si se guardaron los cambios del movimiento de $ 45.000.");
+  await expect(duda).toBeVisible();
+  await expect(duda.getByRole("link", { name: "Ver el movimiento" })).toHaveAttribute(
+    "href",
+    `${LISTA}/${dos.id}`,
+  );
+  await expect(enDetalle(page)).toHaveCount(0);
+
+  // No se guardó: se dice.
+  (
+    await guardarYSalir(tres.id, (route) =>
+      route.fulfill(cuerpoDeFalla({ status: 403, code: "forbidden" })),
+    )
+  )();
+  await expect(
+    avisos(page, "Los cambios del movimiento de $ 45.000 no se guardaron."),
+  ).toBeVisible();
+  await expect(enDetalle(page)).toHaveText("−$ 45.000");
+  await contexto.close();
+});
+
+test("F6-03c 42 (R) · 401 al guardar o al comprobar: /entrar lo dice sin montos", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  for (const donde of ["guardar", "comprobar"] as const) {
+    const { contexto, page } = await como(browser);
+    const { movimiento } = await gastoNuevo(page);
+    await abrirEditar(page, movimiento.id);
+    await page.route("**/api/v1/me", (route) => route.fulfill(cuerpoDeFalla(NO_AUTENTICADO)));
+    await page.route(E27(movimiento.id), (route) =>
+      donde === "comprobar" && route.request().method() === "PATCH"
+        ? route.abort()
+        : route.fulfill(cuerpoDeFalla(NO_AUTENTICADO)),
+    );
+    await monto(page).fill("60.000");
+    await guardarCambios(page).click();
+    await expect(page).toHaveURL(`${BASE}/entrar`);
+    await expect(principal(page).getByText(SESION_TERMINO)).toBeVisible();
+    expect(await page.locator("body").innerText()).not.toMatch(/45\.000|60\.000|Mercado|Nequi/);
+    await contexto.close();
+  }
+});
+
+test("F6-03c 43 · una fecha anterior a la apertura de la cuenta: error junto a la fecha y lo demás se conserva", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { contexto, page } = await como(browser);
+  const { movimiento } = await gastoNuevo(page);
+  await abrirEditar(page, movimiento.id);
+  await monto(page).fill("60.000");
+  await nota(page).fill("Mía");
+  const fecha = page.getByRole("group", { name: "Fecha", exact: true });
+  await fecha.getByRole("radio", { name: "Otra fecha" }).check();
+  await fecha.locator('input[type="date"]').fill("2026-10-31");
+  await guardarCambios(page).click();
+  await expect(
+    fecha.getByText("La fecha tiene que estar entre la apertura de la cuenta y hoy."),
+  ).toBeVisible();
+  await expect(monto(page)).toHaveValue("60.000");
+  await expect(nota(page)).toHaveValue("Mía");
+  await expect(fecha.locator('input[type="date"]')).toHaveValue("2026-10-31");
+  // Se corrige y se guarda.
+  await fecha.locator('input[type="date"]').fill(APERTURA);
+  await guardarCambios(page).click();
+  await expect(enDetalle(page)).toHaveText("−$ 60.000");
+  await expect(principal(page).getByText("01/11/2026")).toBeVisible();
+  await contexto.close();
+});
+
+// ───────── 8. Revisión ─────────
+test("F6-03c 45 · solo con el teclado: abrir, cambiar la cuenta y guardar", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { contexto, page } = await como(browser);
+  const { movimiento, cuenta } = await gastoNuevo(page);
+  const cuerpos = enviosE30(page, movimiento.id);
+  await abrir(page, `${LISTA}/${movimiento.id}`);
+  await expect(enlaceEditar(page)).toBeVisible();
+  const irA = async (destino: Locator) => {
+    for (let i = 0; i < 40; i++) {
+      if (await destino.evaluate((e) => e === document.activeElement)) return;
+      await page.keyboard.press("Tab");
+    }
+    throw new Error("el teclado no llegó");
+  };
+  await irA(enlaceEditar(page));
+  await page.keyboard.press("Enter");
+  await expect(monto(page)).toHaveValue("45.000");
+  await expect(cuentaDe(page, cuenta.name)).toBeChecked();
+  await irA(cuentaDe(page, cuenta.name));
+  await page.keyboard.press("ArrowRight");
+  await expect(cuentaDe(page, cuenta.name)).not.toBeChecked();
+  await expect(guardarCambios(page)).toBeEnabled();
+  await irA(guardarCambios(page));
+  await page.keyboard.press("Enter");
+  await expect(avisos(page, /^Cambios guardados · Mercado/)).toBeVisible();
+  expect(cuerpos).toHaveLength(1);
+  expect(Object.keys(cuerpos[0] ?? {}).sort()).toEqual(["accountId", "version"]);
+  expect(cuerpos[0]?.accountId).not.toBe(cuenta.id);
   await contexto.close();
 });

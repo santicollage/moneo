@@ -7,7 +7,7 @@ import {
   SignedMoney,
   formatCents,
 } from "@/contracts/shared/money";
-import { leerMonto, mostrarMonto } from "./dinero";
+import { leerMonto, montoParaEscribir, mostrarMonto } from "./dinero";
 
 const NBSP = "\u00A0";
 const MENOS = "\u2212";
@@ -184,6 +184,32 @@ describe("K4 los espacios dentro de un monto lo rechazan", () => {
   it("K4 solo espacios o un signo suelto no es un monto", () => {
     for (const t of ["   ", "$", "$ ", "- $", MENOS]) {
       expect(leerMonto(t, { signo: true })).toEqual({ ok: false, error: "formato" });
+    }
+  });
+});
+
+describe("F6-03c c25 el monto como se escribe", () => {
+  it.each([
+    ["45000.00", "45.000"],
+    ["12350.50", "12.350,50"],
+    ["0.01", "0,01"],
+    ["7.00", "7"],
+    ["999999999.99", "999.999.999,99"],
+  ])("c25 %s → %s", (monto, esperado) => {
+    expect(montoParaEscribir(monto)).toBe(esperado);
+  });
+  it("c25 leerlo da exactamente el guardado, de 1 a 99.999.999.999 centavos", () => {
+    expect(MAX_AMOUNT_CENTS).toBe(99_999_999_999n);
+    fc.assert(
+      fc.property(fc.bigInt({ min: 1n, max: MAX_AMOUNT_CENTS }), (c) => {
+        const monto = formatCents(c);
+        expect(leerMonto(montoParaEscribir(monto))).toEqual({ ok: true, monto });
+      }),
+    );
+  });
+  it("c25 lanza si no es canónico", () => {
+    for (const malo of ["45000", "-1.00", "", "1,5"]) {
+      expect(() => montoParaEscribir(malo)).toThrow();
     }
   });
 });

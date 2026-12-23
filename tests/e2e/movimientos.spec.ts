@@ -705,7 +705,7 @@ test("F6-03b 39 (R) · si falla el bloque de movimientos, la cuenta sigue y el e
 });
 
 // ───────── 8. Detalle del movimiento ─────────
-test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; «Anular movimiento» solo en los activos y todavía no «Editar»", async ({
+test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; «Anular movimiento» en los activos y «Editar» en los que se editan", async ({
   browser,
 }) => {
   const { contexto, page } = await como(browser);
@@ -726,9 +726,11 @@ test("F6-03b 40, 41 y 42 · el detalle de cada tipo, y uno anulado; «Anular mov
     await expect(page.getByTestId("monto-movimiento")).toHaveText(monto);
     await expect(principal(page).locator("dt")).toHaveText(campos.map(([e]) => e));
     await expect(principal(page).locator("dd")).toHaveText(campos.map(([, v]) => v));
-    for (const rol of ["button", "link"] as const) {
-      await expect(principal(page).getByRole(rol, { name: /Editar/ })).toHaveCount(0);
-    }
+    // F6-03c c22: lo activo se edita, menos un ajuste.
+    const editable = anulable && titulo !== "Ajuste de saldo";
+    await expect(principal(page).getByRole("link", { name: "Editar", exact: true })).toHaveCount(
+      editable ? 1 : 0,
+    );
     // F6-03c c1: lo activo se puede anular; lo anulado, no.
     await expect(principal(page).getByRole("button", { name: "Anular movimiento" })).toHaveCount(
       anulable ? 1 : 0,

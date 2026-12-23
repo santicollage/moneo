@@ -242,6 +242,20 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   await expect(page.getByRole("button", { name: "Anular movimiento" })).toHaveCount(0);
   expect(await sinScrollHorizontal(page), "movimientos: detalle en solo lectura").toBe(true);
 
+  // F6-03c c44: editar, en gasto y en transferencia, con todo lo guardado ya puesto.
+  for (const id of [M.gastoId, M.transferenciaId]) {
+    await abrir(page, `/cuentas/movimientos/${id}/editar`);
+    await expect(page.getByLabel("Monto")).toHaveValue("99.999.999,99");
+    await expect(page.getByLabel("Nota")).toHaveValue(NOTA_LARGA);
+    await expect(page.getByRole("main").getByText(CUENTA_LARGA).first()).toBeVisible();
+    await expect(page.getByTestId("resumen")).toHaveText("No hay cambios para guardar.");
+    expect(await sinScrollHorizontal(page), "movimientos: editar").toBe(true);
+    // Con un cambio, el resumen lleva todos los nombres largos. No se guarda.
+    await page.getByLabel("Monto").fill("1");
+    await expect(page.getByTestId("resumen")).toContainText(CUENTA_LARGA);
+    expect(await sinScrollHorizontal(page), "movimientos: editar con resumen").toBe(true);
+  }
+
   // F6-03a c52: /movimiento/nuevo con todo elegido, en Gasto y en Transferir.
   const principal = page.getByRole("main");
   await abrir(page, `/movimiento/nuevo?cuenta=${cuenta.id}`);
