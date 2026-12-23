@@ -28,16 +28,19 @@ export type Aviso = {
 };
 export type EstadoAvisos = {
   avisos: Aviso[];
-  entrar: "no_guardado" | "duda" | null;
-  pendientes: Record<string, "sin_enviar" | "duda">;
+  entrar: "no_guardado" | "duda" | "cambio" | null;
+  /** `cambio`: una escritura sobre un movimiento que ya existía (anular) está en vuelo o sin resolver. */
+  pendientes: Record<string, "sin_enviar" | "duda" | "cambio">;
   /** Claves en duda o en vuelo cuando se perdió la sesión: aún se puede saber qué pasó con ellas. */
   perdidas: string[];
   /** Lo que ya es seguro de esa pérdida: una duda que nadie va a resolver, o algo que no se guardó. */
   dudaFirme: boolean;
   noGuardado: boolean;
+  /** Se perdió la sesión con un cambio a un movimiento existente sin resolver (F6-03c, c17). */
+  cambio: boolean;
 };
 export type AccionAvisos =
-  | { tipo: "declarar"; clave: string; pendiente: "nada" | "sin_enviar" | "duda" }
+  | { tipo: "declarar"; clave: string; pendiente: "nada" | "sin_enviar" | "duda" | "cambio" }
   /** Salió del formulario (atrás, «Descartar», otra vista). `enVuelo`: E-29 aún no responde. */
   | { tipo: "abandonar"; clave: string; aviso: Aviso; enVuelo: boolean }
   /** Se supo qué pasó con esa clave. */
@@ -47,7 +50,7 @@ export type AccionAvisos =
   /** Un 401 de cualquier consulta. */
   | { tipo: "sesion_perdida" }
   /** El 401 fue la respuesta de E-29: manda sobre lo que se dedujo. */
-  | { tipo: "sesion_propia"; clave: string; duda: boolean }
+  | { tipo: "sesion_propia"; clave: string; duda: boolean; cambio?: boolean }
   | { tipo: "entro" }
   | { tipo: "salio" }
   | { tipo: "cerrar"; clave: string };
@@ -59,6 +62,7 @@ export const ESTADO_INICIAL: EstadoAvisos = {
   perdidas: [],
   dudaFirme: false,
   noGuardado: false,
+  cambio: false,
 };
 
 const sinAviso = (e: EstadoAvisos, clave: string) => e.avisos.filter((a) => a.clave !== clave);
@@ -69,10 +73,17 @@ const con = (e: EstadoAvisos, aviso: Aviso | null, clave: string) =>
 
 const sinPerdida = (e: EstadoAvisos, clave: string) => e.perdidas.filter((k) => k !== clave);
 
-/** Lo que dice /entrar: una duda manda sobre «no se guardó», venga del formulario que venga. */
+/** Lo que dice /entrar, en este orden: una duda, algo que no se guardó y, al final, un cambio sin resolver. */
 const conEntrar = (e: EstadoAvisos): EstadoAvisos => ({
   ...e,
-  entrar: e.dudaFirme || e.perdidas.length > 0 ? "duda" : e.noGuardado ? "no_guardado" : null,
+  entrar:
+    e.dudaFirme || e.perdidas.length > 0
+      ? "duda"
+      : e.noGuardado
+        ? "no_guardado"
+        : e.cambio
+          ? "cambio"
+          : null,
 });
 /** Corrige el texto si se está mostrando; si ya entró (o nunca se perdió la sesión), no lo hace aparecer. */
 const corregirEntrar = (e: EstadoAvisos): EstadoAvisos => (e.entrar === null ? e : conEntrar(e));
@@ -97,7 +108,7 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
           ? corregirEntrar({ ...sin, perdidas: sinPerdida(e, a.clave), noGuardado: true })
           : dudaSinRespuesta(sin, a.clave);
       }
-      const enDuda = e.pendientes[a.clave] === "duda";
+      const enDuda = e.pendientes[a.clave] === "duda" || e.pendientes[a.clave] === "cambio";
       return {
         ...e,
         avisos: enDuda ? con(e, a.aviso, a.clave) : e.avisos,
@@ -128,6 +139,7 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
         pendientes: {},
         perdidas: [...e.perdidas, ...claves.filter((k) => e.pendientes[k] === "duda")],
         noGuardado: e.noGuardado || claves.some((k) => e.pendientes[k] === "sin_enviar"),
+        cambio: e.cambio || claves.some((k) => e.pendientes[k] === "cambio"),
       });
     }
     case "sesion_propia":
@@ -138,10 +150,11 @@ export function reducirAvisos(e: EstadoAvisos, a: AccionAvisos): EstadoAvisos {
         pendientes: sinPendiente(e, a.clave),
         perdidas: sinPerdida(e, a.clave),
         dudaFirme: e.dudaFirme || a.duda,
-        noGuardado: e.noGuardado || !a.duda,
+        noGuardado: e.noGuardado || (!a.duda && a.cambio !== true),
+        cambio: e.cambio || a.cambio === true,
       });
     case "entro":
-      return { ...e, entrar: null, dudaFirme: false, noGuardado: false };
+      return { ...e, entrar: null, dudaFirme: false, noGuardado: false, cambio: false };
     case "salio":
       return ESTADO_INICIAL;
     case "cerrar":
@@ -164,4 +177,6 @@ export const avisosVisibles = (e: EstadoAvisos, perfilId: string | undefined): A
 export const TEXTO_ENTRAR = {
   no_guardado: "Tu sesión terminó. El movimiento no se guardó.", // c47, c49
   duda: "Tu sesión terminó y no sabemos si el movimiento se guardó. Revísalo al entrar.", // c48
+  /** F6-03c c17: anular o comprobar. No dice «no se guardó»: invitaría a repetirlo. */
+  cambio: "Tu sesión terminó. Revisa el movimiento: puede que el cambio no se haya guardado.",
 } as const;

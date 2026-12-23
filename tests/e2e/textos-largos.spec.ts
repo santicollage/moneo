@@ -226,14 +226,19 @@ test("50 · sin scroll horizontal en 360 px en todas las vistas con sesión, con
   await expect(dialogo).toBeVisible();
   await expect(dialogo).toContainText(CATEGORIA_LARGA);
   expect(await sinScrollHorizontal(page), "movimientos: diálogo de anular").toBe(true);
+  // Sin la animación de entrada (escala y opacidad): se mide la caja ya asentada.
+  await expect(dialogo).toHaveCSS("opacity", "1");
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running"),
+  );
   expect(
     await dialogo.evaluate((e) =>
-      [e, ...e.querySelectorAll("*")].every(
-        (x) => x.getBoundingClientRect().right <= 360 && x.getBoundingClientRect().left >= 0,
-      ),
+      [e, ...e.querySelectorAll("*")]
+        .filter((x) => x.getBoundingClientRect().right > 360 || x.getBoundingClientRect().left < 0)
+        .map((x) => `${x.tagName} ${JSON.stringify(x.getBoundingClientRect())}`),
     ),
     "movimientos: dentro del diálogo",
-  ).toBe(true);
+  ).toEqual([]);
   await abrir(page, `/cuentas/movimientos/${M.soloLecturaId}`);
   await expect(page.getByRole("main")).toContainText("Solo lectura");
   await expect(page.getByRole("main")).toContainText(CUENTA_LARGA);

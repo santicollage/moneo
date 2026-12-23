@@ -1,43 +1,58 @@
 // El aviso que queda al volver (F6-03a, c34, c43 a c46). Los montos llegan de la API y se formatean aquí.
-import type { SalidaMovimientoCreado } from "@/contracts/movements";
+import type { SalidaCategoryAfter, SalidaMovimientoCreado } from "@/contracts/movements";
 import type { Aviso } from "../../../_avisos/estado";
 import { mostrarMonto } from "../../../_cliente/dinero";
 import { RUTA_LISTA } from "../../cuentas/movimientos/_movimientos/filtros";
 import type { Decision } from "./decision-guardar";
 import {
   TEXTO_ANULADO,
+  TEXTO_ANULO_SIN_DETALLE,
   TEXTO_REUSADA,
   TEXTO_SIN_DETALLE,
+  textoAvisoAnuloDuda,
   textoAvisoDuda,
+  textoNoSeAnulo,
   textoNoSeGuardo,
 } from "./textos";
 
 export type Contenido = Pick<Aviso, "texto" | "estado" | "fijo" | "enlace">;
 
-/** `status` de `categoryAfter`, que siempre es del mes actual aunque el gasto sea de otro. */
-export function avisoGuardado({ movement, categoryAfter }: SalidaMovimientoCreado): Contenido {
-  const listo = (estado: Contenido["estado"], detalle: string): Contenido => ({
-    texto: `Guardado · ${detalle}`,
-    estado,
-    fijo: false,
-  });
-  const monto = mostrarMonto(movement.amount);
-  if (movement.kind === "income") return listo("ingreso", `Ingreso de ${monto}`);
-  if (movement.kind === "transfer") return listo("transferencia", `Transferencia de ${monto}`);
-  if (!categoryAfter || !movement.category) {
-    return listo("gasto", `${movement.kind === "refund" ? "Reembolso" : "Gasto"} de ${monto}`);
-  }
-  const nombre = movement.category.name;
+/** El detalle por estado de la categoría (F6-03a, c34): lo comparten «Guardado» y «Anulado». */
+export function detalleDeCategoria(nombre: string, categoryAfter: SalidaCategoryAfter): string {
   const disponible = mostrarMonto(categoryAfter.available);
-  const detalle = {
+  return {
     normal: `${nombre}: quedan ${disponible}`,
     threshold: `${nombre}: quedan ${disponible}, ya casi se acaba`,
     fully_spent: `${nombre}: usado completo`,
     overspent: `${nombre} en sobregiro: ${disponible}`,
     no_funds: `${nombre}: sin fondos este mes`,
   }[categoryAfter.status];
-  return listo(categoryAfter.status, detalle);
 }
+
+/** `status` de `categoryAfter`, que siempre es del mes actual aunque el gasto sea de otro. */
+function avisoDe(prefijo: string, { movement, categoryAfter }: SalidaMovimientoCreado): Contenido {
+  const listo = (estado: Contenido["estado"], detalle: string): Contenido => ({
+    texto: `${prefijo} · ${detalle}`,
+    estado,
+    fijo: false,
+  });
+  const monto = mostrarMonto(movement.amount);
+  if (movement.kind === "income") return listo("ingreso", `Ingreso de ${monto}`);
+  if (movement.kind === "transfer") return listo("transferencia", `Transferencia de ${monto}`);
+  if (movement.kind === "balance_adjustment" || movement.kind === "closing_adjustment") {
+    return listo("informacion", `Ajuste de saldo de ${monto}`);
+  }
+  if (!categoryAfter || !movement.category) {
+    return listo("gasto", `${movement.kind === "refund" ? "Reembolso" : "Gasto"} de ${monto}`);
+  }
+  return listo(categoryAfter.status, detalleDeCategoria(movement.category.name, categoryAfter));
+}
+
+export const avisoGuardado = (datos: SalidaMovimientoCreado): Contenido =>
+  avisoDe("Guardado", datos);
+
+/** F6-03c, c8. */
+export const avisoAnulado = (datos: SalidaMovimientoCreado): Contenido => avisoDe("Anulado", datos);
 
 export const avisoDuda = (monto: string): Contenido => ({
   texto: textoAvisoDuda(mostrarMonto(monto)),
@@ -75,3 +90,18 @@ export function avisoAlSalir(
       return null;
   }
 }
+
+/** F6-03c, c10: se anuló pero la respuesta no se pudo leer. */
+export const avisoAnuladoSinDetalle = (): Contenido => informacion(TEXTO_ANULO_SIN_DETALLE);
+
+/** F6-03c, c16: la persona salió y no se sabe si se anuló. Fijo, con el enlace a su detalle. */
+export const avisoAnuladoSinSaber = (monto: string, movementId: string): Contenido => ({
+  texto: textoAvisoAnuloDuda(mostrarMonto(monto)),
+  estado: "duda",
+  fijo: true,
+  enlace: { texto: "Ver el movimiento", href: `${RUTA_LISTA}/${encodeURIComponent(movementId)}` },
+});
+
+/** F6-03c, c16: la persona salió y se sabe que no se anuló. */
+export const avisoNoSeAnulo = (monto: string): Contenido =>
+  informacion(textoNoSeAnulo(mostrarMonto(monto)));

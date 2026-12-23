@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban } from "lucide-react";
+import { ArrowLeft, Ban, Lock } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { SalidaMovimiento } from "@/contracts/movements";
@@ -13,6 +13,7 @@ import { Button, variantesBoton } from "../../../../_ui/button";
 import { Correo } from "../../../../_ui/correo";
 import { cn } from "../../../../_ui/utils";
 import { useMovimiento } from "../../../movimiento/_movimiento/consultas";
+import { textoSoloLectura } from "../../../movimiento/_movimiento/anular";
 import { problemaDe, useContextoEspacio } from "../../_cuentas/consultas";
 import {
   categoriaDe,
@@ -23,13 +24,14 @@ import {
 } from "../_movimientos/fila";
 import { RUTA_LISTA } from "../_movimientos/filtros";
 import { TEXTO_ANULADO, TEXTO_NO_EXISTE } from "../_movimientos/textos";
+import { AnularMovimiento } from "./anular";
 
 const H1 = "font-display text-3xl tracking-[-0.02em] text-foreground";
 
 /** `/cuentas/movimientos/[id]` (E-27): un movimiento, en solo lectura. */
 export function DetalleMovimiento() {
   const { id } = useParams<{ id: string }>();
-  const { spaceId } = useContextoEspacio();
+  const { spaceId, perfilId } = useContextoEspacio();
   const volver = useVolver(RUTA_LISTA);
   const movimiento = useMovimiento(spaceId, id);
   const problema = problemaDe(movimiento.error);
@@ -43,8 +45,8 @@ export function DetalleMovimiento() {
         <ArrowLeft aria-hidden="true" className="size-5" />
         Volver
       </Button>
-      {m ? (
-        <Datos movimiento={m} />
+      {m && spaceId !== undefined && perfilId !== undefined ? (
+        <Datos movimiento={m} spaceId={spaceId} perfilId={perfilId} />
       ) : movimiento.isError ? (
         <>
           <Aviso tipo="error">{textoDeProblema(problema ?? { code: "internal", status: 0 })}</Aviso>
@@ -65,7 +67,15 @@ export function DetalleMovimiento() {
   );
 }
 
-function Datos({ movimiento: m }: { movimiento: SalidaMovimiento }) {
+function Datos({
+  movimiento: m,
+  spaceId,
+  perfilId,
+}: {
+  movimiento: SalidaMovimiento;
+  spaceId: string;
+  perfilId: string;
+}) {
   const destino = destinoDe(m);
   const campos: [string, string | null][] = [
     ["Categoría", categoriaDe(m)],
@@ -83,6 +93,8 @@ function Datos({ movimiento: m }: { movimiento: SalidaMovimiento }) {
           <Ban aria-hidden="true" className="size-6 shrink-0" />
           <p className="min-w-0 flex-1">{TEXTO_ANULADO}</p>
         </Alert>
+      ) : !m.editable ? (
+        <SoloLectura movimiento={m} />
       ) : null}
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
         <p
@@ -104,7 +116,33 @@ function Datos({ movimiento: m }: { movimiento: SalidaMovimiento }) {
           )}
         </dl>
       </div>
+      {m.editable && !m.voided ? (
+        <AnularMovimiento key={m.id} movimiento={m} spaceId={spaceId} perfilId={perfilId} />
+      ) : null}
     </>
+  );
+}
+
+/** El motivo por el que no se puede cambiar, con su enlace (F6-03c, c2 y c3). */
+function SoloLectura({ movimiento: m }: { movimiento: SalidaMovimiento }) {
+  const { texto, enlace } = textoSoloLectura(m);
+  return (
+    <Alert role="status" variant="warning" className="mt-4 flex items-center gap-3">
+      <Lock aria-hidden="true" className="size-6 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="break-words">
+          <Correo valor={texto} />
+        </p>
+        {enlace ? (
+          <Link
+            href={enlace.href}
+            className="inline-flex min-h-11 items-center font-semibold underline"
+          >
+            {enlace.texto}
+          </Link>
+        ) : null}
+      </div>
+    </Alert>
   );
 }
 

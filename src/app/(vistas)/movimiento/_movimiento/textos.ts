@@ -29,3 +29,15 @@ export const textoAvisoDuda = (monto: string) =>
   `No sabemos si se guardó el movimiento de ${monto}. Búscalo en Movimientos antes de repetirlo.`; // c43 y F6-03b c12
 /** Salió del formulario y el servidor rechazó el envío: se sabe que no quedó. */
 export const textoNoSeGuardo = (monto: string) => `El movimiento de ${monto} no se guardó.`;
+
+// F6-03c (PR 1): anular un movimiento.
+export const TEXTO_ANULO_SIN_DETALLE = "Se anuló, pero Moneo se actualizó. Recarga la página."; // c10
+export const TEXTO_NO_SABEMOS_ANULO = "No sabemos si se anuló."; // c15
+export const TEXTO_NO_APARECE_ANULADO =
+  "No aparece anulado. Puedes intentarlo otra vez: no se anula dos veces."; // c11
+export const TEXTO_CAMBIO =
+  "Este movimiento cambió. Revisa los datos de ahora y vuelve a intentarlo."; // c11
+export const TEXTO_DEFINITIVO = "Es definitivo: para recuperarlo tendrás que registrarlo de nuevo."; // c5
+export const textoAvisoAnuloDuda = (monto: string) =>
+  `No sabemos si se anuló el movimiento de ${monto}.`; // c16
+export const textoNoSeAnulo = (monto: string) => `El movimiento de ${monto} no se anuló.`; // c16
