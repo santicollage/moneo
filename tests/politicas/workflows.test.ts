@@ -14,6 +14,8 @@
  *   WF-06  solo backup.yml usa `environment: backup`, y backup.yml no usa `production` (F5-07b)
  *   WF-07  el job e2e de ci.yml corre rls, signup-gate e invitacion-registro con EXPECT_SUPABASE_ROLES=1,
  *          en un paso posterior a auth-local (F5-07d3, caso 18)
+ *   WF-08  el reparto del job e2e no deja pruebas sin correr: partes 1..N, total de `strategy.job-total`,
+ *          sin fail-fast, auth-local y los roles de Supabase en la parte 1, y `ci-ok` exige el job (R89)
  *
  * Igual que las reglas ARQ-xx: cada regla tiene un caso que DEBE fallar sobre un texto de ejemplo.
  * Si un workflow necesita de verdad un permiso de escritura, se cambia WF-03 y su caso en el mismo
@@ -558,6 +560,155 @@ describe("e2e con los roles de Supabase: WF-07 (F5-07d3, caso 18)", () => {
       '          # EXPECT_SUPABASE_ROLES: "1"\n',
     );
     expect(violacionesE2e(malo).join("\n")).toContain("WF-07");
+  });
+});
+
+/**
+ * WF-08 · el reparto del job `e2e` (R89). El peligro es silencioso: con `parte: [1, 2]` y `--shard=…/3`, un tercio de
+ * los E2E no correría y el CI seguiría en verde. Lista vacía = cumple.
+ */
+function violacionesReparto(texto: string): string[] {
+  const t = sinComentarios(texto);
+  const trabajo = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}[a-z][\w-]*:\n|(?![\s\S]))/m.exec(t)?.[1];
+  if (!trabajo) return ["no hay un job `e2e` (WF-08)"];
+  const v: string[] = [];
+  const [cabecera = "", ...pasos] = trabajo.split(/^ {6}- /m);
+
+  const partes = /^ {8}parte: \[([\d, ]+)\]$/m.exec(cabecera)?.[1]?.split(",").map(Number) ?? [];
+  if (partes.length < 2 || partes.some((p, i) => p !== i + 1))
+    v.push("`parte` debe ser la lista 1, 2, …, N (WF-08a)");
+  // Otra dimensión, `include` o `exclude` cambiarían `strategy.job-total` sin cambiar `parte`.
+  const matriz = /^ {6}matrix:\n((?: {8}.*\n)*)/m.exec(cabecera)?.[1] ?? "";
+  if ((matriz.match(/^ {8}\S/gm) ?? []).length !== 1)
+    v.push("la matriz solo puede tener `parte` (WF-08a)");
+  if (!/^ {6}fail-fast: false$/m.test(cabecera)) v.push("falta `fail-fast: false` (WF-08b)");
+  if (/^ {4}if:/m.test(trabajo)) v.push("el job e2e no lleva `if` (WF-08c)");
+  if (/continue-on-error:/.test(trabajo))
+    v.push("nada del job e2e puede tolerar fallos con `continue-on-error` (WF-08c)");
+
+  const e2e = pasos.filter((p) => /pnpm test:e2e/.test(p));
+  const reparto =
+    /^ {8}run: pnpm test:e2e --shard=\$\{\{ matrix\.parte \}\}\/\$\{\{ strategy\.job-total \}\}$/m;
+  if (e2e.length !== 1 || !reparto.test(e2e[0] ?? ""))
+    v.push("los E2E corren una vez, con `--shard=parte/strategy.job-total` (WF-08d)");
+  // `if` puede ser la primera clave del paso (`- if: …`): el corte por pasos ya le quitó el guion.
+  if (/^(?: {8})?if:/m.test(e2e[0] ?? "")) v.push("el paso de los E2E no lleva `if` (WF-08c)");
+
+  for (const marca of [
+    /^ {8}run: pnpm test:auth-local$/m,
+    /EXPECT_SUPABASE_ROLES[\s\S]*^ {8}run: .*invitacion-registro\.test\.ts$/m,
+  ]) {
+    const paso = pasos.find((p) => marca.test(p)) ?? "";
+    if (/^(?: {8})?if: (.*)$/m.exec(paso)?.[1] !== "matrix.parte == 1")
+      v.push(`el paso de ${marca.source} corre completo en la parte 1 (WF-08e)`);
+  }
+
+  // `main` solo exige `ci-ok`: sin `if: always()`, un fallo lo dejaría saltado, y GitHub da por bueno un check saltado.
+  const final = /^ {2}ci-ok:\n([\s\S]*?)(?=^ {2}[a-z][\w-]*:\n|(?![\s\S]))/m.exec(t)?.[1] ?? "";
+  if (!/^ {4}if: always\(\)$/m.test(final)) v.push("`ci-ok` necesita `if: always()` (WF-08f)");
+  if (!/^ {4}needs: \[(?:[^\]]*, )?e2e(?:, [^\]]*)?\]$/m.test(final))
+    v.push("`ci-ok` necesita `e2e` en `needs` (WF-08f)");
+  if (!/test "\$\{r\}" = "success" \|\| \{.*exit 1; \}$/m.test(final))
+    v.push("`ci-ok` termina en error si un resultado no es `success` (WF-08f)");
+  if (/continue-on-error:/.test(final)) v.push("`ci-ok` no tolera fallos (WF-08f)");
+  return v;
+}
+
+describe("reparto de los E2E: WF-08 (R89)", () => {
+  const ci = readFileSync(join(DIR_WORKFLOWS, "ci.yml"), "utf8").replace(/\r\n/g, "\n");
+  const cambia = (de: string | RegExp, a: string) => (t: string) => {
+    const r = t.replace(de, a);
+    expect(r).not.toBe(t); // la mutación tiene que aplicarse
+    return r;
+  };
+  const SHARD = "--shard=${{ matrix.parte }}/${{ strategy.job-total }}";
+
+  it("ci.yml cumple WF-08", () => {
+    expect(violacionesReparto(ci)).toEqual([]);
+  });
+
+  it.each([
+    ["WF-08a", "falta una parte en medio", cambia(/parte: \[1, 2/, "parte: [1, 3")],
+    ["WF-08a", "una sola parte", cambia(/parte: \[.*\]/, "parte: [1]")],
+    ["WF-08a", "otra dimensión", cambia(/( {8}parte: .*\n)/, "$1        node: [24, 26]\n")],
+    [
+      "WF-08a",
+      "exclude",
+      cambia(/( {8}parte: .*\n)/, "$1        exclude:\n          - parte: 2\n"),
+    ],
+    ["WF-08b", "sin fail-fast: false", cambia("      fail-fast: false\n", "")],
+    [
+      "WF-08c",
+      "el job tolera fallos",
+      cambia("    strategy:\n", "    continue-on-error: true\n    strategy:\n"),
+    ],
+    [
+      "WF-08c",
+      "el paso de los E2E tolera fallos",
+      cambia(/( {8}run: pnpm test:e2e)/, "        continue-on-error: true\n$1"),
+    ],
+    ["WF-08d", "total escrito a mano", cambia(SHARD, "--shard=${{ matrix.parte }}/4")],
+    ["WF-08d", "sin --shard", cambia(` ${SHARD}`, "")],
+    [
+      "WF-08c",
+      "el job con if",
+      cambia("    strategy:\n", "    if: github.event_name == 'push'\n    strategy:\n"),
+    ],
+    [
+      "WF-08c",
+      "el paso de los E2E solo en una parte",
+      cambia(/( {8}run: pnpm test:e2e)/, "        if: matrix.parte == 1\n$1"),
+    ],
+    [
+      "WF-08c",
+      "el mismo if como primera clave del paso",
+      cambia(
+        "- name: E2E (Playwright)\n",
+        "- if: matrix.parte == 1\n        name: E2E (Playwright)\n",
+      ),
+    ],
+    [
+      "WF-08c",
+      "auth-local tolera fallos",
+      cambia(/( {8}run: pnpm test:auth-local)/, "        continue-on-error: true\n$1"),
+    ],
+    ["WF-08d", "un filtro tras el shard", cambia(SHARD, `${SHARD} --grep cuentas`)],
+    [
+      "WF-08d",
+      "los E2E dos veces",
+      cambia(/( {6}- name: E2E \(Playwright\)\n.*\n)/, "$1      - run: pnpm test:e2e\n"),
+    ],
+    [
+      "WF-08e",
+      "auth-local con filtro",
+      cambia("run: pnpm test:auth-local", "run: pnpm test:auth-local -t uno"),
+    ],
+    [
+      "WF-08e",
+      "roles de Supabase con el fallo tapado",
+      cambia("invitacion-registro.test.ts\n", "invitacion-registro.test.ts || true\n"),
+    ],
+    ["WF-08f", "ci-ok sin exit 1", cambia(" exit 1; }\n          done", " }\n          done")],
+    [
+      "WF-08f",
+      "ci-ok tolera fallos",
+      cambia("    needs: [verificar", "    continue-on-error: true\n    needs: [verificar"),
+    ],
+    ["WF-08f", "ci-ok sin always()", cambia("    if: always()\n    needs:", "    needs:")],
+    ["WF-08f", "ci-ok sin e2e", cambia(/(needs: \[.*?)\be2e, /, "$1")],
+    ["WF-08f", "ci-ok acepta cualquier resultado", cambia('= "success"', '!= "failure"')],
+    [
+      "WF-08e",
+      "auth-local en una parte que no existe",
+      cambia(/(auth-local\)\n {8}if: matrix\.parte ==) 1/, "$1 9"),
+    ],
+    [
+      "WF-08e",
+      "roles de Supabase en una parte que no existe",
+      cambia(/(roles de Supabase\n {8}if: matrix\.parte ==) 1/, "$1 9"),
+    ],
+  ])("%s falla: %s", (regla, _desc, muta) => {
+    expect(violacionesReparto(muta(ci)).join("\n")).toContain(regla);
   });
 });
 
