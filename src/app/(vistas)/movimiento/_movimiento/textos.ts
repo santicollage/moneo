@@ -41,3 +41,19 @@ export const TEXTO_DEFINITIVO = "Es definitivo: para recuperarlo tendrás que re
 export const textoAvisoAnuloDuda = (monto: string) =>
   `No sabemos si se anuló el movimiento de ${monto}.`; // c16
 export const textoNoSeAnulo = (monto: string) => `El movimiento de ${monto} no se anuló.`; // c16
+
+// F6-03c (PR 2): editar un movimiento.
+export const TEXTO_TIPO_FIJO =
+  "El tipo no se cambia. Si te equivocaste de tipo, anúlalo y regístralo de nuevo."; // c24
+export const TEXTO_SIN_CAMBIOS = "No hay cambios para guardar."; // c28
+export const TEXTO_YA_NO_EDITABLE = "Este movimiento ya no se puede editar."; // c35
+export const TEXTO_NO_APARECEN_GUARDADOS =
+  "Los cambios no aparecen guardados. Puedes guardar otra vez: no se aplican dos veces."; // c35
+export const TEXTO_CONFLICTO =
+  "Este movimiento cambió mientras lo editabas. Estos son los datos de ahora; tus cambios no se guardaron."; // c36
+export const TEXTO_NO_SABEMOS_EDITO =
+  "No sabemos si se guardaron los cambios. Comprobarlo no cambia nada."; // c40
+export const textoAvisoEditoDuda = (monto: string) =>
+  `No sabemos si se guardaron los cambios del movimiento de ${monto}.`; // c41
+export const textoNoSeEdito = (monto: string) =>
+  `Los cambios del movimiento de ${monto} no se guardaron.`; // c41

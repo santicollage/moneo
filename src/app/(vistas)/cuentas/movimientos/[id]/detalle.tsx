@@ -14,6 +14,7 @@ import { Correo } from "../../../../_ui/correo";
 import { cn } from "../../../../_ui/utils";
 import { useMovimiento } from "../../../movimiento/_movimiento/consultas";
 import { textoSoloLectura } from "../../../movimiento/_movimiento/anular";
+import { sePuedeEditar } from "../../../movimiento/_movimiento/editar";
 import { problemaDe, useContextoEspacio } from "../../_cuentas/consultas";
 import {
   categoriaDe,
@@ -28,7 +29,7 @@ import { AnularMovimiento } from "./anular";
 
 const H1 = "font-display text-3xl tracking-[-0.02em] text-foreground";
 
-/** `/cuentas/movimientos/[id]` (E-27): un movimiento, en solo lectura. */
+/** `/cuentas/movimientos/[id]` (E-27): un movimiento, con «Editar» y «Anular movimiento» si se puede. */
 export function DetalleMovimiento() {
   const { id } = useParams<{ id: string }>();
   const { spaceId, perfilId } = useContextoEspacio();
@@ -116,6 +117,14 @@ function Datos({
           )}
         </dl>
       </div>
+      {sePuedeEditar(m) ? (
+        <Link
+          href={`${RUTA_LISTA}/${m.id}/editar`}
+          className={cn(variantesBoton({ variant: "outline" }), "mt-4 w-full")}
+        >
+          Editar
+        </Link>
+      ) : null}
       {m.editable && !m.voided ? (
         <AnularMovimiento key={m.id} movimiento={m} spaceId={spaceId} perfilId={perfilId} />
       ) : null}
@@ -147,7 +156,7 @@ function SoloLectura({ movimiento: m }: { movimiento: SalidaMovimiento }) {
 }
 
 /** No existe, es de otro espacio o el id está mal escrito: la API responde el mismo 404 en los tres casos (c43). */
-function NoExiste() {
+export function NoExiste() {
   return (
     <section>
       <h1 className={H1}>Movimiento</h1>

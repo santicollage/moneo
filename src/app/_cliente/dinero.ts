@@ -5,16 +5,26 @@ const NBSP = " ";
 const MENOS = "−";
 const CANONICO = /^(-?)(\d+)\.(\d{2})$/;
 
+const conMiles = (enteros: string) =>
+  BigInt(enteros)
+    .toString()
+    .replace(/\B(?=(\d{3})+$)/g, ".");
+
 /** `"1234567.50"` → `$ 1.234.567,50` (el espacio no se parte; los negativos, `−$ 30.000`). */
 export function mostrarMonto(monto: string): string {
   const m = CANONICO.exec(monto);
   if (!m) throw new Error("monto no canónico");
   const [, signo, enteros = "0", centavos = "00"] = m;
-  const miles = BigInt(enteros)
-    .toString()
-    .replace(/\B(?=(\d{3})+$)/g, ".");
   const negativo = signo === "-" && (BigInt(enteros) !== 0n || centavos !== "00");
-  return `${negativo ? MENOS : ""}$${NBSP}${miles}${centavos === "00" ? "" : `,${centavos}`}`;
+  return `${negativo ? MENOS : ""}$${NBSP}${conMiles(enteros)}${centavos === "00" ? "" : `,${centavos}`}`;
+}
+
+/** `"12350.50"` → `12.350,50`: el monto guardado, como lo escribiría la persona. Leerlo con `leerMonto` da el mismo. */
+export function montoParaEscribir(monto: string): string {
+  const m = CANONICO.exec(monto);
+  if (!m || m[1] === "-") throw new Error("monto no canónico");
+  const [, , enteros = "0", centavos = "00"] = m;
+  return `${conMiles(enteros)}${centavos === "00" ? "" : `,${centavos}`}`;
 }
 
 export type ErrorMonto = "formato" | "no_positivo" | "muy_grande";

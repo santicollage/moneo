@@ -1,5 +1,9 @@
 // El aviso que queda al volver (F6-03a, c34, c43 a c46). Los montos llegan de la API y se formatean aquí.
-import type { SalidaCategoryAfter, SalidaMovimientoCreado } from "@/contracts/movements";
+import type {
+  SalidaCategoryAfter,
+  SalidaMovimientoCreado,
+  SalidaMovimientoEditado,
+} from "@/contracts/movements";
 import type { Aviso } from "../../../_avisos/estado";
 import { mostrarMonto } from "../../../_cliente/dinero";
 import { RUTA_LISTA } from "../../cuentas/movimientos/_movimientos/filtros";
@@ -9,9 +13,12 @@ import {
   TEXTO_ANULO_SIN_DETALLE,
   TEXTO_REUSADA,
   TEXTO_SIN_DETALLE,
+  TEXTO_YA_NO_EDITABLE,
   textoAvisoAnuloDuda,
   textoAvisoDuda,
+  textoAvisoEditoDuda,
   textoNoSeAnulo,
+  textoNoSeEdito,
   textoNoSeGuardo,
 } from "./textos";
 
@@ -94,14 +101,40 @@ export function avisoAlSalir(
 /** F6-03c, c10: se anuló pero la respuesta no se pudo leer. */
 export const avisoAnuladoSinDetalle = (): Contenido => informacion(TEXTO_ANULO_SIN_DETALLE);
 
-/** F6-03c, c16: la persona salió y no se sabe si se anuló. Fijo, con el enlace a su detalle. */
-export const avisoAnuladoSinSaber = (monto: string, movementId: string): Contenido => ({
-  texto: textoAvisoAnuloDuda(mostrarMonto(monto)),
+/** No se sabe qué pasó con un movimiento que ya existe: fijo, con el enlace a su detalle. */
+const dudaDe = (texto: string, movementId: string): Contenido => ({
+  texto,
   estado: "duda",
   fijo: true,
   enlace: { texto: "Ver el movimiento", href: `${RUTA_LISTA}/${encodeURIComponent(movementId)}` },
 });
 
+/** F6-03c, c16: la persona salió y no se sabe si se anuló. */
+export const avisoAnuladoSinSaber = (monto: string, movementId: string): Contenido =>
+  dudaDe(textoAvisoAnuloDuda(mostrarMonto(monto)), movementId);
+
 /** F6-03c, c16: la persona salió y se sabe que no se anuló. */
 export const avisoNoSeAnulo = (monto: string): Contenido =>
   informacion(textoNoSeAnulo(mostrarMonto(monto)));
+
+/**
+ * F6-03c, c32. Si cambió la categoría, primero la nueva y después la anterior; el icono es el de la nueva. `anterior`: el
+ * nombre de la categoría que tenía antes (E-30 devuelve sus cifras, no su nombre).
+ */
+export function avisoEditado(
+  datos: SalidaMovimientoEditado,
+  anterior: string | undefined,
+): Contenido {
+  const a = avisoDe("Cambios guardados", datos);
+  return datos.previousCategoryAfter && anterior !== undefined
+    ? { ...a, texto: `${a.texto} · ${detalleDeCategoria(anterior, datos.previousCategoryAfter)}` }
+    : a;
+}
+
+/** F6-03c, c34, c35 y c41: los demás avisos de editar. `monto`: el de antes de editar. */
+export const avisoEditadoSinDetalle = (): Contenido => informacion(TEXTO_SIN_DETALLE);
+export const avisoYaNoEditable = (): Contenido => informacion(TEXTO_YA_NO_EDITABLE);
+export const avisoEditadoSinSaber = (monto: string, movementId: string): Contenido =>
+  dudaDe(textoAvisoEditoDuda(mostrarMonto(monto)), movementId);
+export const avisoNoSeEdito = (monto: string): Contenido =>
+  informacion(textoNoSeEdito(mostrarMonto(monto)));

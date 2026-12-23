@@ -96,7 +96,8 @@ export function useInvalidarEspacio(spaceId: string) {
 
 /**
  * El detalle de UN movimiento en memoria (F6-03c): se escribe con lo que se acaba de saber, se vuelve a pedir si hay que
- * dejar que el servidor diga (un 404 solo llega a la pantalla por una consulta) y se olvida si ya no se sabe.
+ * dejar que el servidor diga (un 404 solo llega a la pantalla por una consulta) y se olvida si ya no se sabe. Olvidar es
+ * reiniciar y no quitar: si el detalle ya está a la vista (se salió de editar con el atrás), deja de mostrar lo de antes.
  */
 export function useDetalleEnMemoria(spaceId: string) {
   const cliente = useQueryClient();
@@ -106,8 +107,9 @@ export function useDetalleEnMemoria(spaceId: string) {
         cliente.setQueryData(claves.detalle(spaceId, id), movimiento),
       pedirDeNuevo: (id: string) =>
         cliente.invalidateQueries({ queryKey: claves.detalle(spaceId, id), exact: true }),
-      olvidar: (id: string) =>
-        cliente.removeQueries({ queryKey: claves.detalle(spaceId, id), exact: true }),
+      olvidar: (id: string): void => {
+        void cliente.resetQueries({ queryKey: claves.detalle(spaceId, id), exact: true });
+      },
     }),
     [cliente, spaceId],
   );

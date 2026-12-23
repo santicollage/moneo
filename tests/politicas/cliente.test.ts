@@ -458,7 +458,8 @@ describe("F6-03b c45 las claves de la lista de movimientos", () => {
     const nuevas = pantallas().filter(({ f }) =>
       f.startsWith("src/app/(vistas)/cuentas/movimientos/"),
     );
-    expect(nuevas.filter(({ f }) => f.endsWith("/page.tsx"))).toHaveLength(2);
+    // La lista, el detalle y editar (F6-03c).
+    expect(nuevas.filter(({ f }) => f.endsWith("/page.tsx"))).toHaveLength(3);
     const deCuenta = pantallas().filter(({ f }) => f.startsWith("src/app/(vistas)/cuentas/[id]/"));
     expect(deCuenta.map((l) => l.f)).toContain("src/app/(vistas)/cuentas/[id]/ultimos.tsx");
     expect(
