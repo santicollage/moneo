@@ -4,6 +4,7 @@
  * - Local: reutiliza el `pnpm dev` que ya esté corriendo en localhost:3000 (con Supabase local).
  * - CI (job `e2e`): levanta `pnpm start` sobre el build del mismo job.
  * El servidor se da por listo cuando E-01 (`/api/v1/health`) responde 200: la base también contesta.
+ * En el CI los archivos se reparten en varias máquinas (`--shard`, R89) y `_tiempos.ts` deja los más lentos en el resumen.
  * Sin reintentos: una prueba que solo pasa al segundo intento es un fallo que se esconde.
  */
 import { defineConfig, devices } from "@playwright/test";
@@ -19,7 +20,7 @@ export default defineConfig({
   forbidOnly: enCi,
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  reporter: enCi ? [["list"], ["github"]] : "list",
+  reporter: enCi ? [["list"], ["github"], ["./tests/e2e/_tiempos.ts"]] : "list",
   use: {
     baseURL: BASE,
     locale: "es-CO",
