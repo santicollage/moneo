@@ -1017,6 +1017,24 @@ test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edi
     });
   }
 
+  // c37: la base se pide al abrir. Con el detalle de antes en memoria, un cambio del otro ya se ve y no hay conflicto.
+  {
+    const { movimiento } = await gastoNuevo(page);
+    const cuerpos = enviosE30(page, movimiento.id);
+    await abrir(page, `${LISTA}/${movimiento.id}`);
+    await expect(enDetalle(page)).toHaveText("−$ 45.000");
+    await editarPorApi(leo.page, movimiento.id, {
+      version: movimiento.version,
+      amount: "50000.00",
+    });
+    await enlaceEditar(page).click();
+    await expect(monto(page)).toHaveValue("50.000");
+    await nota(page).fill("Mía");
+    await guardarCambios(page).click();
+    await expect(enDetalle(page)).toHaveText("−$ 50.000");
+    expect(cuerpos).toEqual([{ version: movimiento.version + 1, note: "Mía" }]);
+  }
+
   // c39: el otro lo anula.
   {
     const { movimiento } = await gastoNuevo(page);
