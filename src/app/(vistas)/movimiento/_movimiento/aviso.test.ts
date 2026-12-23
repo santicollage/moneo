@@ -2,11 +2,19 @@
 import { describe, expect, it } from "vitest";
 import type { SalidaMovimientoCreado } from "@/contracts/movements";
 import { TEXTO_ENTRAR } from "../../../_avisos/estado";
-import { avisoAlSalir, avisoDuda, avisoGuardado } from "./aviso";
+import {
+  avisoAlSalir,
+  avisoAnulado,
+  avisoAnuladoSinDetalle,
+  avisoAnuladoSinSaber,
+  avisoDuda,
+  avisoGuardado,
+  avisoNoSeAnulo,
+} from "./aviso";
 
 const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const plano = (t: string) => t.replaceAll("\u00a0", " ");
-type Kind = "expense" | "refund" | "income" | "transfer";
+type Kind = "expense" | "refund" | "income" | "transfer" | "balance_adjustment";
 function creado(kind: Kind, status?: string, available = "0.00"): SalidaMovimientoCreado {
   const conCategoria = kind === "expense" || kind === "refund";
   return {
@@ -92,6 +100,7 @@ describe("F6-03b c12 el aviso de duda", () => {
     expect(TEXTO_ENTRAR).toEqual({
       no_guardado: "Tu sesión terminó. El movimiento no se guardó.",
       duda: "Tu sesión terminó y no sabemos si el movimiento se guardó. Revísalo al entrar.",
+      cambio: "Tu sesión terminó. Revisa el movimiento: puede que el cambio no se haya guardado.",
     });
   });
 });
@@ -125,5 +134,64 @@ describe("c43 lo que se dice si la persona ya salió cuando llega el resultado",
   });
   it("c47 sin sesión no hay aviso con montos", () => {
     expect(avisoAlSalir({ tipo: "sesion", duda: true }, "23500.00", null)).toBeNull();
+  });
+});
+
+describe("F6-03c c8 el aviso de anulado", () => {
+  it.each([
+    ["normal", "86500.00", "Anulado · Mercado: quedan $ 86.500"],
+    ["threshold", "12000.00", "Anulado · Mercado: quedan $ 12.000, ya casi se acaba"],
+    ["fully_spent", "0.00", "Anulado · Mercado: usado completo"],
+    ["overspent", "-8000.00", "Anulado · Mercado en sobregiro: −$ 8.000"],
+    ["no_funds", "0.00", "Anulado · Mercado: sin fondos este mes"],
+  ])(
+    "c8 con `categoryAfter` (%s): los mismos detalles e iconos que al guardar",
+    (status, available, esperado) => {
+      for (const kind of ["expense", "refund"] as const) {
+        const datos = creado(kind, status, available);
+        const a = avisoAnulado(datos);
+        expect(plano(a.texto)).toBe(esperado);
+        expect(a.estado).toBe(status);
+        expect(a.fijo).toBe(false);
+        // El detalle es el mismo que el de guardar: solo cambia la palabra de adelante.
+        expect(plano(avisoGuardado(datos).texto)).toBe(esperado.replace("Anulado", "Guardado"));
+      }
+    },
+  );
+  it.each([
+    ["income", "Anulado · Ingreso de $ 300.000", "ingreso"],
+    ["transfer", "Anulado · Transferencia de $ 300.000", "transferencia"],
+    ["balance_adjustment", "Anulado · Ajuste de saldo de $ 300.000", "informacion"],
+    ["expense", "Anulado · Gasto de $ 300.000", "gasto"],
+    ["refund", "Anulado · Reembolso de $ 300.000", "gasto"],
+  ] as const)("c8 sin `categoryAfter` (%s)", (kind, esperado, estado) => {
+    const a = avisoAnulado(creado(kind));
+    expect(plano(a.texto)).toBe(esperado);
+    expect(a.estado).toBe(estado);
+  });
+  it("c8 anular un ajuste, un ingreso o una transferencia con `categoryAfter` ajeno no lo usa", () => {
+    expect(plano(avisoAnulado(creado("income", "normal", "5.00")).texto)).toBe(
+      "Anulado · Ingreso de $ 300.000",
+    );
+  });
+});
+
+describe("F6-03c c10 y c16 lo que queda al salir de la pantalla de anular", () => {
+  it("c10 anulado sin detalle", () => {
+    const a = avisoAnuladoSinDetalle();
+    expect(a.texto).toBe("Se anuló, pero Moneo se actualizó. Recarga la página.");
+    expect(a.estado).toBe("informacion");
+  });
+  it("c16 sin saber: fijo, con el monto y el enlace al detalle", () => {
+    const a = avisoAnuladoSinSaber("45000.00", id(7));
+    expect(plano(a.texto)).toBe("No sabemos si se anuló el movimiento de $ 45.000.");
+    expect(a.fijo).toBe(true);
+    expect(a.estado).toBe("duda");
+    expect(a.enlace).toEqual({ texto: "Ver el movimiento", href: `/cuentas/movimientos/${id(7)}` });
+  });
+  it("c16 si no se anuló: se dice, sin enlace", () => {
+    const a = avisoNoSeAnulo("45000.00");
+    expect(plano(a.texto)).toBe("El movimiento de $ 45.000 no se anuló.");
+    expect(a.enlace).toBeUndefined();
   });
 });
