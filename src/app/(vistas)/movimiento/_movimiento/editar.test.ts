@@ -17,6 +17,7 @@ import {
   estadoDe,
   sePuedeEditar,
   tituloEditar,
+  type MovimientoEditable,
 } from "./editar";
 import { cambiarTipo, resumen, sePuedeGuardar, type Estado } from "./formulario";
 
@@ -29,8 +30,13 @@ const ASEO = { id: idDe(41), name: "Aseo" };
 const FRUTAS = { id: idDe(42), name: "Frutas" };
 const ZAPATOS = { id: idDe(43), name: "Zapatos" };
 
-const gasto = (parcial = {}) =>
-  movimientoDePrueba({
+type Parcial = Partial<MovimientoEditable>;
+const editable = (parcial: Parcial & { kind: MovimientoEditable["kind"] }): MovimientoEditable => ({
+  ...movimientoDePrueba(parcial),
+  kind: parcial.kind,
+});
+const gasto = (parcial: Parcial = {}) =>
+  editable({
     kind: "expense",
     category: MERCADO,
     subcategory: ASEO,
@@ -38,15 +44,15 @@ const gasto = (parcial = {}) =>
     version: 3,
     ...parcial,
   });
-const transferencia = (parcial = {}) =>
-  movimientoDePrueba({
+const transferencia = (parcial: Parcial = {}) =>
+  editable({
     kind: "transfer",
     toAccount: { id: NEQUI_LEO, name: "Nequi" },
     toHolder: LEO,
     version: 3,
     ...parcial,
   });
-const ingreso = (parcial = {}) => movimientoDePrueba({ kind: "income", version: 3, ...parcial });
+const ingreso = (parcial: Parcial = {}) => editable({ kind: "income", version: 3, ...parcial });
 
 const cuenta = (id: string, name: string, holder: typeof ANA) => ({
   id,
@@ -218,7 +224,6 @@ describe("F6-03c c27 el cuerpo de E-30: `version` y solo lo que cambió", () => 
     for (const [m, cambio, campos] of casos) {
       const cuerpo = con(m, cambio);
       expect(Object.keys(cuerpo ?? {})).toHaveLength(campos + 1);
-      if (!sePuedeEditar(m)) throw new Error("no editable");
       expect(esquemaEdicionDe(m.kind).safeParse(cuerpo).success, m.kind).toBe(true);
     }
   });
@@ -330,7 +335,7 @@ describe("F6-03c c35 lo enviado coincide con lo leído", () => {
 describe("F6-03c c35 la decisión tras releer con E-27", () => {
   const cuerpo = { version: 3, amount: "50000.00", categoryId: ROPA.id };
   const guardado = { amount: "50000.00", category: ROPA };
-  const decidir = (parcial: object) =>
+  const decidir = (parcial: Parcial) =>
     decidirTrasReleerEdicion({ ok: true, movimiento: gasto(parcial) }, cuerpo);
 
   it("c35 401, 404 y cualquier otro fallo", () => {

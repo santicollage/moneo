@@ -832,6 +832,7 @@ test("F6-03c 25, 26 y 28 · los campos traen lo guardado sin abrir el teclado, y
   await abrirEditar(page, uno.id, "13.000");
   await sub("Frutas").click();
   await guardarCambios(page).click();
+  await expect(enDetalle(page)).toBeVisible();
   await expect(principal(page).getByText(`${hogar.name} › Frutas`)).toBeVisible();
   expect(cuerpos[1]).toEqual({ version: uno.version + 1, subcategoryId: frutas.id });
   // …o quitarla.
@@ -928,6 +929,8 @@ test("F6-03c 31 · editar lo que registró el otro, pasarlo a la cuenta del otro
   await abrirEditar(page, movimiento.id);
   await cuentaDe(page, deLeo.name).check();
   await guardarCambios(page).click();
+  // El detalle y no solo el texto: el resumen del formulario también nombra la cuenta.
+  await expect(enDetalle(page)).toBeVisible();
   await expect(principal(page).getByText(`${deLeo.name} (Leo)`)).toBeVisible();
   expect(await saldos(deAna, deLeo)).toEqual(["100000.00", "55000.00"]);
 
