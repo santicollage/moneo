@@ -843,6 +843,23 @@ test("F6-03c 25, 26 y 28 · los campos traen lo guardado sin abrir el teclado, y
   await expect(enDetalle(page)).toBeVisible();
   await expect(principal(page).locator("dd").first()).toHaveText(hogar.name);
   expect(cuerpos).toEqual([{ version: dos.version, subcategoryId: null }]);
+
+  // c27 y c32 en la pantalla: otra categoría sin elegir subcategoría; el aviso nombra la nueva y después la anterior.
+  cuerpos = enviosE30(page, uno.id);
+  await abrirEditar(page, uno.id, "13.000");
+  await principal(page).getByRole("button", { name: "Quitar", exact: true }).click();
+  await principal(page).getByRole("button", { name: "Buscar o ver todas" }).click();
+  await page
+    .getByTestId("grupo-categorias")
+    .getByRole("button", { name: "Mercado", exact: true })
+    .click();
+  await guardarCambios(page).click();
+  await expect(
+    avisos(page, new RegExp(`^Cambios guardados · Mercado.* · ${hogar.name}`)),
+  ).toBeVisible();
+  expect(cuerpos).toEqual([
+    { version: uno.version + 2, categoryId: m.mercado.id, subcategoryId: null },
+  ]);
   await contexto.close();
 });
 
@@ -997,12 +1014,13 @@ test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edi
       version: movimiento.version,
       amount: "50000.00",
     });
-    const recarga = page.waitForResponse(
-      (r) => r.request().method() === "GET" && E27(movimiento.id).test(new URL(r.url()).pathname),
+    // La pantalla no observa E-27; la recarga que se ve es la de E-28, que sí alimenta el formulario.
+    const recarga = page.waitForResponse((r) =>
+      new URL(r.url()).pathname.endsWith("/movement-entry-context"),
     );
     await contexto.setOffline(true);
     await contexto.setOffline(false);
-    expect(((await (await recarga).json()) as Leido).amount).toBe("50000.00");
+    expect((await recarga).status()).toBe(200);
     // La recarga no toca lo que está en el formulario.
     await expect(monto(page)).toHaveValue("45.000");
     await nota(page).fill("Mía");
@@ -1178,6 +1196,29 @@ test("F6-03c 41 · salir con el atrás mientras guarda: se guardó, no se sabe o
   await expect(avisos(page, /^Cambios guardados · Mercado/)).toBeVisible();
   await expect(enDetalle(page)).toHaveText("−$ 60.000");
 
+  // Más atrás todavía: el saldo que ya está a la vista cambia solo cuando termina de guardar.
+  {
+    const { cuenta, movimiento } = await gastoNuevo(page);
+    const puerta = await retenerE30(page, movimiento.id, (route) => route.continue());
+    await abrir(page, `/cuentas/${cuenta.id}`);
+    await fila(page, movimiento.id).click();
+    await enlaceEditar(page).click();
+    await expect(monto(page)).toHaveValue("45.000");
+    await monto(page).fill("60.000");
+    await guardarCambios(page).click();
+    await puerta.enCamino;
+    await page.goBack();
+    await expect(enDetalle(page)).toBeVisible();
+    const recargada = page.waitForResponse((x) =>
+      new URL(x.url()).pathname.endsWith(`/accounts/${cuenta.id}`),
+    );
+    await page.goBack();
+    await recargada; // la de volver a montarse, con el saldo de antes: la siguiente solo la pide el guardado
+    await expect(principal(page).getByText("$ 55.000").first()).toBeVisible();
+    puerta.liberar();
+    await expect(principal(page).getByText("$ 40.000").first()).toBeVisible();
+  }
+
   // No se sabe: aviso fijo, con el monto de antes de editar; el detalle no se queda con los datos de antes.
   let caido27 = false;
   await page.route(E27(dos.id), (route) =>
@@ -1256,6 +1297,28 @@ test("F6-03c 43 · una fecha anterior a la apertura de la cuenta: error junto a 
   await guardarCambios(page).click();
   await expect(enDetalle(page)).toHaveText("−$ 60.000");
   await expect(principal(page).getByText("01/11/2026")).toBeVisible();
+  await contexto.close();
+});
+
+test("F6-03c 15 y 25 · con una anulación sin resolver, «Editar» abre con lo que hay ahora", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { contexto, page } = await como(browser);
+  const { movimiento } = await gastoNuevo(page);
+  let caido27 = false;
+  await page.route(E27(movimiento.id), (route) =>
+    caido27 ? route.fulfill(cuerpoDeFalla(INTERNO)) : route.continue(),
+  );
+  await page.route(E31, (route) => route.abort());
+  await abrir(page, `${LISTA}/${movimiento.id}`);
+  await botonAnular(page).click();
+  caido27 = true;
+  await confirmar(page).click();
+  await expect(principal(page).getByText("No sabemos si se anuló.")).toBeVisible();
+  caido27 = false;
+  await enlaceEditar(page).click();
+  await expect(monto(page)).toHaveValue("45.000");
   await contexto.close();
 });
 

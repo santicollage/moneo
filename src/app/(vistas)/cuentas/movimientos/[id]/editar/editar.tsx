@@ -33,7 +33,6 @@ import { useCambioEnVuelo } from "../../../../movimiento/_movimiento/cambio-en-v
 import {
   useContextoRegistro,
   useInvalidarEspacio,
-  useMovimiento,
 } from "../../../../movimiento/_movimiento/consultas";
 import {
   contextoDeEdicion,
@@ -77,35 +76,45 @@ export function EditarMovimiento() {
 
 type Props = { spaceId: string; perfilId: string; id: string };
 
-/** Espera una respuesta de E-27 pedida al abrir (no la que ya estaba en memoria) y con ella fija la base. */
+/**
+ * Pide E-27 al abrir y con esa respuesta fija la base. No es una consulta de la caché: lo que hay en memoria puede ser viejo
+ * (garantiza un conflicto), y que se recargue, se borre o falle no debe tocar el formulario.
+ */
 function Abrir({ spaceId, perfilId, id }: Props) {
   const router = useRouter();
   const detalle = `${RUTA_LISTA}/${id}`;
   const volver = useVolver(detalle);
-  const consulta = useMovimiento(spaceId, id);
-  // Una vez abierto, que la consulta se recargue, se borre o falle ya no cambia nada aquí.
-  const [abierto, setAbierto] = useState<SalidaMovimiento | null>(null);
-  if (abierto === null && consulta.isFetchedAfterMount && consulta.isSuccess) {
-    setAbierto(consulta.data);
-  }
-  const noEditable = abierto !== null && !sePuedeEditar(abierto);
+  const escribir = useEscribir();
+  const [lectura, setLectura] = useState<Lectura | null>(null);
+  const abierta = lectura !== null;
+  useEffect(() => {
+    if (abierta) return;
+    let vigente = true;
+    void escribir("E-27", { params: { spaceId, movementId: id } }).then((r) => {
+      if (!vigente) return;
+      setLectura(r.ok ? { ok: true, movimiento: r.datos } : { ok: false, problema: r.problema });
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [abierta, escribir, spaceId, id]);
+  const noEditable = lectura?.ok === true && !sePuedeEditar(lectura.movimiento);
   useEffect(() => {
     if (noEditable) router.replace(detalle);
   }, [noEditable, router, detalle]);
 
-  if (abierto !== null) {
-    return sePuedeEditar(abierto) ? (
-      <Formulario spaceId={spaceId} perfilId={perfilId} id={id} inicial={abierto} />
+  if (lectura?.ok) {
+    return sePuedeEditar(lectura.movimiento) ? (
+      <Formulario spaceId={spaceId} perfilId={perfilId} id={id} inicial={lectura.movimiento} />
     ) : null;
   }
-  const problema = problemaDe(consulta.error);
-  if (problema?.code === "not_found") return <NoExiste />;
+  if (lectura?.problema.code === "not_found") return <NoExiste />;
   return (
     <MarcoPantalla titulo="Editar movimiento" alCerrar={volver}>
-      {consulta.isError && !consulta.isFetching ? (
+      {lectura ? (
         <>
-          <Aviso tipo="error">{textoDeProblema(problema ?? { code: "internal", status: 0 })}</Aviso>
-          <Button variant="outline" className="mt-4 w-full" onClick={() => void consulta.refetch()}>
+          <Aviso tipo="error">{textoDeProblema(lectura.problema)}</Aviso>
+          <Button variant="outline" className="mt-4 w-full" onClick={() => setLectura(null)}>
             Reintentar
           </Button>
         </>
@@ -183,8 +192,6 @@ function Formulario({ spaceId, perfilId, id, inicial }: Props & { inicial: Movim
       case "no_se_sabe":
         cambio.noSeSabe(envio);
         if (cambio.estaMontado()) {
-          // Ya, y no al desmontar: «Salir» lleva al detalle, que leería lo de antes al pintarse por primera vez.
-          cambio.memoria.olvidar(id);
           setIncierto(true);
           setFase("editar");
         }
