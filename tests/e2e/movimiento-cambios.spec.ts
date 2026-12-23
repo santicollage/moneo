@@ -349,8 +349,11 @@ test("F6-03c 6, 7 y 9 · el diálogo, un solo envío aunque se active dos veces,
   await enCamino;
   await expect(dialogo(page).getByRole("button", { name: "Anulando…" })).toBeDisabled();
   await expect(dialogo(page).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  // Escape: con el envío en vuelo, el diálogo no se cierra.
+  await dialogo(page).focus();
   await page.keyboard.press("Escape");
   await expect(dialogo(page)).toBeVisible();
+  await expect(dialogo(page).getByText("Anulando…")).toBeVisible();
   const antes = lecturas.n();
   liberar();
 
@@ -363,6 +366,7 @@ test("F6-03c 6, 7 y 9 · el diálogo, un solo envío aunque se active dos veces,
   // Lo que está a la vista se vuelve a pedir ya (se invalida todo el espacio).
   await expect.poll(lecturas.n).toBeGreaterThan(antes);
   await page.goBack();
+  await expect(page).toHaveURL(`${BASE}/cuentas/${cuenta.id}`);
   await page.goBack();
   await expect(page).toHaveURL(`${BASE}/cuentas`);
   await expect(deCuenta).toContainText("$ 100.000");

@@ -1,6 +1,6 @@
 // F6-03c (PR 1) · casos 2, 4, 5, 10 y 11 (U): lo que dice y decide la pantalla de anular. Todo puro.
 import { describe, expect, it } from "vitest";
-import type { Problema } from "../../../_cliente/api";
+import { textoDeProblema, type Problema } from "../../../_cliente/api";
 import { TEXTO_ANULADO } from "../../cuentas/movimientos/_movimientos/textos";
 import {
   idDe,
@@ -139,6 +139,10 @@ describe("c5 el efecto de anular", () => {
       "Dejará de contar en Nequi (Ana). Vuelve a Por asignar.",
     ],
     [
+      movimientoDePrueba({ kind: "closing_adjustment", direction: "inflow" }),
+      "Dejará de contar en Nequi (Ana). Sale de Por asignar, que puede quedar en negativo.",
+    ],
+    [
       movimientoDePrueba({ kind: "closing_adjustment", direction: "outflow" }),
       "Dejará de contar en Nequi (Ana). Vuelve a Por asignar.",
     ],
@@ -185,6 +189,9 @@ describe("c10 la decisión tras E-31", () => {
       "comprobar",
     );
   });
+  it("c10 respuesta_inesperada sin `guardado` no es anulado: es error", () => {
+    expect(decidirAnular(falla("respuesta_inesperada", 200)).tipo).toBe("error");
+  });
   it("c10 unauthenticated es sesión", () => {
     expect(decidirAnular(falla("unauthenticated", 401))).toEqual({ tipo: "sesion" });
   });
@@ -194,8 +201,7 @@ describe("c10 la decisión tras E-31", () => {
     ["rate_limited", 429],
   ])("c10 %s (%i) es error con su texto global", (code, status) => {
     const d = decidirAnular(falla(code, status));
-    expect(d.tipo).toBe("error");
-    expect(d.tipo === "error" && d.texto.length > 0).toBe(true);
+    expect(d).toEqual({ tipo: "error", texto: textoDeProblema({ code, status }) });
   });
 });
 
