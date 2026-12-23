@@ -86,8 +86,6 @@ test.beforeAll(async ({ browser }) => {
     // Con la transferencia de abajo queda en −$ 987.654.321,25; la cuenta larga gasta y recibe lo mismo.
     openingBalance: "-887654321.26",
   });
-  const vieja = await cuentaPorApi(a.page, M.spaceId, M.anaId, { name: "Vieja" });
-  await archivarPorApi(a.page, M.spaceId, vieja);
   // c38: una categoría de 40 caracteres sin espacios y dos subcategorías de 40
   M.categoria = await categoriaPorApi(a.page, M.spaceId, CATEGORIA_LARGA, "needs");
   for (const nombreSub of SUBCATEGORIAS_LARGAS) {
@@ -112,20 +110,19 @@ test.beforeAll(async ({ browser }) => {
       ...largo,
     })
   ).id;
-  // F6-03c c18: un ingreso en una cuenta archivada de nombre largo (se vacía con una transferencia para poder archivarla).
+  // La única cuenta archivada (la 53 la cuenta), con nombre largo y un ingreso que queda en solo lectura (F6-03c c18). Se
+  // vacía con un gasto propio: pasarle la plata a otra cuenta cambiaría los saldos exactos de la 51.
   const archivada = await cuentaPorApi(a.page, M.spaceId, M.anaId, { name: CUENTA_LARGA });
+  const quinientos = { accountId: archivada.id, amount: "500.00" };
   M.soloLecturaId = (
-    await movimientoPorApi(a.page, M.spaceId, {
-      kind: "income",
-      accountId: archivada.id,
-      amount: "500.00",
-    })
+    await movimientoPorApi(a.page, M.spaceId, { kind: "income", ...quinientos })
   ).id;
   await movimientoPorApi(a.page, M.spaceId, {
-    kind: "transfer",
-    fromAccountId: archivada.id,
-    toAccountId: M.cuenta.id,
-    amount: "500.00",
+    kind: "expense",
+    categoryId: M.categoria.id,
+    // La misma del gasto de arriba: sin ella, «Recientes» repetiría el botón de la categoría que toca la 50.
+    subcategoryId: M.subId,
+    ...quinientos,
   });
   await archivarPorApi(a.page, M.spaceId, archivada);
   M.sola = await persona(browser, "tl-sola", "Persona sola con nombre propio");
