@@ -1009,12 +1009,13 @@ test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edi
   {
     const { movimiento } = await gastoNuevo(page);
     const cuerpos = enviosE30(page, movimiento.id);
+    const lecturas = contar(page, E27(movimiento.id), "GET");
     await abrirEditar(page, movimiento.id);
     await editarPorApi(leo.page, movimiento.id, {
       version: movimiento.version,
       amount: "50000.00",
     });
-    // La pantalla no observa E-27; la recarga que se ve es la de E-28, que sí alimenta el formulario.
+    // La recarga que se ve es la de E-28, que alimenta el formulario.
     const recarga = page.waitForResponse((r) =>
       new URL(r.url()).pathname.endsWith("/movement-entry-context"),
     );
@@ -1027,6 +1028,8 @@ test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edi
     await guardarCambios(page).click();
     await expect(conflicto).toBeVisible();
     expect(cuerpos).toEqual([{ version: movimiento.version, note: "Mía" }]);
+    // E-27 solo se pide al abrir y al comprobar: ni al repintar ni con la reconexión.
+    expect(lecturas.n()).toBe(2);
     await expect(monto(page)).toHaveValue("50.000");
     expect(await leerPorApi(page, movimiento.id)).toMatchObject({
       amount: "50000.00",
@@ -1045,6 +1048,13 @@ test("F6-03c 36, 37 y 39 · el otro miembro lo cambia o lo anula mientras se edi
       version: movimiento.version,
       amount: "50000.00",
     });
+    await enlaceEditar(page).click();
+    await expect(monto(page)).toHaveValue("50.000");
+    // Al cerrar sin guardar, el detalle tampoco vuelve a lo de antes, ni con E-27 caída.
+    await page.route(E27(movimiento.id), (route) => route.fulfill(cuerpoDeFalla(INTERNO)));
+    await cerrar(page).click();
+    await expect(enDetalle(page)).toHaveText("−$ 50.000");
+    await page.unroute(E27(movimiento.id));
     await enlaceEditar(page).click();
     await expect(monto(page)).toHaveValue("50.000");
     await nota(page).fill("Mía");
@@ -1157,10 +1167,21 @@ test("F6-03c 40 (R) · sin respuesta y sin poder releer: «Comprobar» solo pide
   await guardarCambios(page).click();
   await expect(aviso).toBeVisible();
   caido26 = true;
+  // Ni un instante: se anota si el monto del detalle llega a estar en la página.
+  await page.evaluate(() => {
+    const w = window as unknown as { __visto: boolean };
+    w.__visto = false;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="monto-movimiento"]')) w.__visto = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await principal(page).getByRole("button", { name: "Salir", exact: true }).click();
   await expect(page).toHaveURL(`${BASE}${LISTA}/${movimiento.id}`);
   await expect(principal(page).getByRole("button", { name: "Reintentar" })).toBeVisible();
   await expect(enDetalle(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __visto: boolean }).__visto)).toBe(
+    false,
+  );
   await page.getByRole("button", { name: "Volver" }).click();
   await expect(page).toHaveURL(`${BASE}${LISTA}`);
   await expect(principal(page).getByText("No pudimos cargar los movimientos.")).toBeVisible();
