@@ -193,12 +193,19 @@ jobs:
       - run: pnpm audit --audit-level high
 
   e2e:
-    name: E2E y Auth local (Supabase CLI)
+    name: E2E y Auth local (${{ matrix.parte }} de ${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # R89: los E2E se reparten en varias máquinas, cada una con su propio Supabase. Para cambiar cuántas son, se edita
+    # solo la lista `parte`: el total sale de `strategy.job-total`. Playwright reparte archivos completos, no pruebas
+    # sueltas. `ci-ok` exige que pasen todas las partes. La política WF-08 vigila esta forma.
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
     # F4-05c (P1 = a): Supabase local con la CLI del repo (devDependency, sin acción de terceros).
     # Aplica las migraciones (incluida `signup_gate`: el hook S-7 queda activo por config.toml),
-    # corre `auth-local` (Vitest) y E2E-5 (Playwright, Chromium) contra `pnpm start`.
+    # corre `auth-local` (Vitest, solo la parte 1) y los E2E (Playwright, Chromium) contra `pnpm start`.
     # Sin secretos: contraseñas, clave HMAC y clave de firma son desechables y viven solo en este job.
     env:
       DB_OWNER_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -274,24 +281,30 @@ jobs:
           echo "::error::Auth no logró cargar las plantillas de correo en ~60 s"
           exit 1
 
+      # No dependen del reparto: basta con correrlas en una máquina.
       - name: Auth real local (auth-local)
+        if: matrix.parte == 1
         run: pnpm test:auth-local
 
       # F5-07d3 (c18): en el job `postgres17` los roles de Supabase (anon, authenticated, service_role,
       # supabase_auth_admin) no existen y esas secciones se omiten. Aquí sí existen: con EXPECT_SUPABASE_ROLES=1 una
       # sección omitida es un fallo. La política WF-07 exige este paso.
       - name: Pruebas de la base con los roles de Supabase
+        if: matrix.parte == 1
         env:
           EXPECT_SUPABASE_ROLES: "1"
         run: pnpm exec vitest run --project integration tests/integration/db/rls.test.ts tests/integration/db/signup-gate.test.ts tests/integration/db/invitacion-registro.test.ts
 
       - run: pnpm build
 
+      # Sin `--with-deps`: las bibliotecas de Chromium ya vienen en la imagen ubuntu-24.04; ese paso instalaba fuentes y
+      # actualizaba paquetes por apt (el 2026-12-22, a 72 kB/s: 5 min de los 15 del job). Si falta una biblioteca, Chromium
+      # no abre y lo dice. `--only-shell`: los E2E corren sin ventana y no usan el Chromium completo.
       - name: Instalar Chromium para Playwright
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --only-shell chromium
 
-      - name: E2E-5 (Playwright)
-        run: pnpm test:e2e
+      - name: E2E (Playwright)
+        run: pnpm test:e2e --shard=${{ matrix.parte }}/${{ strategy.job-total }}
 
       # Diagnóstico solo si algo falló. Todo es local y desechable (correos @moneo.test), sin datos reales.
       - name: Diagnóstico de Auth y Mailpit (solo si falla)
@@ -312,7 +325,7 @@ jobs:
         if: always()
         run: |
           S=$(( $(date +%s) - T0 ))
-          echo "Duración del job e2e: $((S / 60)) min $((S % 60)) s (R50: si pasa de 10 min, T-10 lo mueve antes de la promoción)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Duración de e2e, parte ${{ matrix.parte }} de ${{ strategy.job-total }}: $((S / 60)) min $((S % 60)) s (R89: si una parte pasa de 8 min, revisar el reparto)" >> "$GITHUB_STEP_SUMMARY"
 
   # Un solo check obligatorio para la regla de main: si se agrega un job, entra aquí y la regla no cambia.
   ci-ok:
