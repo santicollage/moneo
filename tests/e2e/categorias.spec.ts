@@ -187,12 +187,12 @@ test("1 · /ajustes tiene la fila «Categorías» (≥ 44 px, con chevron) y lle
   await contexto.close();
 });
 
-test("2 · /plan sigue diciendo «Próximamente» con un enlace «Categorías»; «Plan» está activa en la lista y en el detalle", async ({
+test("2 · /plan tiene un enlace «Categorías»; «Plan» está activa en la lista y en el detalle", async ({
   browser,
 }) => {
   const { contexto, page, c } = await conCategoria(browser);
   await abrir(page, "/plan");
-  await expect(page.getByText("Próximamente")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
   const enlace = page.getByRole("main").getByRole("link", { name: "Categorías" });
   await expect(enlace).toHaveCount(1);
   await enlace.click();
