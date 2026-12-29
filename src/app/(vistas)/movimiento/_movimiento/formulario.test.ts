@@ -12,6 +12,7 @@ import {
   faltantes,
   hayAlgoEscrito,
   leerParametros,
+  categoriaDelEnlace,
   fechaDeOpcion,
   opcionFecha,
   quitarCampo,
@@ -72,11 +73,19 @@ describe("c4 y c6 lo que viene elegido al abrir", () => {
   });
   it("c4 ?tipo y ?cuenta: un valor desconocido se ignora", () => {
     const leer = (q: string) => leerParametros(new URLSearchParams(q));
-    expect(leer("")).toEqual({ tipo: "gasto", cuenta: null });
-    expect(leer(`tipo=transferir&cuenta=${NEQUI}`)).toEqual({ tipo: "transferir", cuenta: NEQUI });
+    expect(leer("")).toEqual({ tipo: "gasto", cuenta: null, categoria: null });
+    expect(leer(`tipo=transferir&cuenta=${NEQUI}`)).toEqual({
+      tipo: "transferir",
+      cuenta: NEQUI,
+      categoria: null,
+    });
     expect(leer("tipo=ingreso").tipo).toBe("ingreso");
     expect(leer("tipo=reembolso").tipo).toBe("reembolso");
-    expect(leer("tipo=toString&cuenta=hola")).toEqual({ tipo: "gasto", cuenta: null });
+    expect(leer("tipo=toString&cuenta=hola")).toEqual({
+      tipo: "gasto",
+      cuenta: null,
+      categoria: null,
+    });
   });
 });
 
@@ -335,5 +344,31 @@ describe("c49 cuándo hay algo escrito", () => {
     { fecha: "2026-12-20" },
   ])("c49 %o sí lo es", (cambio) => {
     expect(hayAlgoEscrito({ ...base, ...cambio }, { cuenta: null, fecha: HOY })).toBe(true);
+  });
+});
+
+describe("F6-04a c22 «Registrar gasto» desde el Plan", () => {
+  const leer = (q: string) => leerParametros(new URLSearchParams(q)).categoria;
+  it("c22 ?categoria= se lee si es un id; lo demás se ignora", () => {
+    expect(leer(`categoria=${MERCADO.toUpperCase()}`)).toBe(MERCADO);
+    expect(leer("categoria=mercado")).toBeNull();
+    expect(leer("categoria=")).toBeNull();
+  });
+  it("c22 vale si está activa en E-28: la que no existe o está archivada no viene en él", () => {
+    expect(categoriaDelEnlace(CTX, "gasto", MERCADO)).toEqual({ id: MERCADO, sub: null });
+    expect(categoriaDelEnlace(CTX, "gasto", id(9))).toBeNull();
+    expect(categoriaDelEnlace(CTX, "gasto", null)).toBeNull();
+  });
+  it("c22 un tipo sin categoría no la toma", () => {
+    expect(categoriaDelEnlace(CTX, "ingreso", MERCADO)).toBeNull();
+    expect(categoriaDelEnlace(CTX, "reembolso", MERCADO)).toEqual({ id: MERCADO, sub: null });
+  });
+  it("c22 la que vino puesta no cuenta como algo escrito; cambiarla o quitarla sí", () => {
+    const alAbrir = { cuenta: null, fecha: HOY, categoria: MERCADO };
+    const puesta = { ...base, categoria: { id: MERCADO, sub: null } };
+    expect(hayAlgoEscrito(puesta, alAbrir)).toBe(false);
+    expect(hayAlgoEscrito({ ...base, categoria: null }, alAbrir)).toBe(true);
+    expect(hayAlgoEscrito({ ...base, categoria: { id: ARRIENDO, sub: null } }, alAbrir)).toBe(true);
+    expect(hayAlgoEscrito({ ...base, categoria: { id: MERCADO, sub: ASEO } }, alAbrir)).toBe(true);
   });
 });
