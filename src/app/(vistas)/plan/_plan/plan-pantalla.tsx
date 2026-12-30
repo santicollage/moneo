@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SalidaPlan } from "@/contracts/plan";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarPeriodo, periodoSiguiente } from "../../../_cliente/fechas";
@@ -159,7 +159,8 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
         >
           <p className="font-semibold">{sobregiros.length} en sobregiro:</p>
           {sobregiros.map((s, i) => (
-            <Fragment key={s.id}>
+            // La coma va pegada a su botón: suelta, podría saltar sola a la línea siguiente.
+            <span key={s.id} className="flex max-w-full min-w-0 items-center">
               <Button
                 variant="outline"
                 size="sm"
@@ -168,8 +169,8 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
               >
                 <span className="min-w-0 [overflow-wrap:anywhere]">{s.nombre}</span>
               </Button>
-              {i < sobregiros.length - 1 ? <span className="-ml-2">,</span> : null}
-            </Fragment>
+              {i < sobregiros.length - 1 ? <span>,</span> : null}
+            </span>
           ))}
         </div>
       ) : null}
