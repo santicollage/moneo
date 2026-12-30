@@ -163,10 +163,10 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
               <Button
                 variant="outline"
                 size="sm"
-                className="h-auto min-h-11 max-w-full break-words whitespace-normal"
+                className="h-auto min-h-11 max-w-full min-w-0 shrink whitespace-normal"
                 onClick={() => alAbrir(s.id)}
               >
-                {s.nombre}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{s.nombre}</span>
               </Button>
               {i < sobregiros.length - 1 ? <span className="-ml-2">,</span> : null}
             </Fragment>
