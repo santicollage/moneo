@@ -1,6 +1,5 @@
 /**
- * E2E · Ver el Plan (F6-04a; casos 1 a 3, 5, 6, 10 a 28 y 30 a 33). El 29 quedó fuera: E-41 no dice cuándo se creó cada
- * categoría.
+ * E2E · Ver el Plan (F6-04a; casos 1 a 3, 5, 6, 9 a 28 y 30 a 33). El 29 está fuera de F6-04a por decisión del autor.
  *
  * Contra la app y el Supabase LOCAL con Mailpit, con personas propias. Todo se arma por la API en UN `beforeAll` y ninguna
  * prueba lo cambia. Ana tiene cifras en los cinco estados; Leo, un espacio sin plata con muchas categorías. El descuadre no se
@@ -193,13 +192,43 @@ test("c2 c3 ?mes= manda, la flecha siguiente no sale en el mes actual y desde un
   });
 });
 
-test("c2 un mes fuera de rango dice que se elija otro", async ({ browser }) => {
+const RUTA_CONTEXTO = /\/api\/v1\/spaces\/[^/]+\/movement-entry-context$/;
+const FUERA = "Ese mes está fuera del rango permitido. Elige otro.";
+
+test("c2 un mes fuera de rango dice que se elija otro y enlaza al actual según el servidor", async ({
+  browser,
+}) => {
   await comoAna(browser, async (page) => {
+    // El teléfono va un mes adelantado: el mes del enlace lo pone E-28.
+    await page.clock.setFixedTime(new Date(`${periodoSiguiente(MES)}-15T12:00:00Z`));
+    for (const mes of ["2000-01", "1999-12", periodoSiguiente(MES)]) {
+      await abrir(page, `/plan?mes=${mes}`);
+      if (mes === "2000-01") continue; // es el primero permitido
+      await expect(page.getByText(FUERA)).toBeVisible();
+      await sinCifras(page);
+      await expect(page.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` })).toHaveAttribute(
+        "href",
+        `/plan?mes=${MES}`,
+      );
+    }
+    await page.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` }).click();
+    await expect(page).toHaveURL(`${BASE}/plan?mes=${MES}`);
+    await pintado(page);
+  });
+});
+
+test("c2 fuera de rango y sin poder leer el mes actual: «Reintentar» y ningún enlace", async ({
+  browser,
+}) => {
+  await comoAna(browser, async (page) => {
+    await page.route(RUTA_CONTEXTO, (route) => route.abort());
     await abrir(page, `/plan?mes=${periodoSiguiente(MES)}`);
-    await expect(
-      page.getByText("Ese mes está fuera del rango permitido. Elige otro."),
-    ).toBeVisible();
-    await sinCifras(page);
+    await expect(page.getByText(FUERA)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Ir a / })).toHaveCount(0);
+    await page.unroute(RUTA_CONTEXTO);
+    await page.getByRole("button", { name: "Reintentar" }).click();
+    await expect(page.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` })).toBeVisible();
   });
 });
 
@@ -294,7 +323,7 @@ test("c8 c11 c16 sin plata y sin sobregiros: «✓ Todo asignado», sin banner y
   });
 });
 
-test("c7 c9 la franja con plata sin asignar no enlaza, y en negativo solo trae la cifra", async ({
+test("c7 c9 la franja con plata sin asignar no enlaza, y en negativo dice que se asignó de más", async ({
   browser,
 }) => {
   await comoAna(browser, async (page) => {
@@ -308,7 +337,9 @@ test("c7 c9 la franja con plata sin asignar no enlaza, y en negativo solo trae l
     });
     await abrir(page, "/plan");
     await expect(franja(page)).toContainText("−");
-    expect(await texto(franja(page))).toBe("−$ 30.000");
+    expect(await texto(franja(page))).toBe(
+      "−$ 30.000 sin asignar · Asignaste más de lo que tienes",
+    );
   });
 });
 
@@ -625,6 +656,17 @@ test("c27 c28 c31 el mes pasado lo dice y enlaza al siguiente; el actual no", as
     await expect(page.getByTestId("primeros-pasos")).toHaveCount(0);
     await banner.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` }).click();
     await expect(mesVisible(page)).toHaveText(nombreDe(MES));
+  });
+});
+
+test("c30 con los cinco pasos hechos, «Primeros pasos» no sale", async ({ browser }) => {
+  await comoAna(browser, async (page) => {
+    await alterarPlan(page, (p) => {
+      p.setup = { members: 2, accounts: 1, categories: 1, hasIncome: true, hasAllocations: true };
+    });
+    await abrir(page, "/plan");
+    await pintado(page);
+    await expect(page.getByTestId("primeros-pasos")).toHaveCount(0);
   });
 });
 
