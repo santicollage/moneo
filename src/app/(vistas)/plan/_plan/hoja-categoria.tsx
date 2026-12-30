@@ -16,14 +16,13 @@ import {
 } from "../../../_ui/drawer";
 import { cn } from "../../../_ui/utils";
 import { ETIQUETA_GRUPO } from "../categorias/_categorias/etiquetas";
-import { BarraDeGasto } from "./fila";
+import { BarraDeGasto, EstadoDeCategoria } from "./fila";
 import {
   barraDe,
   buscarCategoria,
   enlaceRegistrarGasto,
   enlaceVerMovimientos,
   puedeRegistrar,
-  textoDeFila,
 } from "./plan";
 
 const ESCRITORIO = "(min-width: 1024px)";
@@ -130,7 +129,9 @@ function Cuerpo({
           </div>
         ))}
       </dl>
-      <p className="mt-3">{textoDeFila(categoria)}</p>
+      <p className="mt-3">
+        <EstadoDeCategoria categoria={categoria} />
+      </p>
       {barra ? <BarraDeGasto barra={barra} /> : null}
       <div className="mt-4 flex flex-col gap-2">
         {puedeRegistrar(plan, categoria)

@@ -138,6 +138,8 @@ async function como(
   try {
     await hacer(s.page);
   } finally {
+    // Una respuesta alterada que siga en vuelo al cerrar no debe caerle a la prueba siguiente.
+    await s.page.unrouteAll({ behavior: "ignoreErrors" });
     await s.contexto.close();
   }
 }
@@ -746,6 +748,7 @@ test("c27 c28 c31 el mes pasado lo dice y enlaza al siguiente; el actual no", as
     await expect(page.getByTestId("primeros-pasos")).toHaveCount(0);
     await banner.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` }).click();
     await expect(mesVisible(page)).toHaveText(nombreDe(MES));
+    await pintado(page);
   });
 });
 

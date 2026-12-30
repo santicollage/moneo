@@ -31,6 +31,24 @@ export function BarraDeGasto({ barra }: { barra: Barra }) {
   );
 }
 
+const CHIP: Partial<Record<CategoriaDelPlan["status"], string>> = {
+  threshold: "bg-warning-surface text-warning-foreground",
+  overspent: "bg-danger-surface text-danger-foreground",
+};
+
+/** c17: el estado en palabras; en umbral y en sobregiro, además, como chip de alerta. */
+export function EstadoDeCategoria({ categoria }: { categoria: CategoriaDelPlan }) {
+  const chip = CHIP[categoria.status];
+  return (
+    <span
+      data-testid="estado"
+      className={cn("inline-block max-w-full break-words", chip && "rounded-md px-2 py-0.5", chip)}
+    >
+      {textoDeFila(categoria)}
+    </span>
+  );
+}
+
 /** Toda la fila abre la hoja. En móvil, nombre y estado; en escritorio, además las tres cifras. */
 export function FilaCategoria({
   categoria,
@@ -54,7 +72,9 @@ export function FilaCategoria({
     >
       <span className="block min-w-0">
         <span className="block font-semibold break-words">{categoria.name}</span>
-        <span className="block text-sm">{textoDeFila(categoria)}</span>
+        <span className="block text-sm">
+          <EstadoDeCategoria categoria={categoria} />
+        </span>
         {barra ? <BarraDeGasto barra={barra} /> : null}
       </span>
       {cifras.map(([nombre, monto]) => (

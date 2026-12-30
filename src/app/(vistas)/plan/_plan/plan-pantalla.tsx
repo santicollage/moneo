@@ -165,18 +165,27 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
           </Link>
         </div>
       )}
-      <p
-        data-testid="franja"
-        className="grain mt-3 rounded-[var(--radius)] bg-primary p-4 text-lg font-semibold break-words text-primary-foreground"
-      >
-        {franja.texto}
-      </p>
+      {franja.tipo === "negativo" ? (
+        <p
+          data-testid="banner-de-mas"
+          className="mt-3 rounded-[var(--radius)] bg-danger-surface p-4 text-lg font-semibold break-words text-danger-foreground"
+        >
+          {franja.texto}
+        </p>
+      ) : (
+        <p
+          data-testid="franja"
+          className="grain mt-3 rounded-[var(--radius)] bg-primary p-4 text-lg font-semibold break-words text-primary-foreground"
+        >
+          {franja.texto}
+        </p>
+      )}
       {sobregiros.length > 0 ? (
         <div
           data-testid="banner-sobregiro"
           className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--radius)] bg-danger-surface p-4 text-danger-foreground"
         >
-          <p className="font-semibold">{sobregiros.length} en sobregiro:</p>
+          <p className="font-semibold">⊘ {sobregiros.length} en sobregiro:</p>
           {sobregiros.map((s, i) => (
             // La coma va pegada a su botón: suelta, podría saltar sola a la línea siguiente.
             <span key={s.id} className="flex max-w-full min-w-0 items-center">
