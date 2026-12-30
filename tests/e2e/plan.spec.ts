@@ -204,6 +204,7 @@ test("c2 un mes fuera de rango dice que se elija otro y enlaza al actual según 
     // 2000-01 es el primer mes permitido: se ve como cualquier otro.
     await abrir(page, "/plan?mes=2000-01");
     await expect(mesVisible(page)).toHaveText("Enero 2000");
+    await pintado(page); // la franja solo existe con la respuesta de E-41
     await expect(page.getByText(FUERA)).toHaveCount(0);
     for (const mes of ["1999-12", periodoSiguiente(MES)]) {
       await abrir(page, `/plan?mes=${mes}`);
