@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
-import { EnlaceCategorias } from "./enlace-categorias";
+import { Suspense } from "react";
+import { PlanPantalla } from "./_plan/plan-pantalla";
 
 export const metadata: Metadata = { title: "Plan" };
 
 export default function Pagina() {
+  // `useSearchParams` (el mes y la hoja) pide un límite de Suspense para poder prerenderizar la página.
   return (
-    <section>
-      <h1 className="font-display text-3xl tracking-[-0.02em] text-foreground">Plan</h1>
-      <p className="mt-4 rounded-[var(--radius)] border border-border bg-card p-6 text-card-foreground">
-        Próximamente
-      </p>
-      <EnlaceCategorias />
-    </section>
+    <Suspense fallback={null}>
+      <PlanPantalla />
+    </Suspense>
   );
 }

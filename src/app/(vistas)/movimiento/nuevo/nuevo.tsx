@@ -40,6 +40,7 @@ import {
 } from "../_movimiento/envio";
 import {
   cambiarTipo,
+  categoriaDelEnlace,
   cuerpoDe,
   estadoInicial,
   ETIQUETA_TIPO,
@@ -95,13 +96,16 @@ function Registro({
   const [errores, setErrores] = useState<Errores>({});
   const { enTexto, quitarTexto, propiedades } = useFocoYToque();
   // Lo que vino puesto al llegar E-28. Solo la primera vez: una recarga nunca cambia lo elegido.
-  const [alAbrir, setAlAbrir] = useState<{ cuenta: string | null; fecha: string | null } | null>(
-    null,
-  );
+  const [alAbrir, setAlAbrir] = useState<{
+    cuenta: string | null;
+    fecha: string | null;
+    categoria: string | null;
+  } | null>(null);
   if (ctx && alAbrir === null) {
     const cuenta = ctx.accounts.find((c) => c.id === inicial.cuenta)?.id ?? null;
-    setAlAbrir({ cuenta, fecha: ctx.today });
-    setEstado((e) => ({ ...e, cuenta, fecha: ctx.today }));
+    const categoria = categoriaDelEnlace(ctx, inicial.tipo, inicial.categoria);
+    setAlAbrir({ cuenta, fecha: ctx.today, categoria: categoria?.id ?? null });
+    setEstado((e) => ({ ...e, cuenta, categoria, fecha: ctx.today }));
   }
 
   // ───────── Enviar ─────────
