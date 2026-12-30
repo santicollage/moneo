@@ -223,9 +223,22 @@ test("c5 con E-41 caído sale el error sin ninguna cifra anterior, y «Reintenta
     await page.getByRole("link", { name: "Mes anterior" }).click();
     await expect(page.getByText("No pudimos cargar el plan.")).toBeVisible();
     await sinCifras(page);
+    await page.unroute(RUTA_PLAN);
+    await page.getByRole("button", { name: "Reintentar" }).click();
+    await pintado(page);
+    // Con E-41 sin responder, el mes al que se vuelve no enseña lo que tenía antes.
+    let soltar = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
+    await page.route(RUTA_PLAN, async (route) => {
+      await retenida;
+      await route.abort();
+    });
     await page.goBack();
-    await expect(page.getByText("No pudimos cargar el plan.")).toBeVisible();
+    await expect(mesVisible(page)).toHaveText(nombreDe(MES));
+    await expect(page.getByRole("status", { name: "Cargando el plan" })).toBeVisible();
     await sinCifras(page);
+    soltar();
+    await expect(page.getByText("No pudimos cargar el plan.")).toBeVisible();
   });
 });
 
@@ -236,9 +249,26 @@ test("c6 sin conexión sale la misma pantalla y el navegador no guarda ninguna c
     await abrir(page, "/plan");
     await pintado(page);
     const guardado = await page.evaluate(async () => {
-      const bases = await indexedDB.databases();
-      const caches_ = await caches.keys();
-      return JSON.stringify([{ ...localStorage }, { ...sessionStorage }, bases, caches_]);
+      const pedido = <T>(r: IDBRequest<T>) =>
+        new Promise<T>((ok, mal) => {
+          r.onsuccess = () => ok(r.result);
+          r.onerror = () => mal(r.error);
+        });
+      const contenido: unknown[] = [{ ...localStorage }, { ...sessionStorage }];
+      for (const { name } of await indexedDB.databases()) {
+        const base = await pedido(indexedDB.open(name ?? ""));
+        for (const almacen of Array.from(base.objectStoreNames)) {
+          contenido.push(await pedido(base.transaction(almacen).objectStore(almacen).getAll()));
+        }
+        base.close();
+      }
+      for (const nombre of await caches.keys()) {
+        const cache = await caches.open(nombre);
+        for (const peticion of await cache.keys()) {
+          contenido.push(peticion.url, await (await cache.match(peticion))?.text());
+        }
+      }
+      return JSON.stringify(contenido);
     });
     expect(guardado).not.toMatch(/595\.?000|unassigned|Mercado/);
     await page.context().setOffline(true);
@@ -286,6 +316,15 @@ test("c10 el banner de sobregiro nombra las categorías y cada nombre abre su ho
     await abrir(page, "/plan");
     const banner = page.getByTestId("banner-sobregiro");
     await expect(banner).toContainText("1 en sobregiro:");
+    await alterarPlan(page, (p) => {
+      const grupos = p.groups as { categories: { name: string; status: string }[] }[];
+      for (const c of grupos.flatMap((g) => g.categories)) {
+        if (c.name === "Mercado") c.status = "overspent";
+      }
+      p.overspentCount = 2;
+    });
+    await abrir(page, "/plan");
+    await expect(banner).toHaveText(/^2 en sobregiro:\s*Mercado\s*,\s*Salidas$/);
     await banner.getByRole("button", { name: "Salidas" }).click();
     await expect(hoja(page)).toBeVisible();
     await expect(hoja(page).getByRole("heading", { name: "Salidas" })).toBeVisible();
@@ -354,11 +393,11 @@ test("c15 los cuatro grupos en su orden, cada uno con su color y su nombre", asy
 test("c17 cada estado con su texto y su barra; sin fondos no hay barra", async ({ browser }) => {
   await comoAna(browser, async (page) => {
     await abrir(page, "/plan");
-    for (const [nombre, esperado, tono] of [
-      ["Mercado", "quedan $ 90.000", "normal"],
-      ["Transporte", "ya casi se acaba", "umbral"],
-      ["Arriendo", "✓ Usado completo", "completa"],
-      ["Salidas", "⊘ en sobregiro", "sobregiro"],
+    for (const [nombre, esperado, tono, ancho, color] of [
+      ["Mercado", "quedan $ 90.000", "normal", 0.1, "rgb(31, 52, 73)"],
+      ["Transporte", "ya casi se acaba", "umbral", 0.9, "rgb(143, 89, 19)"],
+      ["Arriendo", "✓ Usado completo", "completa", 1, "rgb(79, 91, 103)"],
+      ["Salidas", "⊘ en sobregiro", "sobregiro", 1, "rgb(154, 58, 26)"],
     ] as const) {
       await expect(fila(page, nombre)).toBeVisible();
       expect(await texto(fila(page, nombre)), nombre).toContain(esperado);
@@ -366,6 +405,17 @@ test("c17 cada estado con su texto y su barra; sin fondos no hay barra", async (
         "data-tono",
         tono,
       );
+      const [parte, pintura] = await fila(page, nombre)
+        .getByTestId("barra")
+        .evaluate((b) => {
+          const lleno = b.firstElementChild as HTMLElement;
+          return [
+            lleno.getBoundingClientRect().width / b.getBoundingClientRect().width,
+            getComputedStyle(lleno).backgroundColor,
+          ] as const;
+        });
+      expect(parte, nombre).toBeCloseTo(ancho, 1);
+      expect(pintura, nombre).toBe(color);
     }
     await expect(fila(page, "Viajes")).toContainText("Sin fondos este mes");
     await expect(fila(page, "Viajes").getByTestId("barra")).toHaveCount(0);
@@ -411,18 +461,20 @@ test("c20 c21 la fila abre la hoja en un Drawer con las cifras y las tres accion
     await fila(page, "Mercado").click();
     await expect(hoja(page)).toHaveAttribute("data-slot", "drawer-popup");
     const t = await texto(hoja(page));
-    for (const parte of [
-      "Mercado",
-      "Necesidades",
-      "Asignado",
-      "$ 100.000",
-      "Gastado",
-      "$ 10.000",
-      "Disponible",
-      "quedan $ 90.000",
-    ]) {
-      expect(t).toContain(parte);
-    }
+    for (const parte of ["Mercado", "Necesidades", "quedan $ 90.000"]) expect(t).toContain(parte);
+    await expect(hoja(page).locator("dt")).toHaveText(["Asignado", "Gastado", "Disponible"]);
+    const cifras = (await hoja(page).locator("dd").allInnerTexts()).map((x) =>
+      x.replaceAll("\u00a0", " "),
+    );
+    expect(cifras).toEqual(["$ 100.000", "$ 10.000", "$ 90.000"]);
+    await expect(hoja(page).getByRole("link", { name: "Registrar gasto" })).toHaveCSS(
+      "background-color",
+      "rgb(63, 255, 220)",
+    );
+    await expect(hoja(page).getByRole("link", { name: "Ver movimientos" })).not.toHaveCSS(
+      "background-color",
+      "rgb(63, 255, 220)",
+    );
     for (const nombre of ["Registrar gasto", "Ver movimientos", "Editar categoría"]) {
       await expect(hoja(page).getByRole("link", { name: nombre })).toBeVisible();
     }
@@ -445,8 +497,24 @@ test("c20 en escritorio el plan es una tabla y la fila abre la misma hoja en un 
       for (const columna of ["Categoría", "Asignado", "Gastado", "Disponible"]) {
         await expect(necesidades.getByTestId("columnas").getByText(columna)).toBeVisible();
       }
-      const t = await texto(fila(page, "Mercado"));
-      for (const cifra of ["$ 100.000", "$ 10.000", "$ 90.000"]) expect(t).toContain(cifra);
+      const celdas = fila(page, "Mercado").getByTestId("cifra");
+      const cifras = (await celdas.allInnerTexts()).map((x) => x.replaceAll("\u00a0", " "));
+      expect(cifras.map((x) => x.replace(/^\D*?(?=\$)/, ""))).toEqual([
+        "$ 100.000",
+        "$ 10.000",
+        "$ 90.000",
+      ]);
+      // Cada cifra cae bajo su encabezado, en todas las filas del grupo.
+      const borde = async (l: ReturnType<Page["locator"]>) => {
+        const caja = await l.boundingBox();
+        return Math.round((caja?.x ?? 0) + (caja?.width ?? 0));
+      };
+      for (const [i, columna] of ["Asignado", "Gastado", "Disponible"].entries()) {
+        const derecha = await borde(necesidades.getByTestId("columnas").getByText(columna));
+        for (const f of await necesidades.getByTestId("fila").all()) {
+          expect(await borde(f.getByTestId("cifra").nth(i)), columna).toBe(derecha);
+        }
+      }
       await fila(page, "Mercado").click();
       await expect(hoja(page)).toHaveAttribute("data-slot", "dialog-popup");
       await expect(hoja(page).getByRole("link", { name: "Registrar gasto" })).toBeVisible();
