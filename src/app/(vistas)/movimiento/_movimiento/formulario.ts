@@ -47,11 +47,31 @@ export function estadoInicial(tipo: Tipo, cuenta: string | null): Estado {
   return { tipo, monto: "", categoria: null, cuenta, hacia: null, fecha: null, nota: "" };
 }
 
-/** `?tipo=` y `?cuenta=`: un valor desconocido se ignora. Que la cuenta exista se comprueba con E-28. */
-export function leerParametros(p: URLSearchParams): { tipo: Tipo; cuenta: string | null } {
+/** `?tipo=`, `?cuenta=` y `?categoria=`: un valor desconocido se ignora. Que existan se comprueba con E-28. */
+export function leerParametros(p: URLSearchParams): {
+  tipo: Tipo;
+  cuenta: string | null;
+  categoria: string | null;
+} {
   const tipo = TIPOS_EN_ORDEN.find((t) => t === p.get("tipo")) ?? "gasto";
   const cuenta = z.uuid().safeParse(p.get("cuenta"));
-  return { tipo, cuenta: cuenta.success ? cuenta.data.toLowerCase() : null };
+  const categoria = z.uuid().safeParse(p.get("categoria"));
+  return {
+    tipo,
+    cuenta: cuenta.success ? cuenta.data.toLowerCase() : null,
+    categoria: categoria.success ? categoria.data.toLowerCase() : null,
+  };
+}
+
+/** F6-04a, c22: la categoría del enlace, solo si está activa en E-28 y el tipo la pide. */
+export function categoriaDelEnlace(
+  ctx: Contexto,
+  tipo: Tipo,
+  id: string | null,
+): Estado["categoria"] {
+  return pideCategoria(tipo) && ctx.categories.some((c) => c.id === id) && id !== null
+    ? { id, sub: null }
+    : null;
 }
 
 /** c9: `hacia` y la categoría se quitan (no se guardan aparte): así no reaparecen al volver. */
@@ -205,15 +225,16 @@ export function quitarCampo(e: Estado, campo: CampoRechazado): Estado {
   }
 }
 
-/** c49: ¿hay algo que se perdería? Lo que vino puesto al abrir (la cuenta del enlace, hoy) no cuenta. */
+/** c49: ¿hay algo que se perdería? Lo que vino puesto al abrir (la cuenta y la categoría del enlace, hoy) no cuenta. */
 export function hayAlgoEscrito(
   e: Estado,
-  alAbrir: { cuenta: string | null; fecha: string | null },
+  alAbrir: { cuenta: string | null; fecha: string | null; categoria?: string | null },
 ): boolean {
   return (
     e.monto.trim() !== "" ||
     e.nota.trim() !== "" ||
-    e.categoria !== null ||
+    (e.categoria?.id ?? null) !== (alAbrir.categoria ?? null) ||
+    (e.categoria?.sub ?? null) !== null ||
     e.hacia !== null ||
     e.cuenta !== alAbrir.cuenta ||
     e.fecha !== alAbrir.fecha
