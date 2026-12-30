@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SalidaPlan } from "@/contracts/plan";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarPeriodo, periodoSiguiente } from "../../../_cliente/fechas";
-import { Button } from "../../../_ui/button";
+import { Button, variantesBoton } from "../../../_ui/button";
 import { useHojaEnUrl } from "../../../_ui/use-hoja";
 import { cn } from "../../../_ui/utils";
 import { nombreDeMes } from "../../cuentas/movimientos/_movimientos/filtros";
@@ -20,7 +20,8 @@ import {
   gruposConCategorias,
   leerMes,
   mesVecino,
-  pasosIniciales,
+  type Paso,
+  primerosPasos,
   resumenDelPlan,
 } from "./plan";
 import {
@@ -62,10 +63,11 @@ export function PlanPantalla() {
       <h1 className="font-display text-3xl tracking-[-0.02em] text-foreground">Plan</h1>
       {periodo === null ? null : <Mes periodo={periodo} hoy={hoy} />}
       {fallo ? (
-        <Fallo
-          fueraDeRango={problemaDe(fallo.error)?.code === "period_out_of_range"}
-          alReintentar={() => void fallo.refetch()}
-        />
+        problemaDe(fallo.error)?.code === "period_out_of_range" ? (
+          <FueraDeRango spaceId={spaceId} />
+        ) : (
+          <Fallo alReintentar={() => void fallo.refetch()} />
+        )
       ) : plan ? (
         <Contenido plan={plan} alAbrir={hoja.abrir} />
       ) : (
@@ -111,14 +113,30 @@ function Mes({ periodo, hoy }: { periodo: string; hoy: string | undefined }) {
   );
 }
 
-function Fallo({
-  fueraDeRango,
-  alReintentar,
-}: {
-  fueraDeRango: boolean;
-  alReintentar: () => void;
-}) {
-  if (fueraDeRango) return <Aviso tipo="error">{TEXTO_FUERA_DE_RANGO}</Aviso>;
+/** c2: el enlace al mes actual, que lo dice `today` de E-28; si no se puede leer, «Reintentar» (nunca el reloj). */
+function FueraDeRango({ spaceId }: { spaceId: string | undefined }) {
+  const registro = useContextoRegistro(spaceId);
+  const actual = registro.data?.today.slice(0, 7);
+  return (
+    <>
+      <Aviso tipo="error">{TEXTO_FUERA_DE_RANGO}</Aviso>
+      {registro.isError ? (
+        <Button variant="outline" className="mt-4 w-full" onClick={() => void registro.refetch()}>
+          Reintentar
+        </Button>
+      ) : actual === undefined ? null : (
+        <Link
+          href={`/plan?mes=${actual}`}
+          className={cn(variantesBoton({ variant: "outline" }), "mt-4 w-full")}
+        >
+          Ir a {mostrarPeriodo(actual)}
+        </Link>
+      )}
+    </>
+  );
+}
+
+function Fallo({ alReintentar }: { alReintentar: () => void }) {
   return (
     <>
       <Aviso tipo="error">{TEXTO_NO_CARGO}</Aviso>
@@ -133,6 +151,7 @@ function Fallo({
 function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) => void }) {
   const { franja, sobregiros, descuadre } = resumenDelPlan(plan);
   const siguiente = periodoSiguiente(plan.period);
+  const pasos = primerosPasos(plan.setup);
   return (
     <>
       {plan.isCurrent ? null : (
@@ -182,18 +201,18 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
           {descuadre}
         </p>
       )}
-      {plan.setup ? <PrimerosPasos setup={plan.setup} /> : null}
+      {pasos ? <PrimerosPasos pasos={pasos} /> : null}
       <Grupos plan={plan} alAbrir={alAbrir} />
     </>
   );
 }
 
-function PrimerosPasos({ setup }: { setup: NonNullable<SalidaPlan["setup"]> }) {
+function PrimerosPasos({ pasos }: { pasos: Paso[] }) {
   return (
     <div data-testid="primeros-pasos" className={cn(TARJETA, "mt-4")}>
       <h2>Primeros pasos</h2>
       <ul className="mt-2 space-y-1">
-        {pasosIniciales(setup).map((p) => (
+        {pasos.map((p) => (
           <li key={p.nombre} className="flex gap-2">
             <span aria-hidden="true">{p.hecho ? "☑" : "☐"}</span>
             <span className="min-w-0 break-words">

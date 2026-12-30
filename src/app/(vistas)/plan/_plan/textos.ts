@@ -4,6 +4,7 @@ export const TEXTO_REVISA_CONEXION = "Revisa tu conexión e intenta de nuevo."; 
 export const TEXTO_FUERA_DE_RANGO = "Ese mes está fuera del rango permitido. Elige otro.";
 export const TEXTO_TODO_ASIGNADO = "✓ Todo asignado"; // c8
 export const TEXTO_ASIGNALOS = "Asígnalos a una categoría"; // c7
+export const TEXTO_DE_MAS = "Asignaste más de lo que tienes"; // c9
 export const TEXTO_DESLIZA = "Desliza para ver más ↓"; // c19
 export const textoDescuadre = (monto: string) =>
   `⊘ Las cuentas y el plan no cuadran por ${monto}. Es un error de Moneo, no tuyo. Repórtalo.`; // c12
