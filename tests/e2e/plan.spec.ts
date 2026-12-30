@@ -201,9 +201,12 @@ test("c2 un mes fuera de rango dice que se elija otro y enlaza al actual según 
   await comoAna(browser, async (page) => {
     // El teléfono va un mes adelantado: el mes del enlace lo pone E-28.
     await page.clock.setFixedTime(new Date(`${periodoSiguiente(MES)}-15T12:00:00Z`));
-    for (const mes of ["2000-01", "1999-12", periodoSiguiente(MES)]) {
+    // 2000-01 es el primer mes permitido: se ve como cualquier otro.
+    await abrir(page, "/plan?mes=2000-01");
+    await expect(mesVisible(page)).toHaveText("Enero 2000");
+    await expect(page.getByText(FUERA)).toHaveCount(0);
+    for (const mes of ["1999-12", periodoSiguiente(MES)]) {
       await abrir(page, `/plan?mes=${mes}`);
-      if (mes === "2000-01") continue; // es el primero permitido
       await expect(page.getByText(FUERA)).toBeVisible();
       await sinCifras(page);
       await expect(page.getByRole("link", { name: `Ir a ${mostrarPeriodo(MES)}` })).toHaveAttribute(
