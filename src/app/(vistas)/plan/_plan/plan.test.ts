@@ -103,10 +103,12 @@ describe("c7 a c9 la franja", () => {
   it("c8 en cero: «✓ Todo asignado»", () => {
     expect(resumenDelPlan(plan()).franja).toEqual({ tipo: "todo", texto: "✓ Todo asignado" });
   });
-  it("c9 en negativo: el monto con «−» delante y que se asignó de más", () => {
-    const { franja } = resumenDelPlan(plan({ unassigned: "-30000.00" }));
-    expect(franja.tipo).toBe("negativo");
-    expect(plano(franja.texto)).toBe("−$ 30.000 sin asignar · Asignaste más de lo que tienes");
+  it("c9 en negativo: cuánto se asignó de más, sin signo, también en un mes pasado", () => {
+    for (const isCurrent of [true, false]) {
+      const { franja } = resumenDelPlan(plan({ unassigned: "-30000.00", isCurrent }));
+      expect(franja.tipo).toBe("negativo");
+      expect(plano(franja.texto)).toBe("⊘ Asignaste $ 30.000 más de lo que tienes");
+    }
   });
 });
 
@@ -164,13 +166,13 @@ describe("c15 y c16 grupos", () => {
 
 describe("c17 texto y barra de la fila", () => {
   it.each([
-    ["normal", "quedan $ 90.000"],
-    ["threshold", "ya casi se acaba"],
-    ["fully_spent", "✓ Usado completo"],
-    ["overspent", "⊘ en sobregiro"],
-    ["no_funds", "Sin fondos este mes"],
-  ] as const)("c17 %s", (status, esperado) => {
-    expect(plano(textoDeFila(categoria(1, status)))).toBe(esperado);
+    ["normal", "90000.00", "quedan $ 90.000"],
+    ["threshold", "12000.00", "⚠ Queda $ 12.000"],
+    ["fully_spent", "0.00", "✓ Usado completo"],
+    ["overspent", "-30000.00", "⊘ Sobregiro −$ 30.000"],
+    ["no_funds", "0.00", "Sin fondos este mes"],
+  ] as const)("c17 %s con %s disponible", (status, available, esperado) => {
+    expect(plano(textoDeFila(categoria(1, status, { available })))).toBe(esperado);
   });
 
   const barra = (status: SalidaEstadoCategoria, spent: string, funds: string) =>
@@ -233,12 +235,19 @@ describe("c30 a c32 primeros pasos", () => {
     expect(marcas).toEqual([0, 1, 2, 3, 4].map((i) => i === indice));
   });
   const todo = { members: 2, accounts: 1, categories: 1, hasIncome: true, hasAllocations: true };
-  it("c30 con los cinco hechos, la lista no aparece", () => {
-    expect(primerosPasos(todo)).toBeNull();
+  it.each([1, 2])("c30 con los cuatro obligatorios y %i miembro(s), la lista no aparece", (m) => {
+    expect(primerosPasos({ ...todo, members: m })).toBeNull();
   });
-  it("c30 con cuatro hechos aparece, con el quinto sin hacer", () => {
-    const pasos = primerosPasos({ ...todo, hasAllocations: false });
-    expect(pasos?.map((x) => x.hecho)).toEqual([true, true, true, true, false]);
+  it.each([
+    [{ accounts: 0 }, 1],
+    [{ categories: 0 }, 2],
+    [{ hasIncome: false }, 3],
+    [{ hasAllocations: false }, 4],
+  ])("c30 si solo falta %o salen los cinco, con pareja y sin ella", (falta, indice) => {
+    for (const members of [1, 2]) {
+      const marcas = primerosPasos({ ...todo, ...falta, members })?.map((x) => x.hecho);
+      expect(marcas).toEqual([0, 1, 2, 3, 4].map((i) => (i === 0 ? members === 2 : i !== indice)));
+    }
   });
   it("c31 sin setup no hay lista", () => {
     expect(primerosPasos(null)).toBeNull();
