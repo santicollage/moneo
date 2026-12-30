@@ -10,7 +10,7 @@ import {
   gruposConCategorias,
   leerMes,
   mesVecino,
-  pasosIniciales,
+  primerosPasos,
   puedeRegistrar,
   resumenDelPlan,
   textoDeFila,
@@ -103,10 +103,10 @@ describe("c7 a c9 la franja", () => {
   it("c8 en cero: «✓ Todo asignado»", () => {
     expect(resumenDelPlan(plan()).franja).toEqual({ tipo: "todo", texto: "✓ Todo asignado" });
   });
-  it("c9 en negativo: solo la cifra con signo «−»", () => {
+  it("c9 en negativo: el monto con «−» delante y que se asignó de más", () => {
     const { franja } = resumenDelPlan(plan({ unassigned: "-30000.00" }));
     expect(franja.tipo).toBe("negativo");
-    expect(plano(franja.texto)).toBe("−$ 30.000");
+    expect(plano(franja.texto)).toBe("−$ 30.000 sin asignar · Asignaste más de lo que tienes");
   });
 });
 
@@ -214,7 +214,7 @@ describe("c20 a c25 la hoja", () => {
 describe("c30 a c32 primeros pasos", () => {
   const nada = { members: 1, accounts: 0, categories: 0, hasIncome: false, hasAllocations: false };
   it("c30 c32 los cinco, sin hacer; «Asignar el ingreso» lleva la nota", () => {
-    expect(pasosIniciales(nada)).toEqual([
+    expect(primerosPasos(nada)).toEqual([
       { nombre: "Invitar a tu pareja", hecho: false, nota: null },
       { nombre: "Crear las cuentas", hecho: false, nota: null },
       { nombre: "Revisar categorías", hecho: false, nota: null },
@@ -229,11 +229,22 @@ describe("c30 a c32 primeros pasos", () => {
     [{ hasIncome: true }, 3],
     [{ hasAllocations: true }, 4],
   ])("c30 %o marca solo su paso", (cambio, indice) => {
-    const marcas = pasosIniciales({ ...nada, ...cambio }).map((x) => x.hecho);
+    const marcas = primerosPasos({ ...nada, ...cambio })?.map((x) => x.hecho);
     expect(marcas).toEqual([0, 1, 2, 3, 4].map((i) => i === indice));
   });
+  const todo = { members: 2, accounts: 1, categories: 1, hasIncome: true, hasAllocations: true };
+  it("c30 con los cinco hechos, la lista no aparece", () => {
+    expect(primerosPasos(todo)).toBeNull();
+  });
+  it("c30 con cuatro hechos aparece, con el quinto sin hacer", () => {
+    const pasos = primerosPasos({ ...todo, hasAllocations: false });
+    expect(pasos?.map((x) => x.hecho)).toEqual([true, true, true, true, false]);
+  });
+  it("c31 sin setup no hay lista", () => {
+    expect(primerosPasos(null)).toBeNull();
+  });
   it("c32 ya asignado: sin nota", () => {
-    expect(pasosIniciales({ ...nada, hasAllocations: true })[4]?.nota).toBeNull();
+    expect(primerosPasos({ ...nada, hasAllocations: true })?.[4]?.nota).toBeNull();
   });
 });
 
