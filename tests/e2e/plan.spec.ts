@@ -237,8 +237,11 @@ test("c5 con E-41 caído sale el error sin ninguna cifra anterior, y «Reintenta
     await expect(mesVisible(page)).toHaveText(nombreDe(MES));
     await expect(page.getByRole("status", { name: "Cargando el plan" })).toBeVisible();
     await sinCifras(page);
+    // Las flechas siguen mientras carga y si falla.
+    await expect(page.getByRole("link", { name: "Mes anterior" })).toBeVisible();
     soltar();
     await expect(page.getByText("No pudimos cargar el plan.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Mes anterior" })).toBeVisible();
   });
 });
 
