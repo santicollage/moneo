@@ -5,7 +5,7 @@ import { mostrarMonto } from "../../../_cliente/dinero";
 import { periodoAnterior, periodoSiguiente } from "../../../_cliente/fechas";
 import { RUTA_NUEVO } from "../../../_marco/activa";
 import { rutaCon, SIN_FILTROS } from "../../cuentas/movimientos/_movimientos/filtros";
-import { TEXTO_ASIGNALOS, TEXTO_DE_MAS, textoDescuadre, TEXTO_TODO_ASIGNADO } from "./textos";
+import { TEXTO_ASIGNALOS, textoDeMas, textoDescuadre, TEXTO_TODO_ASIGNADO } from "./textos";
 
 export type GrupoDelPlan = SalidaPlan["groups"][number];
 export type CategoriaDelPlan = GrupoDelPlan["categories"][number];
@@ -30,11 +30,13 @@ export type Sobregiro = { id: string; nombre: string };
 
 function franjaDe(sinAsignar: string): Franja {
   if (sinAsignar === "0.00") return { tipo: "todo", texto: TEXTO_TODO_ASIGNADO };
-  // c9: en negativo `mostrarMonto` ya pone el «−» delante del monto.
-  const negativo = sinAsignar.startsWith("-");
+  // c9: en negativo se dice de cuánto es el exceso, sin signo.
+  if (sinAsignar.startsWith("-")) {
+    return { tipo: "negativo", texto: textoDeMas(mostrarMonto(sinAsignar.slice(1))) };
+  }
   return {
-    tipo: negativo ? "negativo" : "sin_asignar",
-    texto: `${mostrarMonto(sinAsignar)} sin asignar · ${negativo ? TEXTO_DE_MAS : TEXTO_ASIGNALOS}`,
+    tipo: "sin_asignar",
+    texto: `${mostrarMonto(sinAsignar)} sin asignar · ${TEXTO_ASIGNALOS}`,
   };
 }
 
@@ -69,9 +71,9 @@ export const gruposConCategorias = (plan: SalidaPlan): GrupoDelPlan[] =>
 export function textoDeFila(c: CategoriaDelPlan): string {
   return {
     normal: `quedan ${mostrarMonto(c.available)}`,
-    threshold: "ya casi se acaba",
+    threshold: `⚠ Queda ${mostrarMonto(c.available)}`,
     fully_spent: "✓ Usado completo",
-    overspent: "⊘ en sobregiro",
+    overspent: `⊘ Sobregiro ${mostrarMonto(c.available)}`,
     no_funds: "Sin fondos este mes",
   }[c.status];
 }
@@ -115,7 +117,10 @@ export const enlaceVerMovimientos = (periodo: string, id: string): string =>
 
 export type Paso = { nombre: string; hecho: boolean; nota: string | null };
 
-/** c30 a c32: los cinco pasos de F2-02. `null`: no hay lista (sin `setup`, o ya está todo hecho). */
+/**
+ * c30 a c32: los cinco pasos de F2-02. `null`: no hay lista (sin `setup`, o ya están los cuatro obligatorios;
+ * invitar a la pareja no la retiene).
+ */
 export function primerosPasos(s: SalidaPlan["setup"]): Paso[] | null {
   if (s === null) return null;
   const paso = (nombre: string, hecho: boolean, nota: string | null = null) => ({
@@ -123,12 +128,12 @@ export function primerosPasos(s: SalidaPlan["setup"]): Paso[] | null {
     hecho,
     nota,
   });
-  const pasos = [
-    paso("Invitar a tu pareja", s.members >= 2),
+  const obligatorios = [
     paso("Crear las cuentas", s.accounts >= 1),
     paso("Revisar categorías", s.categories >= 1),
     paso("Registrar el ingreso del mes", s.hasIncome),
     paso("Asignar el ingreso", s.hasAllocations, s.hasAllocations ? null : "después del ingreso"),
   ];
-  return pasos.every((p) => p.hecho) ? null : pasos;
+  if (obligatorios.every((p) => p.hecho)) return null;
+  return [paso("Invitar a tu pareja", s.members >= 2), ...obligatorios];
 }
