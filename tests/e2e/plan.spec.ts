@@ -32,6 +32,8 @@ const nombreDe = (mes: string) => {
 const RUTA_PLAN = /\/api\/v1\/spaces\/[^/]+\/plan\/\d{4}-\d{2}$/;
 const LARGA = "Mantenimiento de la casa de los abuelos"; // 39 caracteres
 const ESCRITORIO = { width: 1280, height: 800 };
+const AVISO = { fondo: "rgb(244, 221, 169)", letra: "rgb(115, 66, 15)" };
+const PELIGRO = { fondo: "rgb(242, 210, 194)", letra: "rgb(122, 40, 18)" };
 
 type Mundo = {
   ana: Persona;
@@ -161,6 +163,11 @@ async function alterarPlan(page: Page, cambio: (plan: Record<string, unknown>) =
     await route.fulfill({ response: r, json: plan });
   });
 }
+/** Deja pendiente un obligatorio (la asignación) para que Ana siga viendo «Primeros pasos». */
+const sinAsignacion = (page: Page) =>
+  alterarPlan(page, (p) => {
+    if (p.setup) (p.setup as { hasAllocations: boolean }).hasAllocations = false;
+  });
 /** TanStack Query vuelve a pedir al recuperar el foco. */
 const volverALaPestana = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
@@ -339,11 +346,17 @@ test("c7 c9 la franja con plata sin asignar no enlaza, y en negativo dice que se
     await alterarPlan(page, (p) => {
       p.unassigned = "-30000.00";
     });
-    await abrir(page, "/plan");
-    await expect(franja(page)).toContainText("−");
-    expect(await texto(franja(page))).toBe(
-      "−$ 30.000 sin asignar · Asignaste más de lo que tienes",
-    );
+    const banner = page.getByTestId("banner-de-mas");
+    for (const ruta of ["/plan", `/plan?mes=${PASADO}`]) {
+      await abrir(page, ruta);
+      await expect(banner).toBeVisible();
+      expect(await texto(banner)).toBe("⊘ Asignaste $ 30.000 más de lo que tienes");
+      await expect(banner).toHaveCSS("background-color", PELIGRO.fondo);
+      await expect(banner).toHaveCSS("color", PELIGRO.letra);
+      await expect(banner.getByRole("link")).toHaveCount(0);
+      await expect(banner.getByRole("button")).toHaveCount(0);
+      await expect(franja(page)).toHaveCount(0);
+    }
   });
 });
 
@@ -353,7 +366,7 @@ test("c10 el banner de sobregiro nombra las categorías y cada nombre abre su ho
   await comoAna(browser, async (page) => {
     await abrir(page, "/plan");
     const banner = page.getByTestId("banner-sobregiro");
-    await expect(banner).toContainText("1 en sobregiro:");
+    await expect(banner).toContainText("⊘ 1 en sobregiro:");
     await alterarPlan(page, (p) => {
       const grupos = p.groups as { categories: { name: string; status: string }[] }[];
       for (const c of grupos.flatMap((g) => g.categories)) {
@@ -362,7 +375,7 @@ test("c10 el banner de sobregiro nombra las categorías y cada nombre abre su ho
       p.overspentCount = 2;
     });
     await abrir(page, "/plan");
-    await expect(banner).toHaveText(/^2 en sobregiro:\s*Mercado\s*,\s*Salidas$/);
+    await expect(banner).toHaveText(/^⊘ 2 en sobregiro:\s*Mercado\s*,\s*Salidas$/);
     await banner.getByRole("button", { name: "Salidas" }).click();
     await expect(hoja(page)).toBeVisible();
     await expect(hoja(page).getByRole("heading", { name: "Salidas" })).toBeVisible();
@@ -433,9 +446,9 @@ test("c17 cada estado con su texto y su barra; sin fondos no hay barra", async (
     await abrir(page, "/plan");
     for (const [nombre, esperado, tono, ancho, color] of [
       ["Mercado", "quedan $ 90.000", "normal", 0.1, "rgb(31, 52, 73)"],
-      ["Transporte", "ya casi se acaba", "umbral", 0.9, "rgb(143, 89, 19)"],
+      ["Transporte", "⚠ Queda $ 10.000", "umbral", 0.9, "rgb(143, 89, 19)"],
       ["Arriendo", "✓ Usado completo", "completa", 1, "rgb(79, 91, 103)"],
-      ["Salidas", "⊘ en sobregiro", "sobregiro", 1, "rgb(154, 58, 26)"],
+      ["Salidas", "⊘ Sobregiro −$ 20.000", "sobregiro", 1, "rgb(154, 58, 26)"],
     ] as const) {
       await expect(fila(page, nombre)).toBeVisible();
       expect(await texto(fila(page, nombre)), nombre).toContain(esperado);
@@ -454,6 +467,20 @@ test("c17 cada estado con su texto y su barra; sin fondos no hay barra", async (
         });
       expect(parte, nombre).toBeCloseTo(ancho, 1);
       expect(pintura, nombre).toBe(color);
+    }
+    for (const [nombre, fondo, letra] of [
+      ["Transporte", AVISO.fondo, AVISO.letra],
+      ["Salidas", PELIGRO.fondo, PELIGRO.letra],
+    ] as const) {
+      const estado = fila(page, nombre).getByTestId("estado");
+      await expect(estado, nombre).toHaveCSS("background-color", fondo);
+      await expect(estado, nombre).toHaveCSS("color", letra);
+    }
+    for (const nombre of ["Mercado", "Arriendo", "Viajes"]) {
+      await expect(fila(page, nombre).getByTestId("estado"), nombre).toHaveCSS(
+        "background-color",
+        "rgba(0, 0, 0, 0)",
+      );
     }
     await expect(fila(page, "Viajes")).toContainText("Sin fondos este mes");
     await expect(fila(page, "Viajes").getByTestId("barra")).toHaveCount(0);
@@ -521,6 +548,64 @@ test("c20 c21 la fila abre la hoja en un Drawer con las cifras y las tres accion
       `/plan/categorias/${M().mercado.id}`,
     );
   });
+});
+
+test("c20 la hoja dice lo mismo que la fila en umbral y en sobregiro", async ({ browser }) => {
+  await comoAna(browser, async (page) => {
+    await abrir(page, "/plan");
+    for (const [nombre, esperado, colores] of [
+      ["Transporte", "⚠ Queda $ 10.000", AVISO],
+      ["Salidas", "⊘ Sobregiro −$ 20.000", PELIGRO],
+    ] as const) {
+      await fila(page, nombre).click();
+      const estado = hoja(page).getByTestId("estado");
+      await expect(estado).toBeVisible();
+      expect(await texto(estado)).toBe(esperado);
+      await expect(estado).toHaveCSS("background-color", colores.fondo);
+      await expect(estado).toHaveCSS("color", colores.letra);
+      await hoja(page).getByRole("button", { name: "Cerrar" }).click();
+      await expect(hoja(page)).toHaveCount(0);
+    }
+  });
+});
+
+test("c17 a 360 px un sobregiro de siete cifras no se corta ni desplaza la página", async ({
+  browser,
+}) => {
+  await como(
+    browser,
+    M().leo,
+    async (page) => {
+      await alterarPlan(page, (p) => {
+        const grupos = p.groups as { categories: Record<string, string>[] }[];
+        const c = grupos.flatMap((g) => g.categories).find((x) => x.name === LARGA);
+        if (c) Object.assign(c, { status: "overspent", available: "-9999999.00" });
+        p.overspentCount = 1;
+        p.unassigned = "-9999999.00";
+      });
+      await abrir(page, "/plan");
+      const cabe = async (l: ReturnType<Page["locator"]>) => {
+        await expect(l).toBeVisible();
+        const caja = await l.boundingBox();
+        expect(caja?.x).toBeGreaterThanOrEqual(0);
+        expect((caja?.x ?? 0) + (caja?.width ?? 0)).toBeLessThanOrEqual(360);
+        expect(await l.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      };
+      const sinDesplazar = async () =>
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
+        ).toBe(true);
+      await cabe(fila(page, LARGA).getByTestId("estado"));
+      await cabe(page.getByTestId("banner-de-mas"));
+      await sinDesplazar();
+      await fila(page, LARGA).click();
+      await cabe(hoja(page).getByTestId("estado"));
+      await sinDesplazar();
+    },
+    { width: 360, height: 800 },
+  );
 });
 
 test("c20 en escritorio el plan es una tabla y la fila abre la misma hoja en un Dialog", async ({
@@ -648,6 +733,7 @@ test("c27 c28 c31 el mes pasado lo dice y enlaza al siguiente; el actual no", as
   browser,
 }) => {
   await comoAna(browser, async (page) => {
+    await sinAsignacion(page);
     await abrir(page, "/plan");
     await pintado(page);
     await expect(page.getByTestId("banner-pasado")).toHaveCount(0);
@@ -663,11 +749,11 @@ test("c27 c28 c31 el mes pasado lo dice y enlaza al siguiente; el actual no", as
   });
 });
 
-test("c30 con los cinco pasos hechos, «Primeros pasos» no sale", async ({ browser }) => {
+test("c30 con los cuatro obligatorios y sin pareja, «Primeros pasos» no sale", async ({
+  browser,
+}) => {
+  // Ana tiene un solo miembro, cuentas, categorías, ingreso y asignación.
   await comoAna(browser, async (page) => {
-    await alterarPlan(page, (p) => {
-      p.setup = { members: 2, accounts: 1, categories: 1, hasIncome: true, hasAllocations: true };
-    });
     await abrir(page, "/plan");
     await pintado(page);
     await expect(page.getByTestId("primeros-pasos")).toHaveCount(0);
@@ -683,8 +769,9 @@ const PASOS = [
 ];
 
 test("c30 c32 «Primeros pasos» marca lo hecho y no enlaza", async ({ browser }) => {
-  const revisar = async (p: Persona, marcas: string[]) =>
+  const revisar = async (p: Persona, marcas: string[], antes?: (page: Page) => Promise<void>) =>
     como(browser, p, async (page) => {
+      await antes?.(page);
       await abrir(page, "/plan");
       const lista = page.getByTestId("primeros-pasos");
       await expect(lista.getByRole("heading", { name: "Primeros pasos" })).toBeVisible();
@@ -701,7 +788,7 @@ test("c30 c32 «Primeros pasos» marca lo hecho y no enlaza", async ({ browser }
         await expect(items.nth(4)).not.toContainText("después del ingreso");
       }
     });
-  await revisar(M().ana, ["☐", "☑", "☑", "☑", "☑"]);
+  await revisar(M().ana, ["☐", "☑", "☑", "☑", "☐"], sinAsignacion);
   await revisar(M().leo, ["☐", "☐", "☑", "☐", "☐"]);
 });
 
