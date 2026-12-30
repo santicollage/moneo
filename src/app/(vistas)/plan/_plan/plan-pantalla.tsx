@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { SalidaPlan } from "@/contracts/plan";
 import { Aviso } from "../../../_cliente/campos";
 import { mostrarPeriodo, periodoSiguiente } from "../../../_cliente/fechas";
@@ -13,7 +13,7 @@ import { nombreDeMes } from "../../cuentas/movimientos/_movimientos/filtros";
 import { ETIQUETA_GRUPO } from "../categorias/_categorias/etiquetas";
 import { EnlaceCategorias } from "../enlace-categorias";
 import { problemaDe, useContextoEspacio, useContextoRegistro, usePlan } from "./consultas";
-import { FilaCategoria, COLUMNAS } from "./fila";
+import { COLUMNAS, FilaCategoria, TABLA } from "./fila";
 import { HojaCategoria } from "./hoja-categoria";
 import {
   buscarCategoria,
@@ -52,11 +52,15 @@ export function PlanPantalla() {
   const fallo = pedido === null && registro.isError ? registro : consulta.isError ? consulta : null;
   // c5: con un fallo no se enseña lo de una carga anterior.
   const plan = fallo === null ? consulta.data : undefined;
+  // El último `today` conocido: las flechas no desaparecen mientras carga otro mes o si falla.
+  const [hoy, setHoy] = useState<string>();
+  const visto = consulta.data?.today ?? registro.data?.today;
+  if (visto !== undefined && visto !== hoy) setHoy(visto);
 
   return (
     <section>
       <h1 className="font-display text-3xl tracking-[-0.02em] text-foreground">Plan</h1>
-      {periodo === null ? null : <Mes periodo={periodo} hoy={plan?.today} />}
+      {periodo === null ? null : <Mes periodo={periodo} hoy={hoy} />}
       {fallo ? (
         <Fallo
           fueraDeRango={problemaDe(fallo.error)?.code === "period_out_of_range"}
@@ -79,7 +83,7 @@ export function PlanPantalla() {
   );
 }
 
-/** El mes a la vista y las flechas. Sin `hoy` (cargando o error) no se sabe hasta dónde llegan: no salen. */
+/** El mes a la vista y las flechas. Sin `hoy` no se sabe hasta dónde llegan: no salen. */
 function Mes({ periodo, hoy }: { periodo: string; hoy: string | undefined }) {
   const flecha = (dir: -1 | 1, nombre: string, signo: string) => {
     const destino = hoy === undefined ? null : mesVecino(periodo, hoy, dir);
@@ -154,16 +158,18 @@ function Contenido({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) 
           className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--radius)] bg-danger-surface p-4 text-danger-foreground"
         >
           <p className="font-semibold">{sobregiros.length} en sobregiro:</p>
-          {sobregiros.map((s) => (
-            <Button
-              key={s.id}
-              variant="outline"
-              size="sm"
-              className="h-auto min-h-11 max-w-full break-words whitespace-normal"
-              onClick={() => alAbrir(s.id)}
-            >
-              {s.nombre}
-            </Button>
+          {sobregiros.map((s, i) => (
+            <Fragment key={s.id}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-auto min-h-11 max-w-full break-words whitespace-normal"
+                onClick={() => alAbrir(s.id)}
+              >
+                {s.nombre}
+              </Button>
+              {i < sobregiros.length - 1 ? <span className="-ml-2">,</span> : null}
+            </Fragment>
           ))}
         </div>
       ) : null}
@@ -225,23 +231,25 @@ function Grupos({ plan, alAbrir }: { plan: SalidaPlan; alAbrir: (id: string) => 
             />
             <h2>{ETIQUETA_GRUPO[g.group]}</h2>
           </div>
-          <div
-            data-testid="columnas"
-            aria-hidden="true"
-            className={cn("mt-2 hidden text-sm text-muted-foreground lg:grid", COLUMNAS)}
-          >
-            <span>Categoría</span>
-            <span className="text-right">Asignado</span>
-            <span className="text-right">Gastado</span>
-            <span className="text-right">Disponible</span>
+          <div className={cn("mt-2", TABLA)}>
+            <div
+              data-testid="columnas"
+              aria-hidden="true"
+              className={cn("hidden text-sm text-muted-foreground", COLUMNAS)}
+            >
+              <span>Categoría</span>
+              <span className="text-right">Asignado</span>
+              <span className="text-right">Gastado</span>
+              <span className="text-right">Disponible</span>
+            </div>
+            <ul className={cn("divide-y divide-border", COLUMNAS)}>
+              {g.categories.map((c) => (
+                <li key={c.id} className={COLUMNAS}>
+                  <FilaCategoria categoria={c} alAbrir={() => alAbrir(c.id)} />
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-1 divide-y divide-border">
-            {g.categories.map((c) => (
-              <li key={c.id}>
-                <FilaCategoria categoria={c} alAbrir={() => alAbrir(c.id)} />
-              </li>
-            ))}
-          </ul>
         </div>
       ))}
       <div ref={fin} aria-hidden="true" className="h-px" />

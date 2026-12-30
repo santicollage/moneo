@@ -4,8 +4,9 @@ import { mostrarMonto } from "../../../_cliente/dinero";
 import { cn } from "../../../_ui/utils";
 import { barraDe, textoDeFila, type Barra, type CategoriaDelPlan } from "./plan";
 
-/** Las columnas de la tabla en escritorio (F6-04-D3), iguales en el encabezado y en cada fila. */
-export const COLUMNAS = "lg:grid-cols-[minmax(0,1fr)_repeat(3,auto)] lg:gap-x-3";
+/** La tabla de escritorio (F6-04-D3): una sola rejilla; encabezado y filas heredan sus columnas. */
+export const TABLA = "lg:grid lg:grid-cols-[minmax(0,1fr)_repeat(3,auto)] lg:gap-x-3";
+export const COLUMNAS = "lg:col-span-4 lg:grid lg:grid-cols-subgrid";
 
 const TONO: Record<Barra["tono"], string> = {
   normal: "bg-primary",
@@ -49,7 +50,7 @@ export function FilaCategoria({
       type="button"
       data-testid="fila"
       onClick={alAbrir}
-      className={cn("block min-h-11 w-full py-2 text-left lg:grid lg:items-center", COLUMNAS)}
+      className={cn("block min-h-11 w-full py-2 text-left lg:items-center", COLUMNAS)}
     >
       <span className="block min-w-0">
         <span className="block font-semibold break-words">{categoria.name}</span>
@@ -57,7 +58,7 @@ export function FilaCategoria({
         {barra ? <BarraDeGasto barra={barra} /> : null}
       </span>
       {cifras.map(([nombre, monto]) => (
-        <span key={nombre} className="amount hidden text-right lg:block">
+        <span key={nombre} data-testid="cifra" className="amount hidden text-right lg:block">
           <span className="sr-only">{nombre} </span>
           {mostrarMonto(monto)}
         </span>
